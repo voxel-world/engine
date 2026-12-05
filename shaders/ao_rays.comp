@@ -1,0 +1,35 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+#include "voxel_rays.glsl"
+#include "ray_frame.glsl"
+
+void main() {
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, aoExtent()))) {
+        return;
+    }
+
+    ivec2 pixel        = aoPixelOf(cell, rayFrame());
+    RaySurface surface = raySurfaceAt(pixel);
+
+    if (!surface.present || voxelRayZone(surface.voxels) <= 0.0) {
+        imageStore(aoTracedOut, cell, vec4(1.0, surface.present ? surface.viewDepth : 0.0, 0.0, 0.0));
+        return;
+    }
+
+    VoxelRay ray = voxelRayFrom(
+        surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w, surface.rayFlags
+    );
+    vec3 direction = cosineDirection(surface.normal, rayNoise(pixel, rayFrame(), 1u));
+    VoxelHit hit   = traceVoxelRay(ray, direction, push.reach.y);
+
+    float open = hit.blocked ? clamp(hit.distance / push.reach.y, 0.0, 1.0) : 1.0;
+    imageStore(aoTracedOut, cell, vec4(open, surface.viewDepth, 0.0, 0.0));
+}

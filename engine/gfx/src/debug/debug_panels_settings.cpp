@@ -217,6 +217,28 @@ auto debug_window::render_lighting_panel() -> void {
         ImGui::TreePop();
     }
 
+    if (ImGui::TreeNode("Voxel rays")) {
+        auto& rays = renderer.get_ray_settings();
+
+        ImGui::Checkbox("sun shadows##rays", &rays.sun_shadows);
+        ImGui::Checkbox("ambient rays##rays", &rays.ambient_rays);
+        ImGui::Checkbox("raw rays##rays", &rays.show_raw);
+        ImGui::SliderFloat("sun disc##rays", &rays.sun_disc_radius, 0.0f, 0.1f, "%.4f rad");
+        ImGui::SliderFloat("sun reach##rays", &rays.sun_reach, 16.0f, 1024.0f, "%.0f");
+        ImGui::SliderFloat("ao reach##rays", &rays.ao_reach, 1.0f, 16.0f, "%.1f");
+        ImGui::SliderFloat("ao strength##rays", &rays.ao_strength, 0.0f, 1.0f, "%.2f");
+
+        int32 frames = static_cast<int32>(rays.history_frames);
+        if (ImGui::SliderInt("history##rays", &frames, 1, 64)) {
+            rays.history_frames = static_cast<uint32>(frames);
+        }
+
+        if (reset_button("reset##rays")) {
+            rays = ray_settings{};
+        }
+        ImGui::TreePop();
+    }
+
     if (ImGui::TreeNode("Bloom")) {
         auto& bloom = renderer.get_bloom_settings();
 

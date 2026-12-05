@@ -10,6 +10,7 @@ namespace vw::gfx {
 namespace {
 
 constexpr uint32 scene_binding = lighting_pass::sampled_inputs;
+constexpr uint32 rays_binding  = scene_binding + lighting_pass::storage_inputs;
 
 }  // namespace
 
@@ -33,7 +34,10 @@ lighting_pass::lighting_pass(
         "create lighting sampler"
     );
 
-    std::array<vk::DescriptorSetLayoutBinding, lighting_pass::sampled_inputs + 1> bindings{};
+    std::array<
+        vk::DescriptorSetLayoutBinding,
+        lighting_pass::sampled_inputs + lighting_pass::storage_inputs + lighting_pass::ray_inputs>
+        bindings{};
     for (uint32 binding = 0; binding < lighting_pass::sampled_inputs; ++binding) {
         bindings[binding] = {
             .binding         = binding,
@@ -45,6 +49,12 @@ lighting_pass::lighting_pass(
     bindings[scene_binding] = {
         .binding         = scene_binding,
         .descriptorType  = vk::DescriptorType::eStorageImage,
+        .descriptorCount = 1,
+        .stageFlags      = vk::ShaderStageFlagBits::eCompute,
+    };
+    bindings[rays_binding] = {
+        .binding         = rays_binding,
+        .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
         .descriptorCount = 1,
         .stageFlags      = vk::ShaderStageFlagBits::eCompute,
     };
@@ -119,6 +129,7 @@ auto lighting_pass::bind_inputs(
         {sampler_, inputs.depth, vk::ImageLayout::eShaderReadOnlyOptimal},
     }};
     const vk::DescriptorImageInfo scene{nullptr, inputs.lit, vk::ImageLayout::eGeneral};
+    const vk::DescriptorImageInfo rays{sampler_, inputs.rays, vk::ImageLayout::eGeneral};
 
     const std::array writes{
         vk::WriteDescriptorSet{
@@ -134,6 +145,13 @@ auto lighting_pass::bind_inputs(
             .descriptorCount = 1,
             .descriptorType  = vk::DescriptorType::eStorageImage,
             .pImageInfo      = &scene,
+        },
+        vk::WriteDescriptorSet{
+            .dstSet          = set_,
+            .dstBinding      = rays_binding,
+            .descriptorCount = 1,
+            .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
+            .pImageInfo      = &rays,
         },
     };
     context_->get_device().updateDescriptorSets(writes, nullptr);

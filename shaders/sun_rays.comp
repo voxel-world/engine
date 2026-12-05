@@ -1,0 +1,80 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+#include "voxel_rays.glsl"
+#include "ray_frame.glsl"
+
+const float SUN_DEPTH_SLACK    = 0.02;
+const uint SUN_REVISIT         = 4u;
+
+bool sunSettled(ivec2 pixel, RaySurface surface, out float kept) {
+    kept = 1.0;
+    if ((rayFlagsSet() & (RAYS_FRESH | RAYS_RAW)) != 0u) {
+        return false;
+    }
+
+    vec2 motion = texelFetch(motionMap, pixel, 0).xy;
+    ivec2 at    = ivec2(floor((((vec2(pixel) + 0.5) / vec2(push.extent.xy)) - motion) *
+                              vec2(push.extent.xy)));
+    if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(uvec2(at), push.extent.xy))) {
+        return false;
+    }
+
+    vec3 world    = (surface.voxels / ubo.light_grid.w) + ubo.light_grid.xyz;
+    float expects = ubo.proj[3][3] > 0.5 ? surface.viewDepth
+                                         : (ubo.previous_view_projection * vec4(world, 1.0)).w;
+    float stored  = texelFetch(depthBefore, at, 0).r;
+    if (stored <= 0.0 || abs(stored - expects) > (SUN_DEPTH_SLACK * expects)) {
+        return false;
+    }
+
+    vec4 history = texelFetch(historyBefore, at, 0);
+    kept         = history.r;
+    return history.a >= push.reach.z;
+}
+
+bool sunRevisits(ivec2 pixel) {
+    ivec2 tile = pixel >> 3;
+    uint turn  = uint(tile.x & 1) + (2u * uint(tile.y & 1));
+    return ((turn + rayFrame()) % SUN_REVISIT) == 0u;
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
+        return;
+    }
+
+    RaySurface surface = raySurfaceAt(pixel);
+    vec3 toLight       = push.light.xyz;
+
+    if (!surface.present || voxelRayZone(surface.voxels) <= 0.0) {
+        imageStore(sunTracedOut, pixel, vec4(1.0, 0.0, 0.0, 0.0));
+        return;
+    }
+    if (dot(surface.normal, toLight) <= 0.0) {
+        imageStore(sunTracedOut, pixel, vec4(0.0, 0.0, 0.0, 0.0));
+        return;
+    }
+
+    float kept = 1.0;
+    if (!sunRevisits(pixel) && sunSettled(pixel, surface, kept)) {
+        imageStore(sunTracedOut, pixel, vec4(kept, RAY_SUN_KEPT, 0.0, 0.0));
+        return;
+    }
+
+    VoxelRay ray = voxelRayFrom(
+        surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w, surface.rayFlags
+    );
+    vec3 direction = discDirection(toLight, push.light.w, rayNoise(pixel, rayFrame(), 0u));
+    VoxelHit hit   = traceVoxelRay(ray, direction, push.reach.x);
+
+    imageStore(sunTracedOut, pixel, hit.blocked ? vec4(0.0, hit.distance, 0.0, 0.0)
+                                                : vec4(1.0, 0.0, 0.0, 0.0));
+}

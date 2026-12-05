@@ -646,6 +646,7 @@ auto engine::write_bench_report_(
         .value("present_mode", std::string_view{renderer_->get_present_mode_name()})
         .value("resolution", std::string_view{resolution})
         .value("antialiasing", renderer_->get_antialiasing_name())
+        .value("rays", renderer_->get_rays_name())
         .value("frames_in_flight", static_cast<uint64>(renderer_type::get_frames_in_flight()))
         .value("warmup_frames", static_cast<uint64>(bench_.warmup_frames))
         .value("measured_frames", static_cast<uint64>(recorder_->sample_count()))

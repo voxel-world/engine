@@ -22,6 +22,10 @@
 - `inverse_projection` и `inverse_view` — обратные к `proj` и `view` этого кадра;
   `lighting.comp` восстанавливает по ним и глубине положение пикселя. Перенос
   `inverse_view` не используется: к повороту прибавляется `viewPos`.
+- `directional_light` — ключевой свет: солнце или луна (`key_light`). `color` пишется
+  уже сформированной яркостью `directional_radiance` (`render_settings.cppm`: дневной
+  и сумеречный переход солнца по высоте, подъём луны), `intensity` — 1;
+  `calculateDirectionalLight` только умножает её на ламбертов множитель с `wrap`.
 - `previous_view_projection` — `proj · view` прошлого кадра, без дрожания; на первом
   кадре равен текущему. Пишет `renderer::render_world_pass` после записи кадра.
 - `jitter` — `xy` сдвиг проекции этого кадра в NDC (`halton_jitter` × 2 / размер
@@ -75,7 +79,7 @@
 | Цель | Формат | Каналы |
 |---|---|---|
 | 0 albedo | `R8G8B8A8Srgb` | rgb — цвет вокселя, a — доля вспышки |
-| 1 normal | `A2B10G10R10Unorm` | rg — октаэдрическая нормаль 10+10 (ноль в коде 512, шаг 1/511), b — код состояния (`state`, 6 бит), a — свободен |
+| 1 normal | `A2B10G10R10Unorm` | rg — октаэдрическая нормаль 10+10 (ноль в коде 512, шаг 1/511), b — код состояния (`state`, 6 бит), a — флаги старта луча `rayFlags` в двух битах (`/3`): `RAY_SWAYS` 1 — поверхность качается, `RAY_OFF_GRID` 2 — поверхность не лежит на сетке занятости (свой объём модели, трава, маркер) |
 | 2 shading | `R8G8B8A8Unorm` | r — затенение углов, g — выпуклость (обе уже в степени `ao_curve`/`convex_curve`), b — свечение (`glow`), a — строка материала |
 | 3 motion | `R16G16Sfloat` | смещение пикселя за кадр в долях экрана: текущая позиция минус прошлая (`motionOf` в `shaders/include/motion.glsl`), без дрожания |
 | глубина | формат `find_depth_format` | обратный Z, очистка нулём; ноль — небо |
@@ -83,7 +87,10 @@
 - **Менять вместе:** порядок целей в `gbuffer::targets`, `layout(location = N)`
   выходов `voxel.frag` и `mark.frag`, привязки 0–3 набора 1 в `lighting.comp` и
   `lighting_pass::bind_inputs`; смысл каждого канала в обеих функциях
-  `gbuffer.glsl`; упаковка нормали в `gbuffer.glsl` и `gbuffer.cpp`.
+  `gbuffer.glsl`; упаковка нормали в `gbuffer.glsl` и `gbuffer.cpp`; биты
+  `rayFlags` — `gbuffer.glsl` ↔ `voxel_ray_surface` (`resource/occupancy_layout.cppm`),
+  их ставят `voxel.frag` (`FLAT_ONLY` → качание, `fragInstanceLight.z > 0.5` → свой
+  объём) и `mark.frag`.
 - **Если разошлись:** неверный свет без ошибок валидации; число выходов,
   несовпадающее с `color_count`, ловит валидация при создании конвейера.
 - Свечение хранится в восьми битах: значения вне [0, 1] обрезаются.
@@ -93,11 +100,11 @@
 | Набор | C++ | GLSL |
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
-| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene` |
+| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight` |
 | 2, 4, 5 | пустые раскладки | не объявлены |
 | 3 | набор источников и пятен | `world_lighting.glsl` |
 | 6 | `light_cache::get_sampled_set` | `lightCascades[3]`, `lightTints[3]` |
-| push | `lighting_push` (32 байта): `sky` — цвет неба в сцене, `extent` — размер кадра | `LightingPush` |
+| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — какие лучи посчитаны в этом кадре (бит 0 солнце, 1 AO; `trace_rays_` ↔ `LIGHT_SUN_RAYS`/`LIGHT_AO_RAYS`), `rays.x` — сила лучевого AO | `LightingPush` |
 
 Раскладки наборов 0, 3 и 6 видимы стадии compute; барьер `light_grid` после
 отсева ждёт и фрагментную, и вычислительную стадию.
@@ -118,6 +125,45 @@
 - `halton_jitter` и `halton_phase_count` держат тесты `[taa]`.
 - **Если разошлись:** мусор или чёрные пятна в первых кадрах, шлейфы, дрожание
   неподвижной сцены на полпикселя.
+
+## Лучи по занятости
+
+Проходы `sun_rays.comp`, `ao_rays.comp` и `ray_denoise.comp` (`voxel_rays`,
+`render/voxel_rays.cppm/.cpp`) делят одну раскладку конвейера; общее объявление —
+`shaders/include/ray_frame.glsl`.
+
+| Набор | C++ | GLSL |
+|---|---|---|
+| 0 | кадровый uniform | `UniformBufferObject` |
+| 1 | `voxel_rays::write_sets_`, по набору на слот истории: 0 глубина, 1 нормаль, 2 motion (`eShaderReadOnlyOptimal`); 3 сырая тень, 4 сырое AO, 5 прошлая история, 6 прошлая глубина истории, 7 своя история, 8 своя глубина истории (выборка, `eGeneral`); 9 сырая тень, 10 сырое AO, 11 своя история, 12 своя глубина истории, 13 итог (запись, `eGeneral`) | `depthMap` … `historyNow`, `sunTracedOut` … `denoisedOut` |
+| 2 | `occupancy_clipmap::get_descriptor_set` кадра | `occupancy.glsl` с `OCCUPANCY_SET 2` |
+| push | `voxel_rays_push` (48 байт): `extent.xy` — размер кадра, `.z` — номер кадра лучей, `.w` — `ray_flags` (1 солнце, 2 AO, 4 без шумоподавления, 8 история пуста, 16 пространственный фильтр); `light.xyz` — направление на ключевой свет, `.w` — косинус радиуса диска; `reach` — дальность луча солнца и AO в вокселях, предел длины истории в кадрах, `2·tan` радиуса диска | `RayPush` |
+
+| Цель | Формат | Каналы |
+|---|---|---|
+| сырая тень | `R16G16Sfloat`, полный кадр | r — видимость диска (0/1), g — расстояние до заслона в вокселях, 0 — заслона нет; g = −1 (`RAY_SUN_KEPT`) — луч в этом кадре не пускался, r — тень из прошлой истории |
+| сырое AO | `R16G16Sfloat`, половина по обеим осям | r — доля открытого луча: 1 — свободен, иначе расстояние до заслона / `ao_reach`; g — глубина вида пикселя-источника, 0 — небо; луч ячейки выходит из пикселя `aoPixelOf` (`ambient_pixel_of`), порядок четырёх пикселей блока 2×2 меняется по номеру кадра |
+| история ×2 | `R16G16B16A16Sfloat` | r — тень, g — AO, b — расстояние до заслона, a — длина истории в кадрах |
+| глубина истории ×2 | `R16Sfloat` | глубина вида пикселя, 0 — небо |
+| итог | `R8G8B8A8Unorm` | r — тень, g — AO; читает `lighting.comp` (`rayLight`) |
+
+- **Менять вместе:** номера привязок и форматы целей — `voxel_rays.cppm/.cpp` ↔
+  `ray_frame.glsl`; `voxel_rays_push` и `ray_flags` ↔ `RayPush` и `RAYS_*`;
+  порядок пикселей блока AO `ambient_order` ↔ `aoPixelOf`; размер сетки AO
+  `ambient_extent_of` ↔ `aoExtent`.
+- **Сторож:** `static_assert` на смещения `voxel_rays_push` (16, 32, размер 48);
+  тесты `[rays]` — упаковка push, порядок блока AO, эталон старта луча и выборок.
+  Шейдеры не сверяет ничто, кроме видов `sun shadow` и `ray occlusion`.
+- `sun_rays.comp` читает прошлую историю и её глубину (привязки 5 и 6) и motion: пиксель
+  с историей полной длины (`push.reach.z`) и совпавшей глубиной (допуск 2 %) пускает луч раз в
+  4 кадра — по очереди плитками 8×8; остальные кадры пишут `RAY_SUN_KEPT`, и накопление
+  оставляет тень истории. При `RAYS_FRESH` и `RAYS_RAW` лучи пускает каждый пиксель.
+  Пущенный луч, разошедшийся с историей больше чем на 0,98, укорачивает её до 4 кадров
+  (`ray_denoise.comp`), и пиксель трассируется каждый кадр до полной длины истории.
+- Слоты истории чередует `voxel_rays::advance`; `renderer::rays_fresh_`
+  поднимается после изменения размера, прямого прохода и кадра без лучей.
+- **Если разошлись:** тень сдвинута или в полосах по пикселям, AO сеткой 2×2,
+  шлейфы тени за движущейся камерой.
 
 ## Наборы и вершинный вход
 

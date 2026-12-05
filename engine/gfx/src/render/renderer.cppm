@@ -92,6 +92,15 @@ public:
     [[nodiscard]] auto get_taa_settings() -> taa_settings& {
         return taa_settings_;
     }
+    [[nodiscard]] auto get_ray_settings() -> ray_settings& {
+        return ray_settings_;
+    }
+    [[nodiscard]] auto get_rays_name() const -> std::string_view {
+        if (ray_settings_.sun_shadows) {
+            return ray_settings_.ambient_rays ? "sun+ao" : "sun";
+        }
+        return ray_settings_.ambient_rays ? "ao" : "none";
+    }
     [[nodiscard]] static constexpr auto get_frames_in_flight() -> uint32 {
         return static_cast<uint32>(frames_in_flight);
     }
@@ -274,6 +283,7 @@ private:
     auto render_overlay_() -> void;
     auto bind_lighting_inputs_() -> void;
     auto resolve_taa_(bool active) -> void;
+    [[nodiscard]] auto trace_rays_() -> uint32;
     [[nodiscard]] auto taa_active_(const camera& camera) const -> bool;
     [[nodiscard]] auto composite_targets_() const -> target_formats;
     auto cover_swapchain_() -> void;
@@ -379,6 +389,11 @@ private:
     image_handle motion_target_;
     image_handle lit_target_;
     std::array<image_handle, temporal_aa::history_count> history_targets_{};
+    image_handle traced_sun_target_;
+    image_handle traced_ambient_target_;
+    std::array<image_handle, voxel_rays::history_count> ray_history_targets_{};
+    std::array<image_handle, voxel_rays::history_count> ray_depth_targets_{};
+    image_handle ray_light_target_;
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
     buffer_handle draw_lists_;
@@ -462,6 +477,10 @@ private:
     vec2f jitter_{};
     uint64 jitter_frame_ = 0;
     bool taa_fresh_      = true;
+    std::unique_ptr<voxel_rays> rays_;
+    ray_settings ray_settings_;
+    uint32 ray_frame_ = 0;
+    bool rays_fresh_  = true;
     std::unique_ptr<light_cache> light_cache_;
     light_cache_settings light_cache_settings_;
 
