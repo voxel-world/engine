@@ -137,7 +137,7 @@ auto testbed_app::render_ui() -> void {
             }
             ImGui::SameLine();
             if (ImGui::Button("Pour lava")) {
-                drop_emitter(voxel{color_ids::red[8], material_ids::fire}, 3);
+                drop_emitter(voxel{color_ids::red[8], material_ids::lava}, 3);
             }
 
             if (!drop_status_.empty()) {

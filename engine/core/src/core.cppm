@@ -25,6 +25,7 @@ export import :model.pages;
 export import :model.occupancy;
 export import :model.materials;
 export import :model.content;
+export import :model.area_lights;
 export import :model;
 export import :model.edit;
 export import :model.access;

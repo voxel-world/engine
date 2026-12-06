@@ -94,6 +94,7 @@ add_executable(core_data_tests
     core/model/page_format.test.cpp
     core/model/model_store.test.cpp
     core/model/model_emitters.test.cpp
+    core/model/area_lights.test.cpp
     core/model/model_materials.test.cpp
     core/model/model_states.test.cpp
     core/model/occupancy_bricks.test.cpp

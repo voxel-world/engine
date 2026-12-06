@@ -36,7 +36,7 @@ constexpr std::array<voxel_choice, 14> voxel_menu{{
     {"green lamp", voxel{color_ids::green[8], material_ids::lamp}},
     {"purple lamp", voxel{color_ids::purple[8], material_ids::lamp}},
     {"white lamp", voxel{color_ids::white, material_ids::lamp}},
-    {"lava (emits 15)", voxel{color_ids::red[8], material_ids::fire}},
+    {"lava (emits 15)", voxel{color_ids::red[8], material_ids::lava}},
     {"crystal (glows)", voxel{color_ids::blue[8], material_ids::glow}},
     {"leaves (sway)", voxel{color_ids::green[4], material_ids::leaves}},
     {"stone", color_ids::gray[10]},

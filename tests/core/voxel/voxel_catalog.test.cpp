@@ -303,6 +303,8 @@ TEST_CASE(
     REQUIRE(lamp.emission == 14);
     REQUIRE(fire.emission == 15);
     REQUIRE(fire.glow > lamp.glow);
+    REQUIRE(table.get(material_ids::lava).emission == 15);
+    REQUIRE(table.find("lava") == material_ids::lava);
 
     for (const material_def& row : table.all()) {
         REQUIRE(row.emission <= 15);

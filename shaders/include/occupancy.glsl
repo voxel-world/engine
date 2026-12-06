@@ -1,7 +1,7 @@
 const int OCCUPANCY_LEVELS       = 3;
 const int OCCUPANCY_CHUNK_SHIFT  = 6;
 const float OCCUPANCY_CHUNK      = 64.0;
-const ivec3 OCCUPANCY_FINE_MASK  = ivec3(511, 255, 511);
+const ivec3 OCCUPANCY_FINE_MASK  = ivec3(511, 511, 511);
 const int OCCUPANCY_TEXTURE_MASK = 255;
 const int OCCUPANCY_COARSE_MASK  = 127;
 const int OCCUPANCY_STEP_LIMIT   = 192;
@@ -9,7 +9,7 @@ const float OCCUPANCY_NUDGE      = 1.0e-3;
 
 layout(set = OCCUPANCY_SET, binding = 0) uniform OccupancyParams {
     ivec4 origin[3];
-    uvec4 valid[80];
+    uvec4 valid[96];
 } occupancy;
 
 layout(set = OCCUPANCY_SET, binding = 1) uniform usampler3D occupancyBricks[3];
@@ -61,11 +61,11 @@ struct OccupancyHit {
 };
 
 int occupancyFirstValidBit(int level) {
-    return level == 0 ? 0 : (level == 1 ? 2048 : 6144);
+    return level == 0 ? 0 : (level == 1 ? 4096 : 8192);
 }
 
 bool occupancyKnows(ivec3 chunk, int level) {
-    ivec3 side  = level == 0 ? ivec3(16, 8, 16) : ivec3(16);
+    ivec3 side  = ivec3(16);
     ivec3 local = chunk - occupancy.origin[level].xyz;
     if (any(lessThan(local, ivec3(0))) || any(greaterThanEqual(local, side))) {
         return false;

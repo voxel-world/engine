@@ -20,7 +20,7 @@ const uint FLAT_ONLY     = 1u << 8u;
 const uint FACE_SHIFT    = 9u;
 const uint STATE_SHIFT   = 12u;
 const uint MATERIAL_SHIFT = 18u;
-const vec3 CORNER_REACH = vec3(416.0, 224.0, 416.0);
+const vec3 CORNER_REACH = vec3(416.0, 480.0, 416.0);
 const vec3 CORNER_FADE  = vec3(32.0, 16.0, 32.0);
 
 float cornerLevel(uint a, uint b, uint diagonal) {

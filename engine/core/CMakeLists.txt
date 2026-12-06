@@ -33,6 +33,7 @@ target_sources(vw_core
             src/model/model_pages.cppm
             src/model/model_materials.cppm
             src/model/model_occupancy.cppm
+            src/model/area_lights.cppm
             src/animation/animation.cppm
             src/animation/animation_channel.cppm
             src/animation/animation_clip.cppm
@@ -56,6 +57,7 @@ target_sources(vw_core
         src/model/model_content.cpp
         src/model/model_edit.cpp
         src/model/occupancy_bricks.cpp
+        src/model/area_lights.cpp
         src/animation/animation.cpp
         src/animation/animation_track.cpp
 )

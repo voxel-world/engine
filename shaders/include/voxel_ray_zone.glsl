@@ -1,4 +1,4 @@
-const vec3 VOXEL_RAY_REACH = vec3(416.0, 224.0, 416.0);
+const vec3 VOXEL_RAY_REACH = vec3(416.0, 480.0, 416.0);
 const vec3 VOXEL_RAY_FADE  = vec3(32.0, 16.0, 32.0);
 
 vec3 voxelsFromWorld(vec3 world) {
