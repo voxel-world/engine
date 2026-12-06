@@ -195,9 +195,10 @@ enum class debug_view : uint32 {
     motion,
     sun_shadow,
     ray_occlusion,
+    source_light,
 };
 
-inline constexpr std::array<std::string_view, 17> debug_view_names{
+inline constexpr std::array<std::string_view, 18> debug_view_names{
     "off",
     "ambient occlusion",
     "normals",
@@ -215,9 +216,10 @@ inline constexpr std::array<std::string_view, 17> debug_view_names{
     "motion",
     "sun shadow",
     "ray occlusion",
+    "source light",
 };
 
-static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::ray_occlusion) + 1);
+static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::source_light) + 1);
 
 inline constexpr float32 overdraw_view_full_scale = 8.0f;
 

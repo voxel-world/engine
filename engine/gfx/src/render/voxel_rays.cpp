@@ -37,6 +37,9 @@ auto voxel_rays_flags(
     if (settings.ambient_rays) {
         flags |= ray_flags::ambient;
     }
+    if (settings.source_rays) {
+        flags |= ray_flags::sources;
+    }
     if (settings.show_raw) {
         flags |= ray_flags::raw;
     }
@@ -120,6 +123,7 @@ voxel_rays::voxel_rays(
     vk::DescriptorPool descriptor_pool,
     vk::DescriptorSetLayout uniform_layout,
     vk::DescriptorSetLayout occupancy_layout,
+    vk::DescriptorSetLayout light_layout,
     vk::Extent2D extent
 )
     : context_(&context)
@@ -127,7 +131,8 @@ voxel_rays::voxel_rays(
     , extent_(extent)
     , sun_shader_(context, "shaders/sun_rays.comp.spv", shader_type::COMPUTE)
     , ambient_shader_(context, "shaders/ao_rays.comp.spv", shader_type::COMPUTE)
-    , denoise_shader_(context, "shaders/ray_denoise.comp.spv", shader_type::COMPUTE) {
+    , denoise_shader_(context, "shaders/ray_denoise.comp.spv", shader_type::COMPUTE)
+    , source_shader_(context, "shaders/light_rays.comp.spv", shader_type::COMPUTE) {
     const vk::Device device = context_->get_device();
 
     sampler_ = vk_must(
@@ -161,7 +166,7 @@ voxel_rays::voxel_rays(
         "create voxel rays descriptor set layout"
     );
 
-    const std::array set_layouts{uniform_layout, set_layout_, occupancy_layout};
+    const std::array set_layouts{uniform_layout, set_layout_, occupancy_layout, light_layout};
     const vk::PushConstantRange push_range{
         .stageFlags = vk::ShaderStageFlagBits::eCompute,
         .offset     = 0,
@@ -188,6 +193,7 @@ voxel_rays::voxel_rays(
     sun_pipeline_     = pipeline_of(sun_shader_, "create sun rays pipeline");
     ambient_pipeline_ = pipeline_of(ambient_shader_, "create ambient rays pipeline");
     denoise_pipeline_ = pipeline_of(denoise_shader_, "create ray denoise pipeline");
+    source_pipeline_  = pipeline_of(source_shader_, "create source rays pipeline");
 
     const std::array<vk::DescriptorSetLayout, history_count> layouts{set_layout_, set_layout_};
     const std::vector<vk::DescriptorSet> allocated = vk_must(
@@ -207,6 +213,7 @@ voxel_rays::~voxel_rays() {
     const vk::Device device = context_->get_device();
     destroy_targets_();
     std::ignore = device.freeDescriptorSets(descriptor_pool_, sets_);
+    device.destroyPipeline(source_pipeline_);
     device.destroyPipeline(denoise_pipeline_);
     device.destroyPipeline(ambient_pipeline_);
     device.destroyPipeline(sun_pipeline_);
@@ -255,6 +262,9 @@ auto voxel_rays::write_sets_() -> void {
             {sampler_, history_depths_[other].view, general},
             {sampler_, histories_[slot].view, general},
             {sampler_, history_depths_[slot].view, general},
+            {sampler_, traced_sources_.view, general},
+            {sampler_, source_histories_[other].view, general},
+            {sampler_, source_histories_[slot].view, general},
         }};
         const std::array<vk::DescriptorImageInfo, storage_bindings> stored{{
             {nullptr, traced_sun_.view, general},
@@ -262,6 +272,9 @@ auto voxel_rays::write_sets_() -> void {
             {nullptr, histories_[slot].view, general},
             {nullptr, history_depths_[slot].view, general},
             {nullptr, light_.view, general},
+            {nullptr, traced_sources_.view, general},
+            {nullptr, source_histories_[slot].view, general},
+            {nullptr, source_light_.view, general},
         }};
 
         const std::array writes{
@@ -296,7 +309,7 @@ auto voxel_rays::run_(
         vk::PipelineBindPoint::eCompute,
         layout_,
         0,
-        {sets.uniform, sets_[written_], sets.occupancy},
+        {sets.uniform, sets_[written_], sets.occupancy, sets.lights},
         nullptr
     );
     cmd.pushConstants(
@@ -317,6 +330,13 @@ auto voxel_rays::trace_ambient(
 ) const -> void {
     const vec2<uint32> cells = ambient_extent_of(extent_of(extent_));
     run_(cmd, ambient_pipeline_, sets, push, vk::Extent2D{cells.x, cells.y});
+}
+
+auto voxel_rays::trace_sources(
+    vk::CommandBuffer cmd, const voxel_rays_sets& sets, const voxel_rays_push& push
+) const -> void {
+    const vec2<uint32> pairs = sun_pairs_of(extent_of(extent_));
+    run_(cmd, source_pipeline_, sets, push, vk::Extent2D{pairs.x, pairs.y});
 }
 
 auto voxel_rays::accumulate(
@@ -346,7 +366,13 @@ auto voxel_rays::create_targets_() -> void {
         histories_[slot] = make_render_target(*context_, extent_, history_format, usage, color);
         history_depths_[slot] = make_render_target(*context_, extent_, depth_format, usage, color);
     }
-    light_ = make_render_target(*context_, extent_, light_format, usage, color);
+    light_          = make_render_target(*context_, extent_, light_format, usage, color);
+    traced_sources_ = make_render_target(*context_, extent_, source_format, usage, color);
+    for (uint32 slot = 0; slot < history_count; ++slot) {
+        source_histories_[slot] =
+            make_render_target(*context_, extent_, source_format, usage, color);
+    }
+    source_light_ = make_render_target(*context_, extent_, source_format, usage, color);
     write_sets_();
 }
 
@@ -358,6 +384,11 @@ auto voxel_rays::destroy_targets_() -> void {
         destroy_render_target(*context_, history_depths_[slot]);
     }
     destroy_render_target(*context_, light_);
+    destroy_render_target(*context_, traced_sources_);
+    for (uint32 slot = 0; slot < history_count; ++slot) {
+        destroy_render_target(*context_, source_histories_[slot]);
+    }
+    destroy_render_target(*context_, source_light_);
 }
 
 }  // namespace vw::gfx

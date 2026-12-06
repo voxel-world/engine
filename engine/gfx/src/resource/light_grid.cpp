@@ -337,7 +337,11 @@ auto light_grid::harvest_(
 }
 
 auto light_grid::write_params_(
-    cull_list kind, const mat4f& view, uint32 sphere_count, uint32 frame_index
+    cull_list kind,
+    const mat4f& view,
+    const vec4f& voxel_grid,
+    uint32 sphere_count,
+    uint32 frame_index
 ) -> void {
     light_cull_ubo ubo{
         .z_scale       = grid_.z_scale(),
@@ -357,6 +361,7 @@ auto light_grid::write_params_(
         .cluster_count = cluster_count_,
         .list          = kind,
         .orthographic  = grid_.orthographic ? 1U : 0U,
+        .voxel_grid    = voxel_grid,
     };
 
     std::memcpy(ubo.view, view.cptr(), sizeof(mat4f));
@@ -408,7 +413,8 @@ auto light_grid::dispatch(
     vk::CommandBuffer cmd,
     vk::DescriptorSet light_set,
     const mat4f& view,
-    std::span<const point_light_data> lights,
+    std::span<const gpu_light_source> records,
+    const vec4f& voxel_grid,
     std::span<const blob_data> blobs,
     uint32 frame_index
 ) -> void {
@@ -424,11 +430,11 @@ auto light_grid::dispatch(
         rebuild_frame_(frame_index);
     }
 
-    const auto light_count = static_cast<uint32>(lights.size());
+    const auto light_count = static_cast<uint32>(records.size());
     const auto blob_count  = static_cast<uint32>(blobs.size());
 
-    write_params_(cull_list::sources, view, light_count, frame_index);
-    write_params_(cull_list::blobs, view, blob_count, frame_index);
+    write_params_(cull_list::sources, view, voxel_grid, light_count, frame_index);
+    write_params_(cull_list::blobs, view, voxel_grid, blob_count, frame_index);
 
     for (const cull_list kind : every_list) {
         cmd.fillBuffer(list_(kind, frame_index).counts->get_buffer(), 0, counts_size_(), 0);
@@ -504,15 +510,25 @@ auto light_grid::dispatch(
 
     cluster_readback& sources = snapshot_(cull_list::sources, frame_index);
 
-    sources.columns.reserve(lights.size());
-    for (const point_light_data& light : lights) {
-        const gfx::view_depth_point at = to_view_depth(light.position);
+    const float32 per_voxel = 1.0F / voxel_grid.w;
+
+    sources.columns.reserve(records.size());
+    for (const gpu_light_source& source : records) {
+        const vec3f centre             = light_source_centre(source);
+        const gfx::view_depth_point at = to_view_depth(
+            vec4f{
+                centre.x * per_voxel,
+                centre.y * per_voxel,
+                centre.z * per_voxel,
+                1.0F,
+            }
+        );
 
         sources.columns.push_back(
             gfx::view_capsule{
                 .end_a  = at,
                 .end_b  = at,
-                .radius = light.range,
+                .radius = source.reach > 0.0F ? light_source_reach(source) * per_voxel : 0.0F,
             }
         );
     }

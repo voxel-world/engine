@@ -16,8 +16,6 @@ namespace {
 
 constexpr float32 item_width = 170.0f;
 
-constexpr uint32 default_visible_cap = 256;
-
 auto reset_button(
     const char* id
 ) -> bool {
@@ -222,6 +220,7 @@ auto debug_window::render_lighting_panel() -> void {
 
         ImGui::Checkbox("sun shadows##rays", &rays.sun_shadows);
         ImGui::Checkbox("ambient rays##rays", &rays.ambient_rays);
+        ImGui::Checkbox("source rays##rays", &rays.source_rays);
         ImGui::Checkbox("raw rays##rays", &rays.show_raw);
         ImGui::SliderFloat("sun disc##rays", &rays.sun_disc_radius, 0.0f, 0.1f, "%.4f rad");
         ImGui::SliderFloat("sun reach##rays", &rays.sun_reach, 16.0f, 1024.0f, "%.0f");
@@ -275,15 +274,33 @@ auto debug_window::render_lights_panel() -> void {
         grid.cluster_count()
     );
 
-    ImGui::Text("visible lights %u", renderer.get_visible_light_count());
+    if (ImGui::TreeNode("Light sources")) {
+        const light_source_stats sources = renderer.get_light_source_stats();
+        ImGui::Text(
+            "boxes %u in %u lit of %u chunks", sources.boxes, sources.lit_chunks, sources.chunks
+        );
+        ImGui::Text(
+            "coarse chunks %u, entity lights %u", sources.coarse_chunks, sources.dynamic_lights
+        );
+        ImGui::Text(
+            "records %u of %u, uploaded %u", sources.span, sources.capacity, sources.uploaded
+        );
+        ImGui::Text(
+            "building %u, waiting %u, built %llu",
+            sources.building,
+            sources.waiting,
+            static_cast<unsigned long long>(sources.built)
+        );
 
-    auto& max_visible = renderer.get_max_visible_lights();
-    bool capped       = max_visible != light_buffer::no_cap;
-    if (ImGui::Checkbox("cap visible", &capped)) {
-        max_visible = capped ? default_visible_cap : light_buffer::no_cap;
-    }
-    if (capped) {
-        drag_uint("max visible", max_visible, 1, 4096);
+        auto& look = renderer.get_light_source_look();
+        ImGui::ColorEdit3("lamp colour##sources", &look.lamp_colour.x);
+        ImGui::SliderFloat("intensity##sources", &look.intensity, 0.0f, 64.0f, "%.1f");
+        ImGui::SliderFloat("tint##sources", &look.tint_saturation, 0.0f, 1.0f, "%.2f");
+        ImGui::SliderFloat("reach per level##sources", &look.reach_per_level, 0.25f, 4.0f, "%.2f");
+        if (reset_button("reset##sources")) {
+            look = light_source_look{};
+        }
+        ImGui::TreePop();
     }
 
     ImGui::PopItemWidth();

@@ -38,7 +38,6 @@ class renderer final {
 public:
     using world_type                = ecs::world;
     using combined_buffer_pool_type = combined_buffer_pool;
-    using light_buffer_type         = light_buffer;
 
     renderer(
         vulkan_context& context,
@@ -100,6 +99,9 @@ public:
             return ray_settings_.ambient_rays ? "sun+ao" : "sun";
         }
         return ray_settings_.ambient_rays ? "ao" : "none";
+    }
+    [[nodiscard]] auto get_source_rays_name() const -> std::string_view {
+        return ray_settings_.source_rays ? "on" : "off";
     }
     [[nodiscard]] static constexpr auto get_frames_in_flight() -> uint32 {
         return static_cast<uint32>(frames_in_flight);
@@ -185,8 +187,6 @@ public:
         return blob_strength_;
     }
 
-    [[nodiscard]] auto get_max_visible_lights() -> uint32&;
-
     [[nodiscard]] auto get_cluster_settings() -> cluster_settings&;
 
     auto set_cluster_readback(cluster_readback_level level) -> void;
@@ -197,7 +197,10 @@ public:
     auto set_debug_view(debug_view view) -> void;
     [[nodiscard]] auto get_debug_view() const -> debug_view;
 
-    [[nodiscard]] auto get_visible_light_count() const -> uint32;
+    [[nodiscard]] auto get_light_source_stats() const -> light_source_stats;
+    [[nodiscard]] auto get_light_source_look() -> light_source_look& {
+        return light_source_look_;
+    }
 
     [[nodiscard]] auto get_mesh_pool() -> mesh_pool& {
         return mesh_pool_;
@@ -394,6 +397,9 @@ private:
     std::array<image_handle, voxel_rays::history_count> ray_history_targets_{};
     std::array<image_handle, voxel_rays::history_count> ray_depth_targets_{};
     image_handle ray_light_target_;
+    image_handle traced_sources_target_;
+    std::array<image_handle, voxel_rays::history_count> source_history_targets_{};
+    image_handle source_light_target_;
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
     buffer_handle draw_lists_;
@@ -451,7 +457,7 @@ private:
 
     std::unique_ptr<combined_buffer_pool_type> combined_buffer_pool_;
 
-    std::unique_ptr<light_buffer_type> light_buffer_;
+    std::unique_ptr<light_source_pool> light_sources_;
     std::unique_ptr<light_grid> light_grid_;
     std::unique_ptr<blob_buffer> blob_buffer_;
 
@@ -503,6 +509,7 @@ private:
     tonemap_settings tonemap_settings_;
     bloom_settings bloom_settings_;
     block_light_settings block_light_settings_;
+    light_source_look light_source_look_;
     cluster_settings cluster_settings_;
     float32 blob_strength_ = 1.0f;
     debug_view debug_view_ = debug_view::off;

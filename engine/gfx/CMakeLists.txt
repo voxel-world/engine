@@ -67,6 +67,7 @@ target_sources(vw_gfx
             src/resource/combined_buffer_pool.cppm
             src/resource/image.cppm
             src/resource/occupancy_clipmap.cppm
+            src/resource/light_source_pool.cppm
             src/resource/model_occupancy.cppm
             src/resource/light_cache.cppm
             src/render/render.cppm
@@ -122,13 +123,13 @@ target_sources(vw_gfx
         src/resource/mesh.cpp
         src/resource/mesh_pool.cpp
         src/resource/palette_buffer.cpp
-        src/resource/light_buffer.cpp
         src/resource/blob_buffer.cpp
         src/resource/light_grid.cpp
         src/resource/combined_buffer.cpp
         src/resource/combined_buffer_pool.cpp
         src/resource/image.cpp
         src/resource/occupancy_clipmap.cpp
+        src/resource/light_source_pool.cpp
         src/resource/model_occupancy.cpp
         src/resource/light_cache.cpp
         src/render/vulkan_context.cpp

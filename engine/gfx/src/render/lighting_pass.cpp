@@ -52,12 +52,14 @@ lighting_pass::lighting_pass(
         .descriptorCount = 1,
         .stageFlags      = vk::ShaderStageFlagBits::eCompute,
     };
-    bindings[rays_binding] = {
-        .binding         = rays_binding,
-        .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
-        .descriptorCount = 1,
-        .stageFlags      = vk::ShaderStageFlagBits::eCompute,
-    };
+    for (uint32 input = 0; input < lighting_pass::ray_inputs; ++input) {
+        bindings[rays_binding + input] = {
+            .binding         = rays_binding + input,
+            .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
+            .descriptorCount = 1,
+            .stageFlags      = vk::ShaderStageFlagBits::eCompute,
+        };
+    }
     set_layout_ = vk_must(
         device.createDescriptorSetLayout({
             .bindingCount = static_cast<uint32>(bindings.size()),
@@ -129,7 +131,10 @@ auto lighting_pass::bind_inputs(
         {sampler_, inputs.depth, vk::ImageLayout::eShaderReadOnlyOptimal},
     }};
     const vk::DescriptorImageInfo scene{nullptr, inputs.lit, vk::ImageLayout::eGeneral};
-    const vk::DescriptorImageInfo rays{sampler_, inputs.rays, vk::ImageLayout::eGeneral};
+    const std::array<vk::DescriptorImageInfo, lighting_pass::ray_inputs> rays{{
+        {sampler_, inputs.rays, vk::ImageLayout::eGeneral},
+        {sampler_, inputs.sources, vk::ImageLayout::eGeneral},
+    }};
 
     const std::array writes{
         vk::WriteDescriptorSet{
@@ -149,9 +154,9 @@ auto lighting_pass::bind_inputs(
         vk::WriteDescriptorSet{
             .dstSet          = set_,
             .dstBinding      = rays_binding,
-            .descriptorCount = 1,
+            .descriptorCount = lighting_pass::ray_inputs,
             .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
-            .pImageInfo      = &rays,
+            .pImageInfo      = rays.data(),
         },
     };
     context_->get_device().updateDescriptorSets(writes, nullptr);

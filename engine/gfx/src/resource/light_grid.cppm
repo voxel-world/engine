@@ -9,6 +9,7 @@ import vw.world;
 import :camera;
 import :gpu_buffers;
 import :resource.light_buffer;
+import :resource.light_source_pool;
 import vulkan;
 
 namespace vw::gfx {
@@ -58,7 +59,8 @@ public:
         vk::CommandBuffer cmd,
         vk::DescriptorSet light_set,
         const mat4f& view,
-        std::span<const point_light_data> lights,
+        std::span<const gpu_light_source> records,
+        const vec4f& voxel_grid,
         std::span<const blob_data> blobs,
         uint32 frame_index
     ) -> void;
@@ -93,8 +95,13 @@ private:
         uint32 sphere_count,
         uint32 frame_index
     ) -> void;
-    auto write_params_(cull_list kind, const mat4f& view, uint32 sphere_count, uint32 frame_index)
-        -> void;
+    auto write_params_(
+        cull_list kind,
+        const mat4f& view,
+        const vec4f& voxel_grid,
+        uint32 sphere_count,
+        uint32 frame_index
+    ) -> void;
     auto snapshot_(cull_list kind, uint32 frame_index) -> cluster_readback&;
 
     [[nodiscard]] auto cap_of(cull_list kind) const -> uint32;

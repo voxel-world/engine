@@ -2,12 +2,7 @@
 
 layout(local_size_x = 64, local_size_y = 1) in;
 
-struct PointLightData {
-    vec4 position;
-    vec4 color;
-    float intensity;
-    float range;
-};
+#include "light_pool.glsl"
 
 layout(set = 0, binding = 0) uniform CullParams {
     mat4 view;
@@ -33,6 +28,8 @@ layout(set = 0, binding = 0) uniform CullParams {
     uint list;
 
     uint orthographic;
+
+    vec4 voxel_grid;
 } params;
 
 const uint cull_list_sources = 0u;
@@ -44,9 +41,9 @@ struct BlobData {
     vec4 cull_b;
 };
 
-layout(set = 1, binding = 0, std430) readonly buffer PointLights {
-    PointLightData lights[];
-} pointLights;
+layout(set = 1, binding = 0, std430) readonly buffer LightSources {
+    LightSource items[];
+} lightSources;
 
 layout(set = 1, binding = 1, std430) buffer ClusterCounts {
     uint counts[];
@@ -189,11 +186,16 @@ void main() {
     float radius;
 
     if (params.list == cull_list_sources) {
-        PointLightData light = pointLights.lights[shape_index];
+        LightSource source = lightSources.items[shape_index];
+        if (source.reach <= 0.0) {
+            return;
+        }
 
-        end_a  = to_view_depth(params.view * vec4(light.position.xyz, 1.0));
+        vec3 centre = lightSourceCentre(source) / params.voxel_grid.w;
+
+        end_a  = to_view_depth(params.view * vec4(centre, 1.0));
         end_b  = end_a;
-        radius = light.range;
+        radius = lightSourceCullRadius(source) / params.voxel_grid.w;
     } else {
         BlobData body = blobs.items[shape_index];
 

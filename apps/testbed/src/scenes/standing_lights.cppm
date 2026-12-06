@@ -77,10 +77,10 @@ private:
     std::vector<int32> pending_;
     std::vector<ecs::entity> lights_;
 
-    uint32 visible_peak_   = 0;
-    uint64 visible_sum_    = 0;
-    uint64 visible_frames_ = 0;
-    uint32 capped_frames_  = 0;
+    uint32 sources_peak_   = 0;
+    uint64 sources_sum_    = 0;
+    uint64 sources_frames_ = 0;
+    gfx::light_source_stats sources_last_{};
 };
 
 class clustered_lights_scene final : public standing_lights_scene {

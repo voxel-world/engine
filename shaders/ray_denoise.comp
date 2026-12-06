@@ -27,6 +27,9 @@ const float AO_RADIUS           = 2.0;
 const float SUN_TURNED          = 0.98;
 const float SUN_TURNED_FRAMES   = 4.0;
 const float SUN_SAME_FACE       = 0.9;
+const float SOURCE_FRAMES_MOST  = 16.0;
+const float SOURCE_RADIUS       = 2.0;
+const int SOURCE_TAPS           = 6;
 
 struct Plane {
     vec3 eye;
@@ -77,7 +80,7 @@ vec2 traceAmbient(ivec2 pixel, Plane plane) {
     return vec2(mass > HISTORY_SEEN ? sum / mass : 1.0, mass);
 }
 
-vec4 reprojected(ivec2 pixel, RaySurface centre, out bool seen) {
+vec4 reprojected(ivec2 pixel, RaySurface centre, out bool seen, out vec3 source) {
     vec2 motion = texelFetch(motionMap, pixel, 0).xy;
     vec3 world  = (centre.voxels / ubo.light_grid.w) + ubo.light_grid.xyz;
     float expects = ubo.proj[3][3] > 0.5 ? centre.viewDepth
@@ -89,8 +92,9 @@ vec4 reprojected(ivec2 pixel, RaySurface centre, out bool seen) {
     vec2 part = still ? vec2(0.0) : at - vec2(low);
     int taps  = still ? 1 : 4;
 
-    vec4 sum   = vec4(0.0);
-    float mass = 0.0;
+    vec4 sum       = vec4(0.0);
+    vec3 sourceSum = vec3(0.0);
+    float mass     = 0.0;
     for (int corner = 0; corner < taps; ++corner) {
         ivec2 toward = ivec2(corner & 1, corner >> 1);
         ivec2 tap    = low + toward;
@@ -105,11 +109,13 @@ vec4 reprojected(ivec2 pixel, RaySurface centre, out bool seen) {
 
         vec2 share   = mix(1.0 - part, part, vec2(toward));
         float weight = share.x * share.y;
-        sum  += texelFetch(historyBefore, tap, 0) * weight;
-        mass += weight;
+        sum       += texelFetch(historyBefore, tap, 0) * weight;
+        sourceSum += texelFetch(sourceBefore, tap, 0).rgb * weight;
+        mass      += weight;
     }
 
-    seen = mass > HISTORY_SEEN;
+    seen   = mass > HISTORY_SEEN;
+    source = seen ? sourceSum / mass : vec3(0.0);
     return seen ? sum / mass : vec4(1.0, 1.0, 0.0, 0.0);
 }
 
@@ -188,11 +194,42 @@ vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
     return vec2(sum / mass, blocked > HISTORY_SEEN ? reach / blocked : 0.0);
 }
 
+vec4 sourceTracedAt(ivec2 pixel, Plane plane) {
+    vec4 own = texelFetch(sourceTraced, pixel, 0);
+    if (own.a != RAY_SOURCE_SKIPPED) {
+        return vec4(own.rgb, 1.0);
+    }
+
+    vec3 sum   = vec3(0.0);
+    float mass = 0.0;
+    for (int side = -1; side <= 1; side += 2) {
+        ivec2 tap = pixel + ivec2(side, 0);
+        if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
+            continue;
+        }
+        vec4 traced = texelFetch(sourceTraced, tap, 0);
+        if (traced.a == RAY_SOURCE_SKIPPED) {
+            continue;
+        }
+        float depth = texelFetch(depthMap, tap, 0).r;
+        if (depth <= 0.0) {
+            continue;
+        }
+        vec3 eye     = eyeOffsetOf(tap, depth, push.extent.xy);
+        float apart  = abs(dot(plane.normal, eye - plane.eye));
+        float weight = clamp(1.0 - (apart / plane.slack), 0.0, 1.0);
+        sum  += traced.rgb * weight;
+        mass += weight;
+    }
+    return mass > HISTORY_SEEN ? vec4(sum / mass, 1.0) : vec4(0.0);
+}
+
 void accumulate(ivec2 pixel) {
     RaySurface centre = raySurfaceAt(pixel);
     if (!centre.present) {
         imageStore(historyOut, pixel, vec4(1.0, 1.0, 0.0, 0.0));
         imageStore(depthOut, pixel, vec4(0.0));
+        imageStore(sourceHistoryOut, pixel, vec4(0.0));
         return;
     }
 
@@ -207,9 +244,11 @@ void accumulate(ivec2 pixel) {
     vec2 aoNow  = flagged(RAYS_AO) ? traceAmbient(pixel, plane) : vec2(1.0, 1.0);
     bool aoSeen = aoNow.y > HISTORY_SEEN;
 
-    bool seen    = false;
-    vec4 history = flagged(RAYS_FRESH) || flagged(RAYS_RAW) ? vec4(1.0, 1.0, 0.0, 0.0)
-                                                            : reprojected(pixel, centre, seen);
+    bool seen         = false;
+    vec3 sourceKept   = vec3(0.0);
+    vec4 history      = flagged(RAYS_FRESH) || flagged(RAYS_RAW)
+                            ? vec4(1.0, 1.0, 0.0, 0.0)
+                            : reprojected(pixel, centre, seen, sourceKept);
 
     bool sunKept   = sunNow.y < 0.0;
     bool sunTurned = seen && !sunKept && (sunFresh || abs(sunNow.x - history.r) > SUN_TURNED);
@@ -233,6 +272,16 @@ void accumulate(ivec2 pixel) {
 
     imageStore(historyOut, pixel, vec4(sun, ao, blocker, frames));
     imageStore(depthOut, pixel, vec4(markedDepth(centre)));
+
+    vec3 source = vec3(0.0);
+    if (flagged(RAYS_SOURCES)) {
+        vec4 sourceFresh   = sourceTracedAt(pixel, plane);
+        float sourceShare  = 1.0 / min(frames, SOURCE_FRAMES_MOST);
+        source = !seen                 ? sourceFresh.rgb
+               : sourceFresh.a > 0.0  ? mix(sourceKept, sourceFresh.rgb, sourceShare)
+                                     : sourceKept;
+    }
+    imageStore(sourceHistoryOut, pixel, vec4(source, 0.0));
 }
 
 vec2 vogel(int index, int taps, float turn) {
@@ -264,12 +313,32 @@ float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn, in
     return sum / mass;
 }
 
+vec3 filteredSource(ivec2 pixel, Plane plane, float radius, float turn) {
+    vec3 sum   = texelFetch(sourceNow, pixel, 0).rgb;
+    float mass = 1.0;
+    for (int index = 0; index < SOURCE_TAPS; ++index) {
+        vec2 offset = vogel(index, SOURCE_TAPS, turn);
+        ivec2 tap   = pixel + ivec2(round(offset * radius));
+        if (tap == pixel || any(lessThan(tap, ivec2(0))) ||
+            any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
+            continue;
+        }
+
+        float weight = planeWeight(plane, tap, texelFetch(depthNow, tap, 0).r) *
+                       (1.0 - (0.5 * length(offset)));
+        sum  += texelFetch(sourceNow, tap, 0).rgb * weight;
+        mass += weight;
+    }
+    return sum / mass;
+}
+
 void settle(ivec2 pixel) {
     vec4 own        = texelFetch(historyNow, pixel, 0);
     float marked    = texelFetch(depthNow, pixel, 0).r;
     float viewDepth = abs(marked);
     if (marked == 0.0 || flagged(RAYS_RAW)) {
         imageStore(denoisedOut, pixel, vec4(own.rg, 0.0, 1.0));
+        imageStore(sourceLightOut, pixel, vec4(texelFetch(sourceNow, pixel, 0).rgb, 0.0));
         return;
     }
 
@@ -290,6 +359,11 @@ void settle(ivec2 pixel) {
     float ao  = flagged(RAYS_AO) ? filtered(pixel, plane, own.g, aoRadius, turn, 1, AO_TAPS) : 1.0;
 
     imageStore(denoisedOut, pixel, vec4(sun, ao, 0.0, 1.0));
+
+    vec3 source = flagged(RAYS_SOURCES)
+                      ? filteredSource(pixel, plane, SOURCE_RADIUS + unsettled, turn)
+                      : vec3(0.0);
+    imageStore(sourceLightOut, pixel, vec4(source, 0.0));
 }
 
 void main() {

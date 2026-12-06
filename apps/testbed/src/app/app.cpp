@@ -101,9 +101,6 @@ testbed_app::testbed_app(
     parts.point_lights = !skips("lights");
     parts.blob_shadows = !skips("blobs");
 
-    if (const auto visible = args.count("--max-visible-lights", 0); visible > 0) {
-        renderer.get_max_visible_lights() = visible;
-    }
     if (const auto tile = args.count("--cluster-tile", 0); tile > 0) {
         renderer.get_cluster_settings().tile_size = tile;
     }
@@ -119,6 +116,15 @@ testbed_app::testbed_app(
             throw std::runtime_error(std::format("--taa takes on or off, not '{}'", *taa));
         }
         renderer.get_taa_settings().enabled = *taa == "on";
+    }
+
+    if (const auto sources = args.text("--source-rays")) {
+        if (*sources != "on" && *sources != "off") {
+            throw std::runtime_error(
+                std::format("--source-rays takes on or off, not '{}'", *sources)
+            );
+        }
+        renderer.get_ray_settings().source_rays = *sources == "on";
     }
 
     if (const auto rays = args.text("--rays")) {

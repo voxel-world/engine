@@ -1,0 +1,259 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+#include "voxel_rays.glsl"
+#include "ray_frame.glsl"
+
+#define LIGHT_POOL_SET 3
+#include "light_pool.glsl"
+
+const float SOURCE_PI        = 3.14159265;
+const float SOURCE_LIFT      = 0.05;
+const float SOURCE_POINT_GAP = 1.5;
+const float SOURCE_FACING    = 0.1;
+const float SOURCE_NEAREST   = 1.0;
+const vec3 SOURCE_LUMA       = vec3(0.2126, 0.7152, 0.0722);
+const float CHUNK_VOXELS     = 64.0;
+
+LightSource sourceAt(uint index) {
+    LightSource source = lightSources.items[index];
+    source.low -= vec3(ubo.occupancy_base.xyz) * CHUNK_VOXELS;
+    return source;
+}
+
+struct SourceFace {
+    int axis;
+    float sign;
+    float weight;
+};
+
+float sourceWindow(float distance, float reach) {
+    float ratio = clamp(distance / max(reach, 1.0e-3), 0.0, 1.0);
+    float edge  = 1.0 - (ratio * ratio);
+    return edge * edge;
+}
+
+float pointFalloff(float distance, float reach) {
+    return pow(max(1.0 - (distance / max(reach, 1.0e-3)), 0.0), ubo.lamp_params.w);
+}
+
+SourceFace frontFace(LightSource source, vec3 at, int axis) {
+    vec3 low  = source.low;
+    vec3 high = source.low + lightSourceSize(source);
+    vec3 size = lightSourceSize(source);
+    uint open = lightSourceOpen(source);
+
+    float sign  = 0.0;
+    float apart = 0.0;
+    if (at[axis] > high[axis]) {
+        sign  = 1.0;
+        apart = at[axis] - high[axis];
+    } else if (at[axis] < low[axis]) {
+        sign  = -1.0;
+        apart = low[axis] - at[axis];
+    }
+
+    uint bit = 1u << uint((axis * 2) + (sign > 0.0 ? 0 : 1));
+    if (sign == 0.0 || (open & bit) == 0u) {
+        return SourceFace(axis, 0.0, 0.0);
+    }
+
+    float area = (size.x * size.y * size.z) / size[axis];
+    return SourceFace(axis, sign, area * apart);
+}
+
+float sourceWeight(LightSource source, vec3 at, vec3 normal) {
+    if (source.reach <= 0.0) {
+        return 0.0;
+    }
+
+    float level = dot(source.radiance, SOURCE_LUMA);
+
+    if (lightSourceKind(source) == LIGHT_KIND_POINT) {
+        vec3 toward    = source.low - at;
+        float distance = length(toward);
+        float facing   = max(dot(normal, toward / max(distance, 1.0e-4)), 0.0);
+        return level * facing * pointFalloff(distance, source.reach);
+    }
+
+    vec3 size    = lightSourceSize(source);
+    vec3 extent  = size * 0.5;
+    vec3 centre  = source.low + extent;
+    vec3 nearest = clamp(at, source.low, source.low + size);
+    vec3 gap     = nearest - at;
+    float apart  = length(gap);
+    float window = sourceWindow(apart, source.reach);
+    if (window <= 0.0) {
+        return 0.0;
+    }
+
+    vec3 toCentre = centre - at;
+    float support = dot(normal, toCentre) + dot(abs(normal), extent);
+    if (support <= 0.0) {
+        return 0.0;
+    }
+
+    float faces = 0.0;
+    for (int axis = 0; axis < 3; ++axis) {
+        faces += frontFace(source, at, axis).weight;
+    }
+    if (faces <= 0.0) {
+        return 0.0;
+    }
+
+    float span   = max(length(toCentre), 1.0e-4);
+    float facing = max(dot(normal, toCentre / span), SOURCE_FACING);
+    float near   = max(apart * apart, SOURCE_NEAREST);
+    return level * (faces / span) * facing * window / (SOURCE_PI * near);
+}
+
+struct SourceSample {
+    vec3 at;
+    vec3 contribution;
+    float gap;
+};
+
+SourceSample sampleSource(LightSource source, vec3 at, vec3 normal, vec3 xi) {
+    if (lightSourceKind(source) == LIGHT_KIND_POINT) {
+        vec3 toward    = source.low - at;
+        float distance = length(toward);
+        float facing   = max(dot(normal, toward / max(distance, 1.0e-4)), 0.0);
+        return SourceSample(
+            source.low, source.radiance * facing * pointFalloff(distance, source.reach),
+            SOURCE_POINT_GAP
+        );
+    }
+
+    SourceFace faces[3] = SourceFace[3](frontFace(source, at, 0), frontFace(source, at, 1),
+                                        frontFace(source, at, 2));
+    float total = faces[0].weight + faces[1].weight + faces[2].weight;
+    if (total <= 0.0) {
+        return SourceSample(at, vec3(0.0), 0.0);
+    }
+
+    float pick = xi.z * total;
+    int chosen = 2;
+    if (pick < faces[0].weight && faces[0].weight > 0.0) {
+        chosen = 0;
+    } else if (pick < faces[0].weight + faces[1].weight && faces[1].weight > 0.0) {
+        chosen = 1;
+    } else if (faces[2].weight <= 0.0) {
+        chosen = faces[1].weight > 0.0 ? 1 : 0;
+    }
+    SourceFace face = faces[chosen];
+
+    vec3 size  = lightSourceSize(source);
+    int across = (face.axis + 1) % 3;
+    int along  = (face.axis + 2) % 3;
+
+    vec3 point;
+    point[face.axis] = (face.sign > 0.0 ? source.low[face.axis] + size[face.axis]
+                                        : source.low[face.axis]) + (face.sign * SOURCE_LIFT);
+    point[across] = source.low[across] + (xi.x * size[across]);
+    point[along]  = source.low[along] + (xi.y * size[along]);
+
+    vec3 faceNormal       = vec3(0.0);
+    faceNormal[face.axis] = face.sign;
+
+    vec3 toward    = point - at;
+    float distance = max(length(toward), 1.0e-4);
+    vec3 direction = toward / distance;
+    float facing   = max(dot(normal, direction), 0.0);
+    float leaving  = max(-dot(faceNormal, direction), 0.0);
+    float area     = (size.x * size.y * size.z) / size[face.axis];
+    float chance   = face.weight / total;
+    float near     = max(distance * distance, SOURCE_NEAREST);
+
+    vec3 contribution = source.radiance * (facing * leaving * area / (SOURCE_PI * near * chance)) *
+                        sourceWindow(distance, source.reach);
+    return SourceSample(point, contribution, 0.0);
+}
+
+bool sourcesTraceAll() {
+    return (rayFlagsSet() & (RAYS_FRESH | RAYS_RAW)) != 0u;
+}
+
+void shade(ivec2 pixel, bool traces) {
+    if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
+        return;
+    }
+
+    RaySurface surface = raySurfaceAt(pixel);
+    if (!surface.present || voxelRayZone(surface.voxels) <= 0.0) {
+        imageStore(sourceTracedOut, pixel, vec4(0.0));
+        return;
+    }
+    if (!traces) {
+        imageStore(sourceTracedOut, pixel, vec4(0.0, 0.0, 0.0, RAY_SOURCE_SKIPPED));
+        return;
+    }
+
+    uint cluster = clusterOf(vec2(pixel) + 0.5, surface.viewDepth);
+    uint cap     = ubo.clusters.cap;
+    uint count   = min(clusterCounts.counts[cluster], cap);
+
+    vec2 xi    = rayNoise(pixel, rayFrame(), 5u);
+    vec2 xiTwo = rayNoise(pixel, rayFrame(), 6u);
+    float u    = xi.x;
+
+    float total  = 0.0;
+    float picked = 0.0;
+    uint chosen  = 0xFFFFFFFFu;
+    for (uint slot = 0u; slot < count; ++slot) {
+        uint index   = clusterIndices.indices[(cluster * cap) + slot];
+        float weight = sourceWeight(sourceAt(index), surface.voxels, surface.normal);
+        if (weight <= 0.0) {
+            continue;
+        }
+
+        total += weight;
+        float keep = weight / total;
+        if (u < keep) {
+            chosen = index;
+            picked = weight;
+            u      = u / keep;
+        } else {
+            u = (u - keep) / (1.0 - keep);
+        }
+    }
+
+    if (chosen == 0xFFFFFFFFu) {
+        imageStore(sourceTracedOut, pixel, vec4(0.0));
+        return;
+    }
+
+    LightSource source = sourceAt(chosen);
+    SourceSample taken = sampleSource(source, surface.voxels, surface.normal,
+                                      vec3(xi.y, xiTwo.x, xiTwo.y));
+    if (dot(taken.contribution, SOURCE_LUMA) <= 0.0) {
+        imageStore(sourceTracedOut, pixel, vec4(0.0));
+        return;
+    }
+
+    VoxelRay ray = voxelRayFrom(
+        surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w, surface.rayFlags
+    );
+    vec3 toward    = taken.at - ray.origin;
+    float distance = length(toward) - taken.gap;
+    bool blocked   = false;
+    if (distance > 0.0) {
+        blocked = traceVoxelRay(ray, toward / max(length(toward), 1.0e-4), distance).blocked;
+    }
+
+    vec3 light = blocked ? vec3(0.0) : taken.contribution * (total / picked);
+    imageStore(sourceTracedOut, pixel, vec4(light, 0.0));
+}
+
+void main() {
+    ivec2 pair  = ivec2(gl_GlobalInvocationID.xy);
+    int traced  = int(sunTracedSide(pair.y, rayFrame() + 1u));
+    ivec2 first = ivec2(pair.x * 2, pair.y);
+    shade(first + ivec2(1 - traced, 0), sourcesTraceAll());
+    shade(first + ivec2(traced, 0), true);
+}
