@@ -33,6 +33,7 @@ auto world_grid_system::operator=(
         fixture_hosts_ = std::move(other.fixture_hosts_);
         columns_       = std::move(other.columns_);
         stats_         = other.stats_;
+        sky_settings_  = other.sky_settings_;
     }
     return *this;
 }
@@ -67,16 +68,21 @@ auto world_grid_system::set_grid(
 ) -> void {
     ++context_epoch_;
     clear_grid_transient_state_(columns_);
-    columns_.grid     = std::move(grid);
-    columns_.reseeded = true;
+    columns_.grid      = std::move(grid);
+    columns_.reseeded  = true;
+    columns_.sky_since = columns_.grid ? columns_.grid->occupancy_serial() : 0;
 }
 
 auto world_grid_system::set_loader(
     std::unique_ptr<chunk_loader> loader
 ) -> void {
     clear_loader_transient_state_(columns_);
+    columns_.sky_baker.reset();
     columns_.loader   = std::move(loader);
     columns_.reseeded = true;
+    if (columns_.loader) {
+        columns_.sky_baker = std::make_unique<sky_light_baker>(columns_.loader->executor());
+    }
 }
 
 auto world_grid_system::grid() -> world_grid* {
@@ -118,6 +124,7 @@ auto world_grid_system::get_stats() const -> const world_grid_system_stats& {
 auto world_grid_system::shutdown() -> void {
     ++context_epoch_;
     clear_grid_transient_state_(columns_);
+    columns_.sky_baker.reset();
     columns_.grid.reset();
     columns_.loader.reset();
 }
@@ -145,6 +152,7 @@ auto world_grid_system::update(
 
     run_layer_(columns_);
     restore_boundaries_();
+    stats_.sky_ms = measure_ms([&] { light_sky_(columns_); });
     update_grid_stats_();
 
     const bool view_changed =
@@ -500,6 +508,7 @@ auto world_grid_system::integrate_completed_columns_(
 
         std::sort(y_levels.begin(), y_levels.end());
         layer.grid->register_column(coord, std::move(y_levels));
+        layer.unlit_columns.insert(coord);
         slice.done_one();
     }
 
@@ -535,6 +544,9 @@ auto world_grid_system::update_grid_stats_() -> void {
     stats_.drawn_count       = columns_.grid->drawn_chunk_count();
     stats_.staged_count      = static_cast<uint32>(columns_.staged_columns.size());
     stats_.ready_count       = static_cast<uint32>(columns_.ready_columns.size());
+    stats_.sky_unlit         = static_cast<uint32>(columns_.unlit_columns.size());
+    stats_.sky_baking        = columns_.sky_baker ? columns_.sky_baker->pending_count() : 0U;
+    stats_.sky_backlog       = columns_.relight.backlog();
     stats_.rebuild_active_ms = 0.0f;
     stats_.unload_ms         = 0.0f;
 }
@@ -719,6 +731,8 @@ auto world_grid_system::clear_grid_transient_state_(
     layer.staged_columns.clear();
     layer.ready_columns.clear();
     layer.integrating.reset();
+    layer.unlit_columns.clear();
+    layer.relight.clear();
     layer.active_columns         = {};
     layer.pending_active_columns = {};
 }
@@ -727,6 +741,253 @@ auto world_grid_system::clear_loader_transient_state_(
     column_layer& layer
 ) -> void {
     layer.pending_requests.clear();
+}
+
+auto world_grid_system::get_sky_latency() const -> std::pair<float32, float32> {
+    return columns_.sky_baker ? columns_.sky_baker->latency() : std::pair<float32, float32>{};
+}
+
+auto world_grid_system::sky_settled() const -> bool {
+    return stats_.sky_unlit == 0 && stats_.sky_baking == 0 && stats_.sky_backlog == 0;
+}
+
+auto world_grid_system::light_sky_(
+    column_layer& layer
+) -> void {
+    if (layer.grid == nullptr || layer.sky_baker == nullptr) {
+        return;
+    }
+
+    follow_sky_edits_(layer);
+    apply_sky_bakes_(layer);
+    request_sky_bakes_(layer);
+    stats_.sky_relit = layer.relight.run(*layer.grid, sky_settings_);
+}
+
+auto world_grid_system::follow_sky_edits_(
+    column_layer& layer
+) -> void {
+    const auto changes = layer.grid->occupancy_changes_since(layer.sky_since);
+    layer.sky_since    = layer.grid->occupancy_serial();
+
+    const auto rebake_around = [&](vec2i coord) -> void {
+        for (int32 dz = -1; dz <= 1; ++dz) {
+            for (int32 dx = -1; dx <= 1; ++dx) {
+                const vec2i near{coord.x + dx, coord.y + dz};
+                if (layer.grid->has_column(near)) {
+                    layer.unlit_columns.insert(near);
+                }
+            }
+        }
+    };
+
+    if (!changes) {
+        layer.relight.clear();
+        layer.active_columns.for_each([&](vec2i coord) {
+            if (layer.grid->has_column(coord)) {
+                layer.unlit_columns.insert(coord);
+            }
+        });
+        return;
+    }
+
+    for (const occupancy_change& change : *changes) {
+        if (change.whole_column) {
+            continue;
+        }
+
+        const vec2i coord{change.chunk.x, change.chunk.z};
+        if (layer.unlit_columns.contains(coord)) {
+            continue;
+        }
+
+        auto* held = layer.grid->get_chunk(change.chunk);
+        if (held == nullptr || held->get_volume() == nullptr ||
+            held->get_volume()->sky() == nullptr) {
+            continue;
+        }
+
+        if (change.whole_chunk) {
+            rebake_around(coord);
+        } else {
+            layer.relight.note_cell(change.position);
+        }
+    }
+}
+
+auto world_grid_system::apply_sky_bakes_(
+    column_layer& layer
+) -> void {
+    while (auto result = layer.sky_baker->try_pop()) {
+        if (!layer.grid->has_column(result->coord)) {
+            continue;
+        }
+
+        bool stale = false;
+        for (std::size_t i = 0; i < result->fields.size(); ++i) {
+            const vec3i at{
+                result->coord.x, result->bottom + static_cast<int32>(i), result->coord.y
+            };
+            auto* held = layer.grid->get_chunk(at);
+            const uint64 now =
+                held != nullptr ? held->get_volume()->read_voxels().revision() : uint64{0};
+            if (now != result->revisions[i]) {
+                stale = true;
+                break;
+            }
+        }
+
+        if (stale) {
+            layer.unlit_columns.insert(result->coord);
+            continue;
+        }
+
+        for (std::size_t i = 0; i < result->fields.size(); ++i) {
+            const vec3i at{
+                result->coord.x, result->bottom + static_cast<int32>(i), result->coord.y
+            };
+            if (auto* held = layer.grid->get_chunk(at); held != nullptr) {
+                held->get_volume()->set_sky(std::move(result->fields[i]));
+            }
+        }
+    }
+}
+
+auto world_grid_system::levels_at_(
+    column_layer& layer, vec2i coord
+) const -> std::vector<int32> {
+    if (const auto it = layer.staged_columns.find(coord); it != layer.staged_columns.end()) {
+        std::vector<int32> levels;
+        for (const auto& [y, cd] : it->second->get_all_chunk_data()) {
+            levels.push_back(y);
+        }
+        std::ranges::sort(levels);
+        return levels;
+    }
+
+    const auto levels = layer.grid->column_levels(coord);
+    return {levels.begin(), levels.end()};
+}
+
+auto world_grid_system::snapshot_at_(
+    column_layer& layer, vec3i chunk_coord
+) const -> ::vw::content::model_snapshot {
+    const ::vw::content::chunk_volume* volume = nullptr;
+    if (auto* placed = layer.grid->get_chunk(chunk_coord)) {
+        volume = placed->get_volume().get();
+    } else if (const auto it = layer.staged_columns.find(vec2i{chunk_coord.x, chunk_coord.z});
+               it != layer.staged_columns.end()) {
+        if (const auto* data = it->second->get_chunk_data(chunk_coord.y)) {
+            volume = data->volume.get();
+        }
+    }
+
+    if (volume == nullptr) {
+        return {};
+    }
+
+    auto taken = volume->retained_voxels().valid() ?
+        volume->retained_voxels().retain() :
+        volume->voxel_resource().snapshot();
+    return taken ? std::move(*taken) : ::vw::content::model_snapshot{};
+}
+
+auto world_grid_system::sky_request_(
+    column_layer& layer, vec2i coord
+) const -> std::optional<sky_bake_request> {
+    std::array<std::vector<int32>, 9> levels;
+    int32 bottom = std::numeric_limits<int32>::max();
+
+    for (int32 dz = -1; dz <= 1; ++dz) {
+        for (int32 dx = -1; dx <= 1; ++dx) {
+            const vec2i near{coord.x + dx, coord.y + dz};
+            if (!column_available_(layer, near)) {
+                return std::nullopt;
+            }
+
+            auto& own = levels[static_cast<std::size_t>(((dz + 1) * 3) + (dx + 1))];
+            own       = levels_at_(layer, near);
+            if (!own.empty()) {
+                bottom = std::min(bottom, own.front());
+            }
+        }
+    }
+
+    if (levels[4].empty()) {
+        return std::nullopt;
+    }
+
+    sky_bake_request job;
+    job.coord  = coord;
+    job.bottom = bottom;
+
+    for (std::size_t slot = 0; slot < 9; ++slot) {
+        const vec2i near{
+            coord.x + (static_cast<int32>(slot % 3) - 1),
+            coord.y + (static_cast<int32>(slot / 3) - 1)
+        };
+        auto& stack = job.stacks[slot];
+        if (levels[slot].empty()) {
+            continue;
+        }
+
+        stack.resize(static_cast<std::size_t>(levels[slot].back() - bottom + 1));
+        for (const int32 y : levels[slot]) {
+            auto taken = snapshot_at_(layer, {near.x, y, near.y});
+            if (!taken.valid()) {
+                continue;
+            }
+            stack[static_cast<std::size_t>(y - bottom)] = taken.read();
+            job.held.push_back(std::move(taken));
+        }
+    }
+
+    const auto& middle = job.stacks[4];
+    job.revisions.resize(middle.size(), 0);
+    for (std::size_t i = 0; i < middle.size(); ++i) {
+        if (middle[i].valid()) {
+            job.revisions[i] = middle[i].revision();
+        }
+    }
+    return job;
+}
+
+auto world_grid_system::request_sky_bakes_(
+    column_layer& layer
+) -> void {
+    static constexpr int32 requests_per_frame = 4;
+
+    std::erase_if(layer.unlit_columns, [&](vec2i coord) -> bool {
+        return !layer.grid->has_column(coord);
+    });
+
+    std::vector<vec2i> order;
+    for (const vec2i coord : layer.unlit_columns) {
+        if (!layer.sky_baker->is_pending(coord)) {
+            order.push_back(coord);
+        }
+    }
+    std::ranges::sort(order, {}, [&layer](vec2i at) -> int64 {
+        const vec2i away = at - layer.camera_column;
+        return (int64{away.x} * away.x) + (int64{away.y} * away.y);
+    });
+
+    int32 sent = 0;
+    for (const vec2i coord : order) {
+        if (sent >= requests_per_frame ||
+            layer.sky_baker->pending_count() >= sky_settings_.columns_in_flight) {
+            break;
+        }
+
+        auto job = sky_request_(layer, coord);
+        if (!job) {
+            continue;
+        }
+        if (layer.sky_baker->request(std::move(*job))) {
+            layer.unlit_columns.erase(coord);
+            ++sent;
+        }
+    }
 }
 
 }  // namespace vw::ecs

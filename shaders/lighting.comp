@@ -31,17 +31,16 @@ const uint VIEW_AMBIENT_OCCLUSION = 1u;
 const uint VIEW_NORMALS           = 2u;
 const uint VIEW_SKY_LIGHT         = 3u;
 const uint VIEW_CONVEXITY         = 4u;
-const uint VIEW_BLOCK_LIGHT       = 5u;
-const uint VIEW_BLOB_SHADOW       = 6u;
-const uint VIEW_LIGHT_COMPLEXITY  = 7u;
-const uint VIEW_BLOB_COMPLEXITY   = 8u;
-const uint VIEW_SUN_LIGHT         = 10u;
-const uint VIEW_STATE             = 11u;
-const uint VIEW_MATERIAL          = 12u;
-const uint VIEW_MOTION            = 14u;
-const uint VIEW_SUN_SHADOW        = 15u;
-const uint VIEW_RAY_OCCLUSION     = 16u;
-const uint VIEW_SOURCE_LIGHT      = 17u;
+const uint VIEW_BLOB_SHADOW       = 5u;
+const uint VIEW_LIGHT_COMPLEXITY  = 6u;
+const uint VIEW_BLOB_COMPLEXITY   = 7u;
+const uint VIEW_SUN_LIGHT         = 9u;
+const uint VIEW_STATE             = 10u;
+const uint VIEW_MATERIAL          = 11u;
+const uint VIEW_MOTION            = 13u;
+const uint VIEW_SUN_SHADOW        = 14u;
+const uint VIEW_RAY_OCCLUSION     = 15u;
+const uint VIEW_SOURCE_LIGHT      = 16u;
 
 const float MOTION_SHOWN_SCALE = 64.0;
 
@@ -109,13 +108,12 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(marked(surface.material, normal));
     }
 
-    CachedLight cached = (skips & SKIPS_LIGHT_CACHE) == 0u
-                             ? cachedLight(fragPos, normal)
-                             : CachedLight(LIGHT_OPEN_SKY, vec3(1.0));
-    vec4 cacheLight    = cached.levels;
+    float skyLevel = (skips & SKIPS_SKY_LIGHT) == 0u
+                         ? skyLight((fragPos - ubo.light_grid.xyz) * ubo.light_grid.w, normal)
+                         : 1.0;
 
-    float skyReach = pow(cacheLight.a, ubo.sky_params.x);
-    float sunReach = pow(cacheLight.a, ubo.sky_params.y);
+    float skyReach = pow(skyLevel, ubo.sky_params.x);
+    float sunReach = pow(skyLevel, ubo.sky_params.y);
 
     float sunShadow = sunRays ? mix(sunReach, traced.r, rayZone) : sunReach;
 
@@ -129,11 +127,6 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(vec3(skyReach));
     }
 
-    float lampReach = pow(cacheLight.g, ubo.lamp_params.w);
-
-    if (ubo.debug_view == VIEW_BLOCK_LIGHT) {
-        return shown(cached.tint * lampReach);
-    }
     if (ubo.debug_view == VIEW_BLOB_SHADOW) {
         return shown(vec3(blobShadow(fragPos, normal, centre, viewDepth)));
     }
@@ -154,8 +147,6 @@ vec4 lightPixel(ivec2 pixel, float depth) {
 
     vec3 directional = calculateDirectionalLight(normal) * sunShadow;
 
-    vec3 lamp = cached.tint * (ubo.lamp_params.x * lampReach * aoFactor);
-
     bool sourceRays = (push.extent.z & LIGHT_SOURCE_RAYS) != 0u && (skips & SKIPS_POINT_LIGHTS) == 0u;
     vec3 points     = sourceRays ? texelFetch(sourceLight, pixel, 0).rgb * rayZone : vec3(0.0);
 
@@ -163,7 +154,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(points);
     }
 
-    vec3 lighting = (ambient + directional + lamp + points) * convexFactor * blob;
+    vec3 lighting = (ambient + directional + points) * convexFactor * blob;
     vec3 result   = lighting * color;
 
     vec3 glow = color * surface.glow * ubo.glow_params.x;

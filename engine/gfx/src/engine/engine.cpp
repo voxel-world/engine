@@ -262,7 +262,7 @@ auto engine::note_hitch_() const -> void {
         "{:.1f}, "
         "app update {:.1f}, track {:.1f}, begin {:.1f}, app render {:.1f}, debug {:.1f}, renderer "
         "{:.1f} "
-        "(mesh sync {:.1f}, pool {:.1f}, grass {:.1f}, light cache {:.1f}), end {:.1f}",
+        "(mesh sync {:.1f}, pool {:.1f}, grass {:.1f}, sky light {:.1f}), end {:.1f}",
         std::chrono::duration<float32>(std::chrono::high_resolution_clock::now() - start_time_)
             .count(),
         frame_index_,
@@ -279,7 +279,7 @@ auto engine::note_hitch_() const -> void {
         render.mesh_sync_ms,
         render.buffer_pool_update_ms,
         render.grass_prepare_ms,
-        render.light_cache_ms,
+        render.sky_light_ms,
         stats_.end_frame_ms
     );
 }
@@ -316,14 +316,15 @@ auto engine::bench_tick_(
 
 auto engine::sample_frame_() const -> frame_sample {
     const auto& render = renderer_->get_stats();
+    const auto& grid   = get_world().system<ecs::world_grid_system>().get_stats();
 
     return {
         .engine = stats_,
         .render = render.timing,
-        .grid   = get_world().system<ecs::world_grid_system>().get_stats(),
+        .grid   = grid,
 
-        .light_bricks     = render.light_cache.bricks_frame,
-        .light_waiting    = render.light_cache.waiting,
+        .sky_uploads      = render.sky_light.uploaded,
+        .sky_waiting      = grid.sky_unlit + grid.sky_baking + grid.sky_backlog,
         .occupancy_packed = render.occupancy.packed_frame,
         .meshes_pending   = render.combined_buffers.mesh_pending,
     };
@@ -575,13 +576,24 @@ auto engine::write_bench_report_(
         renderer_->get_stats().model_volumes.refused
     );
 
-    const auto& lit = renderer_->get_stats().light_cache;
+    const auto& sky      = renderer_->get_stats().sky_light;
+    const auto& sky_grid = get_world().system<ecs::world_grid_system>().get_stats();
+    const auto sky_bake  = get_world().system<ecs::world_grid_system>().get_sky_latency();
     std::format_to(
         std::back_inserter(report_text),
-        "light cache: {} bricks traced, {} waiting now, {} at most\n",
-        lit.bricks_total,
-        lit.waiting,
-        lit.peak_waiting
+        "sky light: {} of {} chunks lit, {} of {} pages, {} chunks uploaded, {} pages overflowed\n"
+        "  {} columns unlit, {} baking, {} relight backlog; bake p50 {:.0f} us, p99 {:.0f} us\n",
+        sky.lit_chunks,
+        sky.chunks,
+        sky.pages,
+        sky.page_limit,
+        sky.uploaded_all,
+        sky.overflowed,
+        sky_grid.sky_unlit,
+        sky_grid.sky_baking,
+        sky_grid.sky_backlog,
+        sky_bake.first,
+        sky_bake.second
     );
 
     const auto& cull = renderer_->get_stats().combined_buffers.chunk_cull;

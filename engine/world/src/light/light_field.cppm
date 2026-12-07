@@ -14,110 +14,13 @@ public:
     static constexpr int32 page_count  = pages_side * pages_side * pages_side;
     static constexpr int32 page_voxels = page * page * page;
     static constexpr int32 page_bytes  = page_voxels / 2;
+    static constexpr uint8 max_level   = 15;
 
     using page_type = std::array<uint8, page_bytes>;
 
-    struct boundary_light {
-        spatial::cube::per_face<uint8> uniform{};
-        spatial::cube::per_face<std::vector<uint8>> packed{};
+    explicit light_field(uint8 level = 0);
 
-        std::array<std::array<uint8, side / 2>, spatial::cube::edge_count> edges{};
-        std::array<uint8, spatial::cube::corner_count / 2> corners{};
-
-        [[nodiscard]] static auto unpack(
-            uint8 pair, int32 at
-        ) -> uint8 {
-            return static_cast<uint8>((at % 2) == 0 ? (pair & 0xFU) : (pair >> 4));
-        }
-
-        static auto pack(
-            uint8& pair, int32 at, uint8 level
-        ) -> void {
-            pair = static_cast<uint8>(
-                (at % 2) == 0 ? ((pair & 0xF0U) | level) : ((pair & 0x0FU) | (level << 4))
-            );
-        }
-
-        [[nodiscard]] auto edge_level(
-            vec3i step, int32 along
-        ) const -> uint8 {
-            const auto& line = edges[static_cast<std::size_t>(edge_index_(step))];
-            return unpack(line[static_cast<std::size_t>(along / 2)], along);
-        }
-
-        auto set_edge_level(
-            vec3i step, int32 along, uint8 level
-        ) -> void {
-            auto& line = edges[static_cast<std::size_t>(edge_index_(step))];
-            pack(line[static_cast<std::size_t>(along / 2)], along, level);
-        }
-
-        [[nodiscard]] auto corner_level(
-            vec3i step
-        ) const -> uint8 {
-            const int32 at = corner_index_(step);
-            return unpack(corners[static_cast<std::size_t>(at / 2)], at);
-        }
-
-        auto set_corner_level(
-            vec3i step, uint8 level
-        ) -> void {
-            const int32 at = corner_index_(step);
-            pack(corners[static_cast<std::size_t>(at / 2)], at, level);
-        }
-
-        [[nodiscard]] auto level_at(
-            spatial::cube::face face, int32 a, int32 b
-        ) const -> uint8 {
-            const auto& plane = packed[face];
-            if (plane.empty()) {
-                return uniform[face];
-            }
-
-            const int32 at   = (a * side) + b;
-            const uint8 pair = plane[static_cast<std::size_t>(at / 2)];
-
-            return static_cast<uint8>((at % 2) == 0 ? (pair & 0xFU) : (pair >> 4));
-        }
-
-        [[nodiscard]] auto bytes() const -> std::size_t {
-            std::size_t total = 0;
-            for (const auto& plane : packed) {
-                total += plane.size();
-            }
-            return total;
-        }
-
-        auto operator==(const boundary_light&) const -> bool = default;
-
-    private:
-        [[nodiscard]] static constexpr auto edge_index_(
-            vec3i offset
-        ) -> int32 {
-            const int32 free = offset.x == 0 ? 0 : (offset.y == 0 ? 1 : 2);
-            const int32 a    = (free + 1) % 3;
-            const int32 b    = (free + 2) % 3;
-            return (free * 4) + (offset[a] > 0 ? 2 : 0) + (offset[b] > 0 ? 1 : 0);
-        }
-
-        [[nodiscard]] static constexpr auto corner_index_(
-            vec3i offset
-        ) -> int32 {
-            return (offset.x > 0 ? 4 : 0) + (offset.y > 0 ? 2 : 0) + (offset.z > 0 ? 1 : 0);
-        }
-    };
-
-    light_field() = default;
-
-    light_field(
-        uint8 level, boundary_light around
-    )
-        : uniform_{level}, around_{std::move(around)} {}
-
-    light_field(
-        std::vector<uint16> table, std::vector<page_type> pages, boundary_light around
-    )
-        : table_{std::move(table)}, pages_{std::move(pages)}, around_{std::move(around)} {}
+    light_field(std::vector<uint16> table, std::vector<page_type> pages);
 
     [[nodiscard]] auto level_at(
         int32 x, int32 y, int32 z
@@ -126,17 +29,11 @@ public:
             return uniform_;
         }
 
-        const uint16 entry =
-            table_[static_cast<std::size_t>(page_index(x / page, y / page, z / page))];
-        if ((entry & 1U) == 0) {
+        const uint16 entry = table_[static_cast<std::size_t>(page_of(x, y, z))];
+        if (!is_mixed(entry)) {
             return static_cast<uint8>(entry >> 1);
         }
-
-        const page_type& packed = pages_[entry >> 1];
-        const int32 at          = (x % page) + ((y % page) * page) + ((z % page) * page * page);
-        const uint8 pair        = packed[static_cast<std::size_t>(at / 2)];
-
-        return static_cast<uint8>((at % 2) == 0 ? (pair & 0xFU) : (pair >> 4));
+        return unpack(pages_[entry >> 1], local_of(x, y, z));
     }
 
     [[nodiscard]] auto level_at(
@@ -145,36 +42,15 @@ public:
         return level_at(pos.x, pos.y, pos.z);
     }
 
-    [[nodiscard]] auto level_around(
-        int32 x, int32 y, int32 z
-    ) const -> uint8 {
-        const auto beyond = [](int32 v) -> int32 { return v < 0 ? -1 : (v >= side ? 1 : 0); };
+    auto set(int32 x, int32 y, int32 z, uint8 level) -> void;
 
-        const vec3i step{beyond(x), beyond(y), beyond(z)};
-
-        const vec3i pos{x, y, z};
-        if (step.x != 0 && step.y != 0 && step.z != 0) {
-            return around_.corner_level(step);
-        }
-        if (step.x != 0 && step.y != 0) {
-            return around_.edge_level(step, z);
-        }
-        if (step.x != 0 && step.z != 0) {
-            return around_.edge_level(step, y);
-        }
-        if (step.y != 0 && step.z != 0) {
-            return around_.edge_level(step, x);
-        }
-        if (step == vec3i{}) {
-            return level_at(x, y, z);
-        }
-        const spatial::cube::face face = step.x != 0 ?
-            (step.x > 0 ? spatial::cube::face::pos_x : spatial::cube::face::neg_x) :
-            (step.y != 0 ? (step.y > 0 ? spatial::cube::face::pos_y : spatial::cube::face::neg_y) :
-                           (step.z > 0 ? spatial::cube::face::pos_z : spatial::cube::face::neg_z));
-        const vec2i on_plane           = spatial::cube::project_onto_face_plane(face, pos);
-        return around_.level_at(face, on_plane.x, on_plane.y);
+    auto set(
+        vec3i pos, uint8 level
+    ) -> void {
+        set(pos.x, pos.y, pos.z, level);
     }
+
+    auto settle() -> void;
 
     [[nodiscard]] auto is_uniform() const -> bool {
         return table_.empty();
@@ -184,28 +60,86 @@ public:
         return uniform_;
     }
 
+    [[nodiscard]] auto page_entry(
+        int32 index
+    ) const -> uint16 {
+        if (table_.empty()) {
+            return static_cast<uint16>(uniform_ << 1);
+        }
+        return table_[static_cast<std::size_t>(index)];
+    }
+
+    [[nodiscard]] auto mixed_page(
+        uint16 entry
+    ) const -> const page_type& {
+        return pages_[entry >> 1];
+    }
+
     [[nodiscard]] auto mixed_pages() const -> int32 {
-        return static_cast<int32>(pages_.size());
+        return static_cast<int32>(pages_.size() - free_.size());
+    }
+
+    [[nodiscard]] auto revision() const -> uint64 {
+        return revision_;
     }
 
     [[nodiscard]] auto bytes() const -> std::size_t {
-        return (table_.size() * sizeof(uint16)) + (pages_.size() * sizeof(page_type)) +
-            around_.bytes();
+        return (table_.size() * sizeof(uint16)) + (pages_.size() * sizeof(page_type));
     }
 
-    [[nodiscard]] static auto page_index(
+    [[nodiscard]] static constexpr auto is_mixed(
+        uint16 entry
+    ) -> bool {
+        return (entry & 1U) != 0;
+    }
+
+    [[nodiscard]] static constexpr auto page_index(
         int32 px, int32 py, int32 pz
     ) -> int32 {
         return px + (py * pages_side) + (pz * pages_side * pages_side);
     }
 
-    auto operator==(const light_field&) const -> bool = default;
+    [[nodiscard]] static constexpr auto page_of(
+        int32 x, int32 y, int32 z
+    ) -> int32 {
+        return page_index(x / page, y / page, z / page);
+    }
+
+    [[nodiscard]] static constexpr auto local_of(
+        int32 x, int32 y, int32 z
+    ) -> int32 {
+        return (x % page) + ((y % page) * page) + ((z % page) * page * page);
+    }
+
+    [[nodiscard]] static constexpr auto unpack(
+        const page_type& packed, int32 at
+    ) -> uint8 {
+        const uint8 pair = packed[static_cast<std::size_t>(at / 2)];
+        return static_cast<uint8>((at % 2) == 0 ? (pair & 0xFU) : (pair >> 4));
+    }
+
+    static constexpr auto pack(
+        page_type& packed, int32 at, uint8 level
+    ) -> void {
+        uint8& pair = packed[static_cast<std::size_t>(at / 2)];
+        pair        = static_cast<uint8>(
+            (at % 2) == 0 ? ((pair & 0xF0U) | level) : ((pair & 0x0FU) | (level << 4))
+        );
+    }
+
+    auto operator==(const light_field& other) const -> bool;
 
 private:
+    auto spread_table_() -> void;
+    [[nodiscard]] auto take_page_(uint8 level) -> uint16;
+    [[nodiscard]] static auto next_revision_() -> uint64;
+
     uint8 uniform_ = 0;
     std::vector<uint16> table_;
     std::vector<page_type> pages_;
-    boundary_light around_;
+    std::vector<uint16> free_;
+    std::vector<uint16> touched_;
+    uint64 revision_ = next_revision_();
 };
 
 }  // namespace vw::content

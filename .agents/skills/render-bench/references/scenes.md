@@ -6,7 +6,7 @@
 | Culling/поворот | terrain:spin или orbit | gpu_compute_cull, world_pass_geometry, gpu_frame; одинаковая фактическая дуга |
 | Стриминг | terrain:walk | frame, grid_stage/integrate, terrain, очереди; readiness=active |
 | Редактирование геометрии | voxel-edits:parked | meshing, frame, очереди; редактируемый объём внутри кадра |
-| Запись излучателей | lamp-edits:parked | gpu_light_cache, frame; контроль --inert с той же геометрией |
+| Запись излучателей | lamp-edits:parked | light_gather, gpu_light_rays, frame; контроль --inert с той же геометрией |
 | Установившийся свет | standing-lights | gpu_light_cull, gpu_world_geometry, gpu_frame; фактические источники |
 | Распределение по глубине | clustered-lights | те же стадии; clustered против --cluster-slices=1 |
 | Пятна | blob-shadows | blob_grid, gpu_world_geometry; --bodies, геометрия и свет неизменны |

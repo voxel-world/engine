@@ -58,7 +58,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 occupancy_eye;
     ivec4 occupancy_base;
     vec4 light_grid;
-    vec4 light_wrap[4];
+    ivec4 sky_window;
     uvec4 shading_skips;
 
     mat4 inverse_projection;
@@ -68,6 +68,6 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
 } ubo;
 
 const uint SKIPS_CORNERS      = 1u << 0u;
-const uint SKIPS_LIGHT_CACHE  = 1u << 1u;
+const uint SKIPS_SKY_LIGHT    = 1u << 1u;
 const uint SKIPS_POINT_LIGHTS = 1u << 2u;
 const uint SKIPS_BLOB_SHADOWS = 1u << 3u;

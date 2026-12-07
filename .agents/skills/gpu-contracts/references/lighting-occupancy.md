@@ -1,37 +1,51 @@
 ## Набор источников и пятен
 
 Одна раскладка на шесть привязок
-(`renderer::create_point_lights_descriptor_set_layout`): в `lighting.comp` (объявления в
-`shaders/include/world_lighting.glsl`) это `set = 3`, в `light_cull.comp` — `set = 1`.
+(`renderer::create_point_lights_descriptor_set_layout`): в `lighting.comp` и
+`light_rays.comp` это `set = 3` (объявления источников — `shaders/include/light_pool.glsl`
+под `LIGHT_POOL_SET`, пятен — `world_lighting.glsl`), в `light_cull.comp` — `set = 1`.
+Наборы на кадр в полёте выделяет `light_source_pool`.
 
 | Привязка | GLSL | Пишет C++ |
 |---|---|---|
-| 0 | `PointLights` | `light_buffer::update_descriptor_set_` |
+| 0 | `LightSources` | `light_source_pool::record_uploads` (переписывает дескриптор записываемого кадра) |
 | 1, 2 | `ClusterCounts`, `ClusterIndices` | `light_grid::rebuild_list_` через `counts_binding_of` / `indices_binding_of` для `cull_list::sources` |
 | 3 | `Blobs` | `blob_buffer::write_binding_` |
 | 4, 5 | `BlobCounts`, `BlobIndices` | то же для `cull_list::blobs` |
 
-- `point_light_data` (`resource/light_buffer.cppm`) ↔ `PointLightData` в
-  `world_lighting.glsl` и `light_cull.comp`: std430, 48 байт с хвостовым выравниванием.
-- `blob_data` ↔ `BlobData` там же: `position_radius` (xyz ноги, w радиус пятна),
-  `params` (x fall, y strength, z height, w reach), `cull_a` (xyz верх колонки,
-  w радиус капсулы), `cull_b` (xyz низ). Пишет `blob_buffer::update`;
+- `gpu_light_source` (`resource/light_source_pool.cppm`) ↔ `LightSource` в
+  `light_pool.glsl`: std430, 32 байта. `low` — для коробки нижний угол в абсолютных
+  вокселях мира, для точки — сама точка; `radiance` — цвет на яркость; `reach` —
+  дальность в вокселях, `reach <= 0` — пустая запись, её пропускают отсев и лучи.
+- Упаковка `shape`: размер − 1 по 6 бит на ось (`light_shape_size_bits` ↔
+  `LIGHT_SHAPE_SIZE_BITS`), открытые грани с бита 18 (`light_shape_open_shift` ↔
+  `LIGHT_SHAPE_OPEN_SHIFT`; бит `2·ось` — грань в сторону `+`, `2·ось + 1` — в `−`),
+  вид с бита 24 (`light_source_kind` ↔ `LIGHT_KIND_BOX`/`LIGHT_KIND_POINT`).
+  Пишут `pack_light_shape`, читают `light_shape_*` и `lightSource*`.
+- Шейдеры переводят абсолютные воксели в отсчёт от базового чанка: `light_rays.comp`
+  вычитает `occupancy_base.xyz * 64` (`sourceAt`), `light_cull.comp` делит центр на
+  `voxel_grid.w`. Префикс `[0, dynamic_capacity)` — точечные источники сущностей,
+  дальше — коробки излучающих вокселей по чанкам окна `light_window_chunks`
+  (равно окну занятости уровня 0, `static_assert`).
+- `blob_data` ↔ `BlobData` в `world_lighting.glsl`: `position_radius` (xyz ноги,
+  w радиус пятна), `params` (x fall, y strength, z height, w reach), `cull_a` (xyz верх
+  колонки, w радиус капсулы), `cull_b` (xyz низ). Пишет `blob_buffer::update`;
   `cull_a`/`cull_b` читают `light_cull.comp` и эталон в `light_grid::dispatch`,
-  остальное — `blobShadow` в `world_lighting.glsl`.
+  остальное — `blobShadow`.
 - `light_cull_ubo` (`light_buffer.cppm`, пишет `light_grid::write_params_`) ↔
   `CullParams` в `light_cull.comp`, поля с теми же именами; `list` — значение
-  `cull_list` (там же: 0 источники, 1 тела), шейдер сравнивает его с
-  `cull_list_sources`.
-- **Сторож:** `static_assert` на смещения и размер у всех трёх структур:
-  `light_cull_ubo` (`z_scale` 64, `near_depth` 80, `screen_width` 96, `cap` 112,
-  `list` 124, `orthographic` 128, `sizeof == 144`), `point_light_data` (`position` 0, `color` 16,
-  `intensity` 32, `range` 36, `sizeof == 48`) и `blob_data` (`position_radius`
-  0, `params` 16, `cull_a` 32, `cull_b` 48, `sizeof == 64`). Сдвиг только в
-  шейдере не ловит ничто: позицию, `range` и `cull_*` косвенно сверяет
-  `--verify-lights=N`; цвет, силу и `params` — только картинка.
-- **Если разошлись:** свет не там или его нет, пятна не под телами; сдвинутый
-  `range` даёт пустые или переполненные списки кластеров.
-- Буферы растут по кадру в полёте, и дескриптор переписывается только у
+  `cull_list` (0 источники, 1 тела), шейдер сравнивает его с `cull_list_sources`;
+  `voxel_grid` (144) — тот же `grid_push_`, что `light_grid` кадрового uniform.
+- **Сторож:** `static_assert` на смещения и размер: `gpu_light_source` (`low` 0,
+  `shape` 12, `radiance` 16, `reach` 28, `sizeof == 32`), `light_cull_ubo`
+  (`z_scale` 64, `near_depth` 80, `screen_width` 96, `cap` 112, `list` 124,
+  `orthographic` 128, `voxel_grid` 144, `sizeof == 160`) и `blob_data`
+  (`position_radius` 0, `params` 16, `cull_a` 32, `cull_b` 48, `sizeof == 64`).
+  Упаковку формы и запись в абсолютных вокселях проверяют тесты `[lights][pool]`;
+  чтение в шейдере — `--verify-lights=N` (отсев) и вид `source light`.
+- **Если разошлись:** свет не там или его нет, тени от источника падают не туда,
+  пятна не под телами; сдвинутый `reach` даёт пустые или переполненные списки кластеров.
+- Буфер записей растёт копией на GPU, дескриптор переписывается только у
   записываемого кадра — `docs/architecture/rendering.md`.
 
 
@@ -188,96 +202,54 @@
   долю вокселя или свет протекает по линии контакта, листва в чёрных точках.
 
 
-## Кеш освещённости
+## Свет неба
 
-- **C++:** `light_cache` (`resource/light_cache.cppm/.cpp`): `shapes` — сторона,
-  сдвиг клетки и число проходов на каскад, блок 8 текселей, `light_cache_push`,
-  `wrap_of`; хвост кадрового uniform `light_grid` (464) и `light_wrap[4]` (480),
-  пишет `update_uniform_buffer`.
-- **GLSL:** `shaders/include/light_cascades.glsl` — `LightPush`, три хранимых
-  образа, `CELL_SHIFT`, `SIDE_MASK`; `shaders/light_cache.comp` — `LightBricks`,
-  `BRICK_TEXELS`; `shaders/light_sources.comp` — `LightSources`; `world_lighting.glsl` —
-  `lightCascades[3]` и `lightTints[3]` (`set = 6`, привязки 0 и 1),
-  `cascadeLight`, `cascadeTint`, `cachedLight`, `LIGHT_CELL`, `LIGHT_SPAN`,
-  `LIGHT_EDGE`.
+- **C++:** `sky_light_map` (`resource/sky_light_map.cppm/.cpp`): окно
+  `window_chunks` (16³ чанков, равно окну занятости уровня 0, `static_assert`), таблица
+  страниц `table_side`³ (`R16_UINT`, тексель — страница 8³ вокселей), атлас
+  `atlas_pages_x/y/z` страниц (`R8_UNORM`), коды `unknown_entry` (16) и `first_page`
+  (32); кадровый uniform `sky_window` (480, xyz — угол окна в чанках), пишет
+  `update_uniform_buffer` из `window_origin()`. Источник — `light_field` неба на
+  `chunk_volume` (`world.md`), ревизия поля глобально уникальна.
+- **GLSL:** `shaders/include/sky_light.glsl` — `skyTable` и `skyAtlas` (`set = 6`,
+  привязки 0 и 1), `SKY_UNKNOWN`, `SKY_FIRST_PAGE`, `SKY_WINDOW`, `SKY_TABLE_MASK`,
+  `SKY_ATLAS_X`, `SKY_ATLAS_Y`, `skyLevelAt`, `skyLight`; подключает
+  `world_lighting.glsl`, читает `lightPixel` в `lighting.comp`.
 - **Менять вместе:**
-  - число каскадов, сторона и клетка: `cascade_count`/`shapes` ↔
-    `CELL_SHIFT`/`SIDE_MASK`/`LAST_CASCADE` в compute ↔
-    `LIGHT_CELL`/`LIGHT_SPAN`/`LIGHT_EDGE` во фрагменте. Массив `light_wrap` в
-    uniform длиной 4, занято три;
-  - каскад `k` читает занятость уровня `k`: клетка каскада равна блоку этого
-    уровня, а правило «сплошная» считает его биты. Сменил клетку — смени уровень;
-  - луч к небу каскада `k` идёт по уровням от `max(k − 1, 0)` и грубее
-    (`columnSeesSky`) ↔ `light_cache::ray_levels`: по нему кеш решает, какой
-    каскад будит дозаливка уровня занятости
-    (`docs/architecture/rendering.md`). Разошлись — каскад не
-    пересчитывается, когда занятость, которую читает его луч, изменилась;
-  - запись очереди `ivec4`: xyz — блок в единицах блоков своего каскада, w —
-    каскад в младших трёх битах и флаги: 8 — проход засевает небо, 16 —
-    последний проход блока, 32 — обнулить `R` (слот отдан новому блоку), 64 —
-    рядом есть излучатели. В C++ это `seeds_from_sky`, `last_pass`,
-    `wipes_sources`, `near_sources`, в compute — те же имена заглавными; одна
-    рабочая группа на запись (`dispatch(блоков, 1, 1)`, `local_size` 8³);
-  - запись списка излучателей `ivec4` для `light_sources.comp`: xyz — клетка в
-    текселях своего каскада, w — каскад в младших трёх битах, уровень 0–15 в
-    битах 11:8 (`source_level_shift` ↔ `LEVEL_SHIFT`, `LEVEL_MASK`), цвет
-    БЛОКА 3:3:2 в битах 19:12 (`source_tint_shift` ↔ `TINT_AT`, `TINT_MASK`;
-    упаковка `packed_tint_of` ↔ `sourceColour` в `light_cache.comp`). Цвет
-    у всех записей одного блока 2³ обязан совпадать — они пишут одну клетку
-    без порядка; рабочая группа — 64 записи, число записей едет в
-    `base_chunk.w`;
-  - оттенок: текстура `rgba8` на каскад со стороной вдвое меньше
-    (`light_cache::tint_shift` ↔ `TINT_SHIFT`), клетка — блок 2³ клеток света.
-    `rgb` — три уровня света по компонентам, пишет только `settleTint` в
-    `light_cache.comp`, одно вызывающее на блок (чётные локальные координаты;
-    `local_size` обязан оставаться кратным блоку). `a` — цвет источника блока
-    3:3:2 как `байт / 255`, пишет только `light_sources.comp` (и обнуляет флаг
-    32). Очистка — нули. Фрагмент читает `.rgb` теми же координатами, что
-    уровень, и делит на большую компоненту;
-  - `lamp_params` кадрового uniform: `x` — яркость света ламп, `y` —
-    насыщенность оттенка, `z` свободна, `w` — степень кривой
-    (`update_uniform_buffer` ↔ `cachedLight` в `world_lighting.glsl` и `lightPixel` в `lighting.comp`);
-  - пул дескрипторов рендерера (`renderer.cpp`) считает хранимые и выбираемые
-    образы кеша поштучно: по два на каскад. Добавил текстуру — подними счёт,
-    иначе Release молча работает, а валидация в Debug ругается на пул;
-  - `light_cache_push` (64 байта): `base_chunk` — чанк камеры, `window[k]` —
-    угол окна каскада в его текселях. Блок объявлен один раз, в
-    `include/light_cascades.glsl`, вместе с образами, `CELL_SHIFT`, `SIDE_MASK`
-    и `FULL_LEVEL`;
-  - каналы: `A` — уровень неба, `B` — доля клетки под небом, `G` — уровень
-    излучателей, `R` — излучение клетки; `R` пишет только `light_sources.comp`
-    и обнуляет флаг 32, остальное пишет `light_cache.comp`, читает
-    `cachedLight` (`.a` и `.g`). Очистка и «открыто» за последним каскадом —
-    `(0, 0, 0, 1)`: `make_ready` ↔ `LIGHT_OPEN_SKY` ↔ `OPEN_SKY`;
-  - `SOURCE_STRIDE` (1,25) в compute — тот же множитель, что `round_reach`
-    (0,8) у динамических источников, записанный обратным числом;
-  - шаг заливки `клетка / 15` в compute и запас пометки `flood_reach_voxels`
-    (16) в C++: свет уходит на пятнадцать вокселей, и блок дальше запаса от
-    правки не пересчитывается;
-  - `light_wrap[k].xyz` — доля охвата каскада, на которую сдвинут угол чанка
-    камеры: без неё тороидальная выборка читает чужой тексель. `w` свободны;
-  - `LIGHT_EDGE` (96, 192, 480 вокселей) обязан быть меньше гарантированной
-    половины окна: окно — половина охвата вокруг угла блока, камера не дальше
-    четырёх текселей от него;
-  - образы живут в раскладке `eGeneral` всегда: и хранимый, и выбираемый
-    дескриптор объявлены с ней.
-- **Наборы:** compute — `set = 0` занятость, `set = 1`: 0–2 каскады, 3 очередь
-  блоков, 4 список излучателей, 5–7 оттенки (`light_cache::tint_binding`; на
-  кадр в полёте); раскладка у обоих конвейеров одна. Фрагмент — `set = 6`:
-  привязка 0 — уровни, 1 — оттенки, один набор на все кадры.
-- **Сторож:** `static_assert` на `light_cache_push` (16, размер 64) и на
-  смещения 464, 480, размер 560 кадрового uniform. Шейдеры не сверяет ничто:
-  правку заливки проверяет глаз по режимам просмотра `sky light` и `block light`.
-- **Если разошлись:** свет сдвинут на долю каскада или повторяется плиткой
-  (`light_wrap`), блоки 8³ пятнами не на своих местах (очередь), свет обрезан
-  квадратом вокруг камеры (`LIGHT_EDGE`), тени не досчитываются до края (число
-  проходов меньше, чем клеток в пятнадцати шагах).
+  - запись таблицы: меньше 16 — равномерный уровень страницы 0–15; 16 — неизвестно
+    (чанк не загружен или ещё не освещён, шейдер берёт открытое небо); от 32 —
+    страница атласа `запись − 32`. Значения между 17 и 31 не пишутся;
+  - адрес таблицы тороидальный: `(воксель >> 3) & (table_side − 1)` в шейдере ↔
+    `(чанк & 15) * 8 + страница` в `refresh_`. Чанк вне окна `sky_window` шейдер не
+    читает, поэтому слот с чужим чанком безопасен до перезаписи;
+  - страница атласа `p` лежит в углу `(p % X, (p / X) % Y, p / (X·Y)) * 8`:
+    `atlas_corner` ↔ `skyLevelAt`. Байт атласа — уровень · 17, то есть `unorm`
+    даёт `уровень / 15` без деления в шейдере;
+  - `atlas_pages + first_page` обязано помещаться в 16 бит (`static_assert`);
+  - `skyLight` переводит точку в абсолютные воксели через `occupancy_base.xyz * 64`
+    и делает трилинейную выборку по восьми вокселям вокруг точки, сдвинутой на
+    полвокселя по нормали;
+  - пул дескрипторов рендерера считает `sky_light_map::sampled_bindings` (2).
+- **Выгрузка:** `update` за кадр проверяет `checks_per_frame` слотов окна (первый
+  кадр — все) и сравнивает чанк, вид и ревизию поля; изменившийся слот целиком
+  переписывает свои 8³ записей таблицы и смешанные страницы через staging кадра
+  (`staged_size`, 4 МБ). Не хватило места — обход продолжается со следующего кадра.
+  `record_uploads` переводит образы в `eTransferDstOptimal` и обратно в
+  `eShaderReadOnlyOptimal` барьерами против фрагментного и вычислительного чтения;
+  первый кадр очищает таблицу кодом 16.
+- **Сторож:** `static_assert` на смещения 464, 480, 496 и размер 720 кадрового
+  uniform; `[sky_light]` и `[light_field]` проверяют слой на CPU. Шейдер сверяет
+  только глаз: вид `sky light` (белое под открытым небом, чёрное в закрытом
+  подземелье, мягкие переходы у входов).
+- **Если разошлись:** свет неба повторяется плиткой или сдвинут на чанк (адрес
+  таблицы или `sky_window`), пятна 8³ не на своих местах (угол атласа), подземелье
+  светится как поверхность (код 16 вместо уровня), уровни в 17 раз ярче (масштаб байта).
 
 
 ## Углы из занятости
 
-- **C++:** `uniform_buffer_object::occupancy_eye` (848: xyz — глаз в вокселях от
-  угла чанка камеры, w свободна) и `occupancy_base` (864: чанк камеры);
+- **C++:** `uniform_buffer_object::occupancy_eye` (432: xyz — глаз в вокселях от
+  угла чанка камеры, w свободна) и `occupancy_base` (448: чанк камеры);
   `world_push_constant_data::grid` (16: xyz — тот же угол в мировых единицах,
   w — единица на размер вокселя), пишет `renderer::grid_push_`;
   `instance_corners` (`resource/model_occupancy.cppm`) и `normal_matrix_of` в

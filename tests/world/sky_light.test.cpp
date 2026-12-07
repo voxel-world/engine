@@ -44,12 +44,14 @@ public:
         fill_solid(0, 0, 0, side - 1, y, side - 1);
     }
 
-    [[nodiscard]] auto light() const -> ecs::light_column {
+    [[nodiscard]] auto light() const -> ecs::sky_light_column {
         std::vector<const vw::content::voxel_occupancy*> bottom_up;
         for (const auto& occ : occupancy_) {
             bottom_up.push_back(&occ);
         }
-        return ecs::light_column{std::span<const vw::content::voxel_occupancy* const>{bottom_up}};
+        return ecs::sky_light_column{
+            std::span<const vw::content::voxel_occupancy* const>{bottom_up}
+        };
     }
 
 private:
@@ -162,8 +164,8 @@ TEST_CASE(
     fixture.floor_at(40);
 
     const auto light                      = fixture.light();
-    const vw::content::light_field bottom = light.bake(0, vw::content::light_channel::sky);
-    const vw::content::light_field top    = light.bake(side, vw::content::light_channel::sky);
+    const vw::content::light_field bottom = light.bake(0);
+    const vw::content::light_field top    = light.bake(side);
 
     SECTION("a chunk of open sky is a byte") {
         REQUIRE(top.is_uniform());
@@ -190,8 +192,7 @@ TEST_CASE(
 
     int32 mismatches = 0;
     for (int32 chunk = 0; chunk < 2; ++chunk) {
-        const vw::content::light_field field =
-            light.bake(chunk * side, vw::content::light_channel::sky);
+        const vw::content::light_field field = light.bake(chunk * side);
 
         for (int32 y = 0; y < side; ++y) {
             for (int32 z = 0; z < side; ++z) {
@@ -206,7 +207,7 @@ TEST_CASE(
 
     REQUIRE(mismatches == 0);
 
-    const vw::content::light_field bottom = light.bake(0, vw::content::light_channel::sky);
+    const vw::content::light_field bottom = light.bake(0);
     REQUIRE(bottom.level_at(31, 59, 32) == 14);
     REQUIRE(bottom.level_at(30, 59, 32) == 13);
 }
@@ -285,9 +286,9 @@ public:
 
     [[nodiscard]] auto light(
         bool drop_diagonals = false
-    ) const -> ecs::light_column {
+    ) const -> ecs::sky_light_column {
         std::vector<std::vector<const vw::content::voxel_occupancy*>> held(9);
-        ecs::light_column::neighbourhood around{};
+        ecs::sky_light_column::neighbourhood around{};
 
         for (int32 i = 0; i < 9; ++i) {
             const bool corner = (i % 3) != 1 && (i / 3) != 1;
@@ -297,18 +298,18 @@ public:
             for (int32 y = 0; y < heights_[static_cast<std::size_t>(i)]; ++y) {
                 held[static_cast<std::size_t>(i)].push_back(&occupancy_[slot(i % 3, i / 3, y)]);
             }
-            around[static_cast<std::size_t>(i)].occupancy = held[static_cast<std::size_t>(i)];
+            around[static_cast<std::size_t>(i)] = held[static_cast<std::size_t>(i)];
         }
 
-        return ecs::light_column{around};
+        return ecs::sky_light_column{around, {}};
     }
 
-    [[nodiscard]] auto sealed() const -> ecs::light_column {
+    [[nodiscard]] auto sealed() const -> ecs::sky_light_column {
         std::vector<const vw::content::voxel_occupancy*> middle;
         for (int32 y = 0; y < heights_[4]; ++y) {
             middle.push_back(&occupancy_[slot(1, 1, y)]);
         }
-        return ecs::light_column{std::span<const vw::content::voxel_occupancy* const>{middle}};
+        return ecs::sky_light_column{std::span<const vw::content::voxel_occupancy* const>{middle}};
     }
 
     [[nodiscard]] auto reference() const -> std::vector<uint8> {
@@ -324,7 +325,7 @@ public:
                     if (solid_at(x, y, z)) {
                         break;
                     }
-                    level[flat(x, y, z)] = ecs::light_column::max_level;
+                    level[flat(x, y, z)] = ecs::sky_light_column::max_level;
                     current.push_back(flat(x, y, z));
                 }
             }
@@ -340,7 +341,8 @@ public:
         };
 
         std::vector<std::size_t> next;
-        for (uint8 value = ecs::light_column::max_level; value > 1 && !current.empty(); --value) {
+        for (uint8 value = ecs::sky_light_column::max_level; value > 1 && !current.empty();
+             --value) {
             const auto child = static_cast<uint8>(value - 1);
             next.clear();
 
@@ -395,7 +397,7 @@ private:
 };
 
 auto middle_mismatches(
-    const ecs::light_column& light,
+    const ecs::sky_light_column& light,
     const world_fixture& fixture,
     const std::vector<uint8>& reference
 ) -> int32 {
@@ -551,11 +553,11 @@ TEST_CASE(
 
     std::vector<std::vector<vw::content::voxel_occupancy>> held(9);
     std::vector<std::vector<const vw::content::voxel_occupancy*>> pointers(9);
-    ecs::light_scratch scratch;
+    ecs::sky_light_scratch scratch;
 
     for (int32 cx = 1; cx < grid - 1; ++cx) {
         for (int32 cz = 1; cz < grid - 1; ++cz) {
-            ecs::light_column::neighbourhood around{};
+            ecs::sky_light_column::neighbourhood around{};
 
             const auto rows_started = std::chrono::steady_clock::now();
 
@@ -581,7 +583,7 @@ TEST_CASE(
                         }
                         pointers[slot].push_back(&held[slot][i]);
                     }
-                    around[slot].occupancy = pointers[slot];
+                    around[slot] = pointers[slot];
                 }
             }
 
@@ -592,7 +594,7 @@ TEST_CASE(
 
             const auto time_fresh = [&] -> void {
                 const auto from = std::chrono::steady_clock::now();
-                const ecs::light_column fresh{around};
+                const ecs::sky_light_column fresh{around, {}};
                 fresh_ns += static_cast<uint64>(
                     std::chrono::duration_cast<std::chrono::nanoseconds>(
                         std::chrono::steady_clock::now() - from
@@ -606,7 +608,7 @@ TEST_CASE(
             }
 
             const auto held_from = std::chrono::steady_clock::now();
-            ecs::light_column light{around, material_levels{}, std::move(scratch)};
+            ecs::sky_light_column light{around, std::move(scratch)};
             const auto flooded = std::chrono::steady_clock::now();
 
             if (scratch_first) {
@@ -620,8 +622,7 @@ TEST_CASE(
 
             for (int32 y_base = 0; y_base < light.height(); y_base +=
                  vw::content::light_field::side) {
-                const vw::content::light_field field =
-                    light.bake(y_base, vw::content::light_channel::sky);
+                const vw::content::light_field field = light.bake(y_base);
 
                 field_bytes += field.bytes();
                 mixed_pages += field.mixed_pages();

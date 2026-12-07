@@ -167,11 +167,6 @@ struct tonemap_settings {
     return {channel(display.x), channel(display.y), channel(display.z)};
 }
 
-struct light_cache_settings {
-    uint32 bricks_per_frame  = 1024;
-    float32 gpu_ms_per_frame = 0.15f;
-};
-
 struct bloom_settings {
     bool enabled      = true;
     float32 intensity = 0.6f;
@@ -183,7 +178,6 @@ enum class debug_view : uint32 {
     normals,
     sky_light,
     convexity,
-    block_light,
     blob_shadow,
     light_complexity,
     blob_complexity,
@@ -198,13 +192,12 @@ enum class debug_view : uint32 {
     source_light,
 };
 
-inline constexpr std::array<std::string_view, 18> debug_view_names{
+inline constexpr std::array<std::string_view, 17> debug_view_names{
     "off",
     "ambient occlusion",
     "normals",
     "sky light",
     "convexity",
-    "block light",
     "blob shadow",
     "light complexity",
     "blob complexity",
@@ -237,17 +230,17 @@ struct occlusion_settings {
 
 struct shading_parts {
     bool corners      = true;
-    bool light_cache  = true;
+    bool sky_light    = true;
     bool point_lights = true;
     bool blob_shadows = true;
 
     static constexpr uint32 skips_corners      = 1U << 0U;
-    static constexpr uint32 skips_light_cache  = 1U << 1U;
+    static constexpr uint32 skips_sky_light    = 1U << 1U;
     static constexpr uint32 skips_point_lights = 1U << 2U;
     static constexpr uint32 skips_blob_shadows = 1U << 3U;
 
     [[nodiscard]] constexpr auto skips() const -> uint32 {
-        return (corners ? 0U : skips_corners) | (light_cache ? 0U : skips_light_cache) |
+        return (corners ? 0U : skips_corners) | (sky_light ? 0U : skips_sky_light) |
             (point_lights ? 0U : skips_point_lights) | (blob_shadows ? 0U : skips_blob_shadows);
     }
 };

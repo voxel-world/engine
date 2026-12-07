@@ -82,6 +82,18 @@ try {
     Check 'dirty-light' $dirtyLight 2
     $dirtyResult = Get-Content -LiteralPath (Join-Path $root 'dirty-light-result.json') -Raw | ConvertFrom-Json
     if (-not $dirtyResult.error.Contains($dirtyLight.After[0])) { throw 'error lost actual report path' }
+    $dirtySky = Reports 'dirty-sky' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+    @('sample,grid_pending,grid_staged,meshes_pending,sky_uploads,sky_waiting,occupancy_packed','0,0,72,0,0,3,0','1,0,72,0,0,0,0') | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($dirtySky.After[0],'csv')) -Encoding utf8
+    Check 'dirty-sky' $dirtySky 2
+    $settledSky = Reports 'settled-sky' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+    @('sample,grid_pending,grid_staged,meshes_pending,sky_uploads,sky_waiting,occupancy_packed','0,0,72,0,0,0,0','1,0,72,0,0,0,0') | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($settledSky.After[0],'csv')) -Encoding utf8
+    Check 'settled-sky' $settledSky 0
+    $renamedPart = Reports 'renamed-sky-part' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+    foreach ($renamed in $renamedPart.After) { Modify-Json $renamed { param($o) $o['shading parts'] = @{ sky_light = $true } } }
+    Check 'renamed-sky-part' $renamedPart 0
+    $offSky = Reports 'sky-part-differs' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+    foreach ($renamed in $offSky.After) { Modify-Json $renamed { param($o) $o['shading parts'] = @{ sky_light = $false } } }
+    Check 'sky-part-differs' $offSky 2
     $cacheMismatch = Reports 'cache-mismatch' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
     @('sample,grid_pending,grid_staged,meshes_pending,light_bricks,light_waiting,occupancy_packed','0,0,71,0,0,0,0','1,0,71,0,0,0,0') | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($cacheMismatch.After[0],'csv')) -Encoding utf8
     Check 'cache-mismatch' $cacheMismatch 2

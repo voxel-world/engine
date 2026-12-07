@@ -10,6 +10,7 @@ import :components;
 import :grid;
 import :spatial;
 import :terrain;
+import :light;
 
 export namespace vw::ecs {
 
@@ -34,6 +35,11 @@ struct world_grid_system_stats {
     uint32 ready_count = 0;
 
     uint32 boundary_restored = 0;
+    uint32 sky_unlit         = 0;
+    uint32 sky_baking        = 0;
+    uint32 sky_backlog       = 0;
+    uint32 sky_relit         = 0;
+    float32 sky_ms           = 0.0F;
 };
 
 class world_grid_system {
@@ -82,6 +88,11 @@ public:
     [[nodiscard]] auto get_stats() const -> const world_grid_system_stats&;
     [[nodiscard]] auto get_loader_stats() const -> column_gen_stats;
     [[nodiscard]] auto get_loader_task_stats() const -> task_group_stats;
+    [[nodiscard]] auto get_sky_settings() -> sky_light_settings& {
+        return sky_settings_;
+    }
+    [[nodiscard]] auto get_sky_latency() const -> std::pair<float32, float32>;
+    [[nodiscard]] auto sky_settled() const -> bool;
 
 private:
     friend class world_grid;
@@ -141,6 +152,10 @@ private:
         std::optional<vec2i> integrating;
         std::optional<int32> faced_through;
         uint64 faced_since = 0;
+        std::unique_ptr<sky_light_baker> sky_baker;
+        std::unordered_set<vec2i> unlit_columns;
+        sky_relight relight;
+        uint64 sky_since = 0;
     };
 
     auto restore_boundaries_() -> void;
@@ -169,6 +184,15 @@ private:
     auto demote_column_(column_layer& layer, vec2i coord) -> void;
     auto dispatch_column_requests_(column_layer& layer) -> void;
     auto update_grid_stats_() -> void;
+    auto light_sky_(column_layer& layer) -> void;
+    auto follow_sky_edits_(column_layer& layer) -> void;
+    auto apply_sky_bakes_(column_layer& layer) -> void;
+    auto request_sky_bakes_(column_layer& layer) -> void;
+    [[nodiscard]] auto sky_request_(column_layer& layer, vec2i coord) const
+        -> std::optional<sky_bake_request>;
+    [[nodiscard]] auto snapshot_at_(column_layer& layer, vec3i chunk_coord) const
+        -> ::vw::content::model_snapshot;
+    [[nodiscard]] auto levels_at_(column_layer& layer, vec2i coord) const -> std::vector<int32>;
     auto rebuild_active_set_() -> void;
     auto unload_inactive_columns_(column_layer& layer) -> void;
     auto rebuild_pending_requests_(column_layer& layer, vec2i camera_column) -> void;
@@ -182,5 +206,6 @@ private:
     column_layer columns_;
 
     world_grid_system_stats stats_;
+    sky_light_settings sky_settings_;
 };
 }  // namespace vw::ecs

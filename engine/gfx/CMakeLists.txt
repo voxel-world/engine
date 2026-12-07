@@ -68,8 +68,8 @@ target_sources(vw_gfx
             src/resource/image.cppm
             src/resource/occupancy_clipmap.cppm
             src/resource/light_source_pool.cppm
+            src/resource/sky_light_map.cppm
             src/resource/model_occupancy.cppm
-            src/resource/light_cache.cppm
             src/render/render.cppm
             src/render/vulkan_context.cppm
             src/render/gpu_timer.cppm
@@ -130,8 +130,8 @@ target_sources(vw_gfx
         src/resource/image.cpp
         src/resource/occupancy_clipmap.cpp
         src/resource/light_source_pool.cpp
+        src/resource/sky_light_map.cpp
         src/resource/model_occupancy.cpp
-        src/resource/light_cache.cpp
         src/render/vulkan_context.cpp
         src/render/gpu_timer.cpp
         src/render/frame_graph.cpp

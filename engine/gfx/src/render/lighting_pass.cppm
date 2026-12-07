@@ -27,13 +27,13 @@ struct lighting_layouts {
     vk::DescriptorSetLayout uniform;
     vk::DescriptorSetLayout vacant;
     vk::DescriptorSetLayout lights;
-    vk::DescriptorSetLayout light_cache;
+    vk::DescriptorSetLayout sky_light;
 };
 
 struct lighting_sets {
     vk::DescriptorSet uniform;
     vk::DescriptorSet lights;
-    vk::DescriptorSet light_cache;
+    vk::DescriptorSet sky_light;
 };
 
 struct lighting_inputs {

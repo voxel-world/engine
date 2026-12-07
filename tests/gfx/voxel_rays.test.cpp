@@ -323,17 +323,18 @@ TEST_CASE(
     CHECK((gfx::voxel_rays_flags(settings, turned) & gfx::ray_flags::sun_fresh) != 0);
 
     settings.sun_shadows = false;
-    CHECK((gfx::voxel_rays_flags(settings, turned) &
-           (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::sun_fresh)) == 0);
+    CHECK(
+        (gfx::voxel_rays_flags(settings, turned) &
+         (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::sun_fresh)) == 0
+    );
 }
 
 TEST_CASE(
     "the key light counts as jumped when it was never traced or turned past the limit", "[rays]"
 ) {
-    const vec3f east = math::normalize(vec3f{1.0F, 0.0F, 0.1F});
-    const vec3f west = math::normalize(vec3f{-1.0F, 0.0F, 0.1F});
-    const vec3f risen =
-        math::normalize(vec3f{std::cos(0.002F), std::sin(0.002F), 0.1F});
+    const vec3f east  = math::normalize(vec3f{1.0F, 0.0F, 0.1F});
+    const vec3f west  = math::normalize(vec3f{-1.0F, 0.0F, 0.1F});
+    const vec3f risen = math::normalize(vec3f{std::cos(0.002F), std::sin(0.002F), 0.1F});
 
     CHECK(gfx::key_light_jumped(std::nullopt, east));
     CHECK_FALSE(gfx::key_light_jumped(east, east));
@@ -359,7 +360,7 @@ TEST_CASE(
     CHECK(
         push.extent.w ==
         (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::ambient |
-         gfx::ray_flags::fresh)
+         gfx::ray_flags::sources | gfx::ray_flags::fresh)
     );
     CHECK(push.light.w == Approx(std::cos(settings.sun_disc_radius)));
     CHECK(push.reach.x == Approx(settings.sun_reach));

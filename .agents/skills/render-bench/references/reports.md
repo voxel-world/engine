@@ -44,8 +44,8 @@ CPU и GPU в CSV могут относиться к разным кадрам �
 корреляции учитывай этот сдвиг, не объясняй совпадение одной строки причинностью.
 Мешинг и генерация работают на воркерах: кадровый percentile не показывает их
 полную цену; используй время на чанк/колонку, число квадов и очереди. В count
-колонках (grid_pending, cascades drawn, light_waiting и т.п.) числа не миллисекунды.
-`grid_requests` — CPU-время запроса колонок, а не число requests. `grid_staged` — число кэшированных подготовленных колонок: оно не обязано быть нулём в покое. Для settled comparator сравнивает его min/max между повторами; backlog проверяется отдельно по grid_pending, meshes_pending, light_bricks, light_waiting и occupancy_packed.
+колонках (grid_pending, cascades drawn, sky_waiting и т.п.) числа не миллисекунды.
+`grid_requests` — CPU-время запроса колонок, а не число requests. `grid_staged` — число кэшированных подготовленных колонок: оно не обязано быть нулём в покое. Для settled comparator сравнивает его min/max между повторами; backlog проверяется отдельно по grid_pending, meshes_pending, sky_uploads, sky_waiting и occupancy_packed (у отчётов до слоя неба — light_bricks и light_waiting).
 
 Рост CPU при прежнем GPU совместим и с собственной новой работой, и с внешними
 условиями. Рост GPU может быть изменением драйвера/частот/нагрузки или собственной

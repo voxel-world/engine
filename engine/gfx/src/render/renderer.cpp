@@ -84,10 +84,8 @@ renderer::renderer(
     );
     model_volumes_ = std::make_unique<model_occupancy_buffer>(*context_);
     occupancy_ = std::make_unique<occupancy_clipmap>(*context_, descriptor_pool_, *model_volumes_);
-    light_cache_ = std::make_unique<light_cache>(
-        *context_, descriptor_pool_, occupancy_->get_descriptor_set_layout(), *catalog_
-    );
-    rays_ = std::make_unique<voxel_rays>(
+    sky_map_   = std::make_unique<sky_light_map>(*context_, descriptor_pool_);
+    rays_      = std::make_unique<voxel_rays>(
         *context_,
         descriptor_pool_,
         uniform_descriptor_set_layout_,
@@ -158,12 +156,12 @@ renderer::renderer(
         descriptor_pool_,
         world_targets_(),
         lit_pass_layouts{
-            .uniform     = uniform_descriptor_set_layout_,
-            .vacant      = vacant_descriptor_set_layout_,
-            .lights      = point_lights_descriptor_set_layout_,
-            .palette     = palette_descriptor_set_layout_,
-            .occupancy   = occupancy_->get_descriptor_set_layout(),
-            .light_cache = light_cache_->get_sampled_layout(),
+            .uniform   = uniform_descriptor_set_layout_,
+            .vacant    = vacant_descriptor_set_layout_,
+            .lights    = point_lights_descriptor_set_layout_,
+            .palette   = palette_descriptor_set_layout_,
+            .occupancy = occupancy_->get_descriptor_set_layout(),
+            .sky_light = sky_map_->get_layout(),
         },
         fragment_shader_->get_stage_info(),
         *model_volumes_,
@@ -175,12 +173,12 @@ renderer::renderer(
         descriptor_pool_,
         world_targets_(),
         lit_pass_layouts{
-            .uniform     = uniform_descriptor_set_layout_,
-            .vacant      = vacant_descriptor_set_layout_,
-            .lights      = point_lights_descriptor_set_layout_,
-            .palette     = palette_descriptor_set_layout_,
-            .occupancy   = occupancy_->get_descriptor_set_layout(),
-            .light_cache = light_cache_->get_sampled_layout(),
+            .uniform   = uniform_descriptor_set_layout_,
+            .vacant    = vacant_descriptor_set_layout_,
+            .lights    = point_lights_descriptor_set_layout_,
+            .palette   = palette_descriptor_set_layout_,
+            .occupancy = occupancy_->get_descriptor_set_layout(),
+            .sky_light = sky_map_->get_layout(),
         },
         fragment_shader_->get_stage_info()
     );
@@ -202,10 +200,10 @@ renderer::renderer(
         *context_,
         descriptor_pool_,
         lighting_layouts{
-            .uniform     = uniform_descriptor_set_layout_,
-            .vacant      = vacant_descriptor_set_layout_,
-            .lights      = point_lights_descriptor_set_layout_,
-            .light_cache = light_cache_->get_sampled_layout(),
+            .uniform   = uniform_descriptor_set_layout_,
+            .vacant    = vacant_descriptor_set_layout_,
+            .lights    = point_lights_descriptor_set_layout_,
+            .sky_light = sky_map_->get_layout(),
         }
     );
     bind_lighting_inputs_();
@@ -252,7 +250,7 @@ renderer::~renderer() {
     lighting_.reset();
     rays_.reset();
     taa_.reset();
-    light_cache_.reset();
+    sky_map_.reset();
     occupancy_.reset();
     model_volumes_.reset();
     sprites_.reset();
@@ -721,30 +719,15 @@ auto renderer::render(
     stats_.occupancy     = occupancy_->get_stats();
     stats_.model_volumes = model_volumes_->get_stats();
 
-    stats_.timing.light_cache_ms = measure_ms([&] {
-        gpu_timer_->begin(cmd, gpu_stage::light_cache);
-        light_cache_->make_ready(cmd);
-        if (const auto* grid = world.system<ecs::world_grid_system>().grid(); grid != nullptr) {
-            light_cache_->choose_bricks(
-                grid,
-                occupancy_->centre_voxel(),
-                occupancy_->packed_changes(),
-                light_cache_settings_,
-                current_frame_,
-                stats_.timing.gpu.supported ?
-                    stats_.timing.gpu.ms[static_cast<std::size_t>(gpu_stage::light_cache)] :
-                    0.0F
-            );
-            light_cache_->dispatch(
-                cmd,
-                occupancy_->get_descriptor_set(current_frame_),
-                occupancy_->centre_chunk(),
-                current_frame_
-            );
-        }
-        gpu_timer_->end(cmd, gpu_stage::light_cache);
+    stats_.timing.sky_light_ms = measure_ms([&] {
+        sky_map_->update(
+            world.system<ecs::world_grid_system>().grid(),
+            occupancy_->centre_voxel(),
+            current_frame_
+        );
+        sky_map_->record_uploads(cmd, current_frame_);
     });
-    stats_.light_cache           = light_cache_->get_stats();
+    stats_.sky_light           = sky_map_->get_stats();
 
     stats_.timing.buffer_pool_update_ms = measure_ms([&] {
         gpu_timer_->begin(cmd, gpu_stage::buffer_upload);
@@ -1305,7 +1288,7 @@ auto renderer::create_graphics_pipeline() -> void {
         point_lights_descriptor_set_layout_,
         palette_descriptor_set_layout_,
         occupancy_->get_descriptor_set_layout(),
-        light_cache_->get_sampled_layout()
+        sky_map_->get_layout()
     };
 
     vk::PipelineLayoutCreateInfo pipeline_layout_info{};
@@ -1660,15 +1643,14 @@ auto renderer::create_descriptor_pool() -> void {
             vk::DescriptorType::eCombinedImageSampler,
             static_cast<uint32>(frames_in_flight) + post_process::sampled_image_count +
                 static_cast<uint32>(frames_in_flight * occupancy_clipmap::layout::level_count) +
-                static_cast<uint32>(light_cache::cascade_count * 2) +
-                lighting_pass::sampled_inputs + lighting_pass::ray_inputs +
+                sky_light_map::sampled_bindings + lighting_pass::sampled_inputs +
+                lighting_pass::ray_inputs +
                 (temporal_aa::sampled_inputs * temporal_aa::history_count) +
                 (voxel_rays::sampled_bindings * voxel_rays::history_count)
         },
         vk::DescriptorPoolSize{
             vk::DescriptorType::eStorageImage,
-            static_cast<uint32>(frames_in_flight * light_cache::cascade_count * 2) +
-                lighting_pass::storage_inputs +
+            lighting_pass::storage_inputs +
                 (temporal_aa::storage_outputs * temporal_aa::history_count) +
                 (voxel_rays::storage_bindings * voxel_rays::history_count)
         }
@@ -2160,9 +2142,9 @@ auto renderer::render_deferred_(
         lighting_->dispatch(
             cmd,
             lighting_sets{
-                .uniform     = descriptor_sets_[current_frame_],
-                .lights      = light_sources_->get_descriptor_set(current_frame_),
-                .light_cache = light_cache_->get_sampled_set(),
+                .uniform   = descriptor_sets_[current_frame_],
+                .lights    = light_sources_->get_descriptor_set(current_frame_),
+                .sky_light = sky_map_->get_set(),
             },
             lighting_push{
                 .sky = sky,
@@ -2558,9 +2540,9 @@ auto renderer::render_world(
         vk::PipelineBindPoint::eGraphics, pipeline_layout_, 5, occupancy_ds, nullptr
     );
 
-    const vk::DescriptorSet light_cache_ds = light_cache_->get_sampled_set();
+    const vk::DescriptorSet sky_light_ds = sky_map_->get_set();
     command_buffers_[current_frame_].bindDescriptorSets(
-        vk::PipelineBindPoint::eGraphics, pipeline_layout_, 6, light_cache_ds, nullptr
+        vk::PipelineBindPoint::eGraphics, pipeline_layout_, 6, sky_light_ds, nullptr
     );
 
     const auto& buffers = combined_buffer_pool_->get_buffers();
@@ -2655,12 +2637,12 @@ auto renderer::render_world(
             command_buffers_[current_frame_],
             current_frame_,
             lit_pass_sets{
-                .uniform     = descriptor_sets_[current_frame_],
-                .vacant      = vacant_descriptor_sets_[current_frame_],
-                .lights      = point_lights_descriptor_set,
-                .palette     = palette_ds,
-                .occupancy   = occupancy_ds,
-                .light_cache = light_cache_ds,
+                .uniform   = descriptor_sets_[current_frame_],
+                .vacant    = vacant_descriptor_sets_[current_frame_],
+                .lights    = point_lights_descriptor_set,
+                .palette   = palette_ds,
+                .occupancy = occupancy_ds,
+                .sky_light = sky_light_ds,
             }
         );
         draw_call_count_ += grass_->get_stats().draws != 0 ? 1U : 0U;
@@ -2669,12 +2651,12 @@ auto renderer::render_world(
             command_buffers_[current_frame_],
             current_frame_,
             lit_pass_sets{
-                .uniform     = descriptor_sets_[current_frame_],
-                .vacant      = vacant_descriptor_sets_[current_frame_],
-                .lights      = point_lights_descriptor_set,
-                .palette     = palette_ds,
-                .occupancy   = occupancy_ds,
-                .light_cache = light_cache_ds,
+                .uniform   = descriptor_sets_[current_frame_],
+                .vacant    = vacant_descriptor_sets_[current_frame_],
+                .lights    = point_lights_descriptor_set,
+                .palette   = palette_ds,
+                .occupancy = occupancy_ds,
+                .sky_light = sky_light_ds,
             }
         );
         draw_call_count_ += particles_->get_stats().instances > 0 ? 1 : 0;
@@ -2782,14 +2764,13 @@ auto renderer::update_uniform_buffer(
     };
     ubo.occupancy_base = vec4<int32>{base_chunk.x, base_chunk.y, base_chunk.z, 0};
 
-    ubo.light_grid = voxel_grid;
-    for (int32 cascade = 0; cascade < light_cache::cascade_count; ++cascade) {
-        ubo.light_wrap[cascade] = light_cache::wrap_of(cascade, base_chunk);
-    }
-    ubo.fog.near_distance = fog_settings_.near_distance;
-    ubo.fog.far_distance  = fog_settings_.far_distance;
-    ubo.fog.enabled       = fog_settings_.enabled ? 1u : 0u;
-    ubo.shading_skips     = vec4<uint32>{shading_parts_.skips(), 0, 0, 0};
+    ubo.light_grid         = voxel_grid;
+    const vec3i sky_window = sky_map_->window_origin();
+    ubo.sky_window         = vec4<int32>{sky_window.x, sky_window.y, sky_window.z, 0};
+    ubo.fog.near_distance  = fog_settings_.near_distance;
+    ubo.fog.far_distance   = fog_settings_.far_distance;
+    ubo.fog.enabled        = fog_settings_.enabled ? 1u : 0u;
+    ubo.shading_skips      = vec4<uint32>{shading_parts_.skips(), 0, 0, 0};
 
     uniform_buffers_[current_frame_]->copy_from_struct(ubo);
 }

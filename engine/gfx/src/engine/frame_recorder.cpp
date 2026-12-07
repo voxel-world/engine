@@ -45,9 +45,7 @@ constexpr std::array cpu_stages{
         "occupancy_update",
         [](const frame_sample& s) -> float32 { return s.render.occupancy_update_ms; }
     },
-    stage_desc{
-        "light_cache", [](const frame_sample& s) -> float32 { return s.render.light_cache_ms; }
-    },
+    stage_desc{"sky_light", [](const frame_sample& s) -> float32 { return s.render.sky_light_ms; }},
     stage_desc{
         "buffer_pool_update",
         [](const frame_sample& s) -> float32 { return s.render.buffer_pool_update_ms; }
@@ -111,7 +109,6 @@ constexpr std::array gpu_stages{
     gpu_stage_desc<gpu_stage::buffer_upload>(),
     gpu_stage_desc<gpu_stage::compute_cull>(),
     gpu_stage_desc<gpu_stage::light_cull>(),
-    gpu_stage_desc<gpu_stage::light_cache>(),
     gpu_stage_desc<gpu_stage::world_pass>(),
     gpu_stage_desc<gpu_stage::world_geometry>(),
     gpu_stage_desc<gpu_stage::sun_rays>(),
@@ -261,12 +258,12 @@ namespace {
 
 constexpr std::array trace_counters{
     stage_desc{
-        "light_bricks",
-        [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_bricks); }
+        "sky_uploads",
+        [](const frame_sample& s) -> float32 { return static_cast<float32>(s.sky_uploads); }
     },
     stage_desc{
-        "light_waiting",
-        [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_waiting); }
+        "sky_waiting",
+        [](const frame_sample& s) -> float32 { return static_cast<float32>(s.sky_waiting); }
     },
     stage_desc{
         "occupancy_packed",
@@ -405,12 +402,12 @@ auto frame_recorder::write_series(
 ) const -> std::expected<void, fs::file_error> {
     constexpr std::array counters{
         stage_desc{
-            "light_bricks",
-            [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_bricks); }
+            "sky_uploads",
+            [](const frame_sample& s) -> float32 { return static_cast<float32>(s.sky_uploads); }
         },
         stage_desc{
-            "light_waiting",
-            [](const frame_sample& s) -> float32 { return static_cast<float32>(s.light_waiting); }
+            "sky_waiting",
+            [](const frame_sample& s) -> float32 { return static_cast<float32>(s.sky_waiting); }
         },
         stage_desc{
             "occupancy_packed",

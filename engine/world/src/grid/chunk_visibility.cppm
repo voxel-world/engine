@@ -5,7 +5,6 @@ import std;
 import vw.core;
 import vw.world.content;
 import :ecs;
-import :light;
 
 export namespace vw::ecs {
 

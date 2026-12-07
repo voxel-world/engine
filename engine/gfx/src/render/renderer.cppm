@@ -156,9 +156,6 @@ public:
     [[nodiscard]] auto get_ambient_settings() -> ambient_settings&;
     [[nodiscard]] auto get_tonemap_settings() -> tonemap_settings&;
     [[nodiscard]] auto get_bloom_settings() -> bloom_settings&;
-    [[nodiscard]] auto get_light_cache_settings() -> light_cache_settings& {
-        return light_cache_settings_;
-    }
 
     [[nodiscard]] auto get_render_extent() const -> vec2<uint32> {
         return {swapchain_extent_.width, swapchain_extent_.height};
@@ -488,8 +485,7 @@ private:
     uint32 ray_frame_ = 0;
     bool rays_fresh_  = true;
     std::optional<vec3f> sun_traced_toward_;
-    std::unique_ptr<light_cache> light_cache_;
-    light_cache_settings light_cache_settings_;
+    std::unique_ptr<sky_light_map> sky_map_;
 
     std::unique_ptr<occluder_pass> occluders_;
     std::unique_ptr<cull_pipeline> cull_pipeline_;

@@ -79,14 +79,12 @@ testbed_app::testbed_app(
                });
     };
     for (const auto named : skipped | std::views::split(',')) {
-        constexpr std::array<std::string_view, 5> known{
-            "corners", "cache", "lights", "blobs", "fog"
-        };
+        constexpr std::array<std::string_view, 5> known{"corners", "sky", "lights", "blobs", "fog"};
         if (!std::string_view{named}.empty() &&
             !std::ranges::contains(known, std::string_view{named})) {
             throw std::runtime_error(
                 std::format(
-                    "unknown part '{}' in --skip; known ones are: corners, cache, lights, blobs, "
+                    "unknown part '{}' in --skip; known ones are: corners, sky, lights, blobs, "
                     "fog",
                     std::string_view{named}
                 )
@@ -97,7 +95,7 @@ testbed_app::testbed_app(
 
     auto& parts        = renderer.get_shading_parts();
     parts.corners      = !skips("corners");
-    parts.light_cache  = !skips("cache");
+    parts.sky_light    = !skips("sky");
     parts.point_lights = !skips("lights");
     parts.blob_shadows = !skips("blobs");
 
@@ -146,10 +144,6 @@ testbed_app::testbed_app(
         renderer.set_debug_view(
             static_cast<gfx::debug_view>(found - gfx::debug_view_names.begin())
         );
-    }
-
-    if (const auto bricks = args.count("--light-bricks", 0); bricks > 0) {
-        renderer.get_light_cache_settings().bricks_per_frame = bricks;
     }
 
     if (args.text("--time")) {
@@ -359,7 +353,8 @@ auto testbed_app::tick_shot_() -> void {
     }
 
     auto& renderer = get_engine().get_renderer();
-    if (!shot_requested_ && shot_frame_ == 0 && renderer.get_stats().light_cache.waiting > 0) {
+    if (!shot_requested_ && shot_frame_ == 0 &&
+        !get_engine().get_world().system<ecs::world_grid_system>().sky_settled()) {
         return;
     }
     if (!shot_requested_) {
@@ -447,7 +442,7 @@ auto testbed_app::collect_report(
     const auto& parts = get_engine().get_renderer().get_shading_parts();
     out.section("shading parts")
         .value("corners", parts.corners)
-        .value("light_cache", parts.light_cache)
+        .value("sky_light", parts.sky_light)
         .value("point_lights", parts.point_lights)
         .value("blob_shadows", parts.blob_shadows)
         .value("fog", !skips_fog_);

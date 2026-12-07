@@ -202,12 +202,10 @@ auto arena_app::forward_input_() -> void {
         }
         return true;
     });
-    window.sub<plat::key_release_event>(
-        [&mapper](const plat::key_release_event& event) -> bool {
-            mapper.key(event.key, false);
-            return false;
-        }
-    );
+    window.sub<plat::key_release_event>([&mapper](const plat::key_release_event& event) -> bool {
+        mapper.key(event.key, false);
+        return false;
+    });
     window.sub<plat::mouse_move_event>(
         [this, &mapper](const plat::mouse_move_event& event) -> bool {
             ui_pointer_       = {static_cast<float32>(event.x), static_cast<float32>(event.y)};
@@ -1013,7 +1011,7 @@ auto arena_app::tick_shot_() -> void {
 
     auto& renderer = get_engine().get_renderer();
     if (!model_memory_scene_ready() || renderer.has_pending_meshes() ||
-        renderer.get_stats().light_cache.waiting > 0) {
+        !get_engine().get_world().system<ecs::world_grid_system>().sky_settled()) {
         shot_frames_ = 0;
         return;
     }

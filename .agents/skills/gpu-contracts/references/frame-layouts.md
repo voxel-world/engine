@@ -14,9 +14,10 @@
   `tonemap_params`, `blob_dims`) — он виден только там, где пишут, и там, где
   читают.
 - **Сторож:** `static_assert(offsetof(...))` на `directional_light` (144) и
-  каждое поле от `corner_shading` (224) до `shading_skips` (544), включая
-  `cave_ambient` (240) и `clusters` (384), затем `inverse_projection` (560) и
-  `inverse_view` (624), `previous_view_projection` (688), `jitter` (752), `sizeof == 768` под структурой и размеры
+  каждое поле от `corner_shading` (224) до `shading_skips` (496), включая
+  `cave_ambient` (240), `clusters` (384), `light_grid` (464) и `sky_window` (480), затем
+  `inverse_projection` (512) и `inverse_view` (576), `previous_view_projection` (640),
+  `jitter` (704), `sizeof == 720` под структурой и размеры
   вложенных `directional_light_data` (48), `corner_shading_data` и `cluster_data`. Шейдер они не видят: сдвинул поле в C++ — сборка встала, это и
   есть момент сдвинуть его в `frame_uniform.glsl`. Сдвиг только в шейдере не ловит ничто.
 - `inverse_projection` и `inverse_view` — обратные к `proj` и `view` этого кадра;
@@ -57,7 +58,7 @@
   `shading_parts::skips()` (`render_settings.cppm`), читают константы `SKIPS_*`
   в `frame_uniform.glsl`: углы гасит `voxel.frag`, остальное — `lighting.comp`. Номера бит записаны дважды и ничем не сверяются; разойдутся —
   ключ `--skip` выключит не ту часть, и разбор цены кадра соврёт молча.
-- Вид `overdraw` (`debug_view == 13`) живёт в трёх местах: `overdraw.frag`,
+- Вид `overdraw` (`debug_view == 12`) живёт в трёх местах: `overdraw.frag`,
   пишущий единицу, конвейер с аддитивным смешением в цель сцены
   `overdraw_pipeline_` в `renderer::create_graphics_pipeline` и тепловая шкала в
   `composite.frag`, которую включает `params.w` постпрохода — в него
@@ -100,11 +101,11 @@
 | Набор | C++ | GLSL |
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
-| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight` |
+| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays`, 7 свет источников `lighting_inputs::sources` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight`, `sourceLight` |
 | 2, 4, 5 | пустые раскладки | не объявлены |
-| 3 | набор источников и пятен | `world_lighting.glsl` |
-| 6 | `light_cache::get_sampled_set` | `lightCascades[3]`, `lightTints[3]` |
-| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — какие лучи посчитаны в этом кадре (бит 0 солнце, 1 AO; `trace_rays_` ↔ `LIGHT_SUN_RAYS`/`LIGHT_AO_RAYS`), `rays.x` — сила лучевого AO | `LightingPush` |
+| 3 | набор источников и пятен | `world_lighting.glsl`, `light_pool.glsl` |
+| 6 | `sky_light_map::get_set` | `skyTable`, `skyAtlas` (`sky_light.glsl`) |
+| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — какие лучи посчитаны в этом кадре (бит 0 солнце, 1 AO, 2 источники; `trace_rays_` ↔ `LIGHT_SUN_RAYS`/`LIGHT_AO_RAYS`/`LIGHT_SOURCE_RAYS`), `rays.x` — сила лучевого AO | `LightingPush` |
 
 Раскладки наборов 0, 3 и 6 видимы стадии compute; барьер `light_grid` после
 отсева ждёт и фрагментную, и вычислительную стадию.
@@ -128,16 +129,18 @@
 
 ## Лучи по занятости
 
-Проходы `sun_rays.comp`, `ao_rays.comp` и `ray_denoise.comp` (`voxel_rays`,
-`render/voxel_rays.cppm/.cpp`) делят одну раскладку конвейера; общее объявление —
-`shaders/include/ray_frame.glsl`.
+Проходы `sun_rays.comp`, `ao_rays.comp`, `light_rays.comp` и `ray_denoise.comp`
+(`voxel_rays`, `render/voxel_rays.cppm/.cpp`) делят одну раскладку конвейера; общее
+объявление — `shaders/include/ray_frame.glsl`. `light_rays.comp` дополнительно
+привязывает набор источников как `set = 3` (`voxel_rays_sets::lights`).
 
 | Набор | C++ | GLSL |
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
-| 1 | `voxel_rays::write_sets_`, по набору на слот истории: 0 глубина, 1 нормаль, 2 motion (`eShaderReadOnlyOptimal`); 3 сырая тень, 4 сырое AO, 5 прошлая история, 6 прошлая глубина истории, 7 своя история, 8 своя глубина истории (выборка, `eGeneral`); 9 сырая тень, 10 сырое AO, 11 своя история, 12 своя глубина истории, 13 итог (запись, `eGeneral`) | `depthMap` … `historyNow`, `sunTracedOut` … `denoisedOut` |
+| 1 | `voxel_rays::write_sets_`, по набору на слот истории (`sampled_bindings` 12, `storage_bindings` 8): 0 глубина, 1 нормаль, 2 motion (`eShaderReadOnlyOptimal`); 3 сырая тень, 4 сырое AO, 5 прошлая история, 6 прошлая глубина истории, 7 своя история, 8 своя глубина истории, 9 сырой свет источников, 10 прошлая история источников, 11 своя история источников (выборка, `eGeneral`); 12 сырая тень, 13 сырое AO, 14 своя история, 15 своя глубина истории, 16 итог, 17 сырой свет источников, 18 своя история источников, 19 итог источников (запись, `eGeneral`) | `depthMap` … `sourceNow`, `sunTracedOut` … `sourceLightOut` |
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра | `occupancy.glsl` с `OCCUPANCY_SET 2` |
-| push | `voxel_rays_push` (48 байт): `extent.xy` — размер кадра, `.z` — номер кадра лучей, `.w` — `ray_flags` (1 солнце, 2 AO, 4 без шумоподавления, 8 история пуста, 16 пространственный фильтр, 32 `sun_idle` — ключевой свет тёмный, луч солнца не пускается, история солнца держится, 64 `sun_fresh` — свет повернулся, история солнца заменяется лучом этого кадра); `light.xyz` — направление на ключевой свет, `.w` — косинус радиуса диска; `reach` — дальность луча солнца и AO в вокселях, предел длины истории в кадрах, `2·tan` радиуса диска | `RayPush` |
+| 3 | набор источников и пятен кадра (только `light_rays.comp`) | `light_pool.glsl` с `LIGHT_POOL_SET 3` |
+| push | `voxel_rays_push` (48 байт): `extent.xy` — размер кадра, `.z` — номер кадра лучей, `.w` — `ray_flags` (1 солнце, 2 AO, 4 без шумоподавления, 8 история пуста, 16 пространственный фильтр, 32 `sun_idle` — ключевой свет тёмный, луч солнца не пускается, история солнца держится, 64 `sun_fresh` — свет повернулся, история солнца заменяется лучом этого кадра, 128 `sources` — лучи к источникам); `light.xyz` — направление на ключевой свет, `.w` — косинус радиуса диска; `reach` — дальность луча солнца и AO в вокселях, предел длины истории в кадрах, `2·tan` радиуса диска | `RayPush` |
 
 | Цель | Формат | Каналы |
 |---|---|---|
@@ -146,6 +149,9 @@
 | история ×2 | `R16G16B16A16Sfloat` | r — тень, g — AO, b — расстояние до заслона, a — длина истории в кадрах |
 | глубина истории ×2 | `R16Sfloat` | глубина вида пикселя со знаком (`markedDepth`): минус — поверхность модели (`RAY_OFF_GRID`), 0 — небо. История и фильтр не смешивают модель с миром (`sameKind`), иначе стопа персонажа оставляет на земле затухающий след |
 | итог | `R8G8B8A8Unorm` | r — тень, g — AO; читает `lighting.comp` (`rayLight`) |
+| сырой свет источников | `R16G16B16A16Sfloat` (`source_format`), полный кадр | rgb — вклад одного выбранного источника с учётом тени, a = −1 (`RAY_SOURCE_SKIPPED`) — пиксель другой стороны шахматки |
+| история источников ×2 | `R16G16B16A16Sfloat` | rgb — накопленный свет источников, a — длина истории в кадрах (не больше 16) |
+| итог источников | `R16G16B16A16Sfloat` | rgb — свет источников после пространственного фильтра; читает `lighting.comp` (`sourceLight`) |
 
 - **Менять вместе:** номера привязок и форматы целей — `voxel_rays.cppm/.cpp` ↔
   `ray_frame.glsl`; `voxel_rays_push` и `ray_flags` ↔ `RayPush` и `RAYS_*`;
@@ -187,7 +193,7 @@
 | | 3 | набор источников и пятен | см. выше |
 | | 4 | `palette_buffer` | `PaletteBuffer` |
 | | 5 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]`, `ModelOccupancy` |
-| | 6 | `light_cache::get_sampled_set` | `lightCascades[3]`, `lightTints[3]` |
+| | 6 | `sky_light_map::get_set` | `skyTable`, `skyAtlas` |
 | | push | `world_push_constant_data` (48 байт, вершинный шаг): ветер, сетка, ветер прошлого кадра | `WorldPush` |
 | мировой | location 2 | `quad::get_attribute_descriptions`: `eR32Uint`, по инстансу | `in uint inInstanceIndex` |
 | вид занятости | 0 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]` |
@@ -232,5 +238,5 @@ push-структуры стоит в `render_uniforms.cppm`; шейдер ег�
 - **Частицы:** `particle_renderer::shown_before_` помнит позицию и возраст в слоте;
   слот с новым, более молодым, обитателем получает прошлую позицию, равную текущей.
 - **Если разошлись:** шлейфы и дрожание у движущихся предметов после TAA; вид
-  `motion` (`debug_view == 14`) показывает поле: красный и зелёный — движение по
+  `motion` (`debug_view == 13`) показывает поле: красный и зелёный — движение по
   +x и +y, синий — по отрицательным.

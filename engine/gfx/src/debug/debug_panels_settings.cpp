@@ -188,21 +188,6 @@ auto debug_window::render_lighting_panel() -> void {
         ImGui::TreePop();
     }
 
-    if (ImGui::TreeNode("Light cache")) {
-        auto& cache = renderer.get_light_cache_settings();
-
-        int bricks = static_cast<int>(cache.bricks_per_frame);
-
-        if (ImGui::SliderInt("bricks per frame", &bricks, 1, 2048)) {
-            cache.bricks_per_frame = static_cast<uint32>(bricks);
-        }
-
-        if (reset_button("reset##light_cache")) {
-            cache = light_cache_settings{};
-        }
-        ImGui::TreePop();
-    }
-
     if (ImGui::TreeNode("Temporal AA")) {
         auto& taa = renderer.get_taa_settings();
 

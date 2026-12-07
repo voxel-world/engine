@@ -81,7 +81,7 @@ auto particle_renderer::create_pipeline_(
         layouts.lights,
         layouts.palette,
         layouts.occupancy,
-        layouts.light_cache
+        layouts.sky_light
     };
     pipeline_layout_ = vk_must(
         context_->get_device().createPipelineLayout({
@@ -228,7 +228,7 @@ auto particle_renderer::draw(
         sets.lights,
         sets.palette,
         sets.occupancy,
-        sets.light_cache
+        sets.sky_light
     };
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_, 0, bound, nullptr);
     cmd.draw(vertices_per_cube, stats_.instances, 0, 0);
