@@ -190,6 +190,8 @@ private:
     auto request_sky_bakes_(column_layer& layer) -> void;
     [[nodiscard]] auto sky_request_(column_layer& layer, vec2i coord) const
         -> std::optional<sky_bake_request>;
+    [[nodiscard]] auto volume_at_(column_layer& layer, vec3i chunk_coord) const
+        -> const ::vw::content::chunk_volume*;
     [[nodiscard]] auto snapshot_at_(column_layer& layer, vec3i chunk_coord) const
         -> ::vw::content::model_snapshot;
     [[nodiscard]] auto levels_at_(column_layer& layer, vec2i coord) const -> std::vector<int32>;

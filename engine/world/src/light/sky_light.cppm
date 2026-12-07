@@ -9,11 +9,17 @@ import :grid;
 
 export namespace vw::ecs {
 
+struct sky_bake_source {
+    vec3i chunk{};
+    ::vw::content::model_revision revision = 0;
+};
+
 struct sky_bake_request {
     vec2i coord{};
     int32 bottom = 0;
     std::array<std::vector<::vw::content::model_view>, 9> stacks;
     std::vector<::vw::content::model_revision> revisions;
+    std::vector<sky_bake_source> neighbours;
     std::vector<::vw::content::model_snapshot> held;
 };
 
@@ -22,6 +28,7 @@ struct sky_bake_result {
     int32 bottom = 0;
     std::vector<::vw::content::light_field> fields;
     std::vector<::vw::content::model_revision> revisions;
+    std::vector<sky_bake_source> neighbours;
 };
 
 struct sky_light_settings {
@@ -70,6 +77,7 @@ private:
         int32 bottom = 0;
         std::array<std::vector<::vw::content::model_view>, 9> stacks;
         std::vector<::vw::content::model_revision> revisions;
+        std::vector<sky_bake_source> neighbours;
     };
 
     auto bake_(uint32 worker, bake_job& job) -> void;

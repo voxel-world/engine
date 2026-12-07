@@ -121,9 +121,10 @@ private:
     std::vector<slot> slots_;
     std::vector<uint16> free_pages_;
     vec3i origin_{};
-    int32 cursor_ = 0;
-    bool primed_  = false;
-    bool cleared_ = false;
+    int32 cursor_   = 0;
+    bool primed_    = false;
+    bool cleared_   = false;
+    bool displaced_ = false;
     sky_light_map_stats stats_;
 };
 

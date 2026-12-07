@@ -837,6 +837,14 @@ auto world_grid_system::apply_sky_bakes_(
             }
         }
 
+        for (const auto& near : result->neighbours) {
+            if (stale) {
+                break;
+            }
+            const auto* volume = volume_at_(layer, near.chunk);
+            stale = volume != nullptr && volume->read_voxels().revision() != near.revision;
+        }
+
         if (stale) {
             layer.unlit_columns.insert(result->coord);
             continue;
@@ -869,9 +877,9 @@ auto world_grid_system::levels_at_(
     return {levels.begin(), levels.end()};
 }
 
-auto world_grid_system::snapshot_at_(
+auto world_grid_system::volume_at_(
     column_layer& layer, vec3i chunk_coord
-) const -> ::vw::content::model_snapshot {
+) const -> const ::vw::content::chunk_volume* {
     const ::vw::content::chunk_volume* volume = nullptr;
     if (auto* placed = layer.grid->get_chunk(chunk_coord)) {
         volume = placed->get_volume().get();
@@ -882,6 +890,13 @@ auto world_grid_system::snapshot_at_(
         }
     }
 
+    return volume;
+}
+
+auto world_grid_system::snapshot_at_(
+    column_layer& layer, vec3i chunk_coord
+) const -> ::vw::content::model_snapshot {
+    const auto* volume = volume_at_(layer, chunk_coord);
     if (volume == nullptr) {
         return {};
     }
@@ -938,6 +953,12 @@ auto world_grid_system::sky_request_(
                 continue;
             }
             stack[static_cast<std::size_t>(y - bottom)] = taken.read();
+            if (slot != 4) {
+                job.neighbours.push_back({
+                    .chunk    = {near.x, y, near.y},
+                    .revision = taken.read().revision(),
+                });
+            }
             job.held.push_back(std::move(taken));
         }
     }

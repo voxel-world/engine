@@ -357,7 +357,20 @@ auto sky_light_map::update(
     atlas_copies_.clear();
     stats_.uploaded = 0;
 
-    origin_ = occupancy_window_origin(centre_voxel, 0);
+    const vec3i previous = origin_;
+    origin_              = occupancy_window_origin(centre_voxel, 0);
+    displaced_           = displaced_ || (primed_ && origin_ != previous);
+
+    if (displaced_) {
+        displaced_ = false;
+        for (int32 index = 0; index < slot_count; ++index) {
+            if (slots_[static_cast<std::size_t>(index)].chunk != chunk_at(index, origin_) &&
+                !refresh_(grid, index)) {
+                displaced_ = true;
+                break;
+            }
+        }
+    }
 
     const int32 checks = primed_ ? static_cast<int32>(checks_per_frame) : slot_count;
     int32 checked      = 0;

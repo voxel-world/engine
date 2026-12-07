@@ -90,10 +90,11 @@ auto sky_light_baker::request(
     std::vector<::vw::content::model_snapshot> held = std::move(job.held);
     if (!jobs_.submit(
             bake_job{
-                .coord     = coord,
-                .bottom    = job.bottom,
-                .stacks    = std::move(job.stacks),
-                .revisions = std::move(job.revisions),
+                .coord      = coord,
+                .bottom     = job.bottom,
+                .stacks     = std::move(job.stacks),
+                .revisions  = std::move(job.revisions),
+                .neighbours = std::move(job.neighbours),
             }
         )) {
         std::scoped_lock lock(completed_mutex_);
@@ -172,9 +173,10 @@ auto sky_light_baker::bake_(
     sky_light_column light{around, std::move(space.flood)};
 
     sky_bake_result result;
-    result.coord     = job.coord;
-    result.bottom    = job.bottom;
-    result.revisions = std::move(job.revisions);
+    result.coord      = job.coord;
+    result.bottom     = job.bottom;
+    result.revisions  = std::move(job.revisions);
+    result.neighbours = std::move(job.neighbours);
 
     const auto& middle = job.stacks[4];
     result.fields.reserve(middle.size());
