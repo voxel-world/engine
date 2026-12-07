@@ -91,6 +91,10 @@ try {
     $renamedPart = Reports 'renamed-sky-part' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
     foreach ($renamed in $renamedPart.After) { Modify-Json $renamed { param($o) $o['shading parts'] = @{ sky_light = $true } } }
     Check 'renamed-sky-part' $renamedPart 0
+    $orderedPart = Reports 'renamed-sky-part-order' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+    foreach ($renamed in $orderedPart.Before) { Modify-Json $renamed { param($o) $o['shading parts'] = [ordered]@{ corners = $true; light_cache = $true; fog = $true } } }
+    foreach ($renamed in $orderedPart.After) { Modify-Json $renamed { param($o) $o['shading parts'] = [ordered]@{ corners = $true; sky_light = $true; fog = $true } } }
+    Check 'renamed-sky-part-order' $orderedPart 0
     $offSky = Reports 'sky-part-differs' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
     foreach ($renamed in $offSky.After) { Modify-Json $renamed { param($o) $o['shading parts'] = @{ sky_light = $false } } }
     Check 'sky-part-differs' $offSky 2

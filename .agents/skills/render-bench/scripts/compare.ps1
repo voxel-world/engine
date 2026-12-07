@@ -54,8 +54,9 @@ function Spread([double[]]$Values) {
 function Load-Report([string]$ReportPath) {
     $report = Get-Content -LiteralPath $ReportPath -Raw | ConvertFrom-Json -AsHashtable
     if ($report.Contains('shading parts') -and $report['shading parts'] -is [System.Collections.IDictionary] -and $report['shading parts'].Contains('light_cache') -and -not $report['shading parts'].Contains('sky_light')) {
-        $report['shading parts']['sky_light'] = $report['shading parts']['light_cache']
-        $report['shading parts'].Remove('light_cache')
+        $renamed = [ordered]@{}
+        foreach ($part in $report['shading parts'].GetEnumerator()) { $renamed[$(if ($part.Key -eq 'light_cache') { 'sky_light' } else { $part.Key })] = $part.Value }
+        $report['shading parts'] = $renamed
     }
     foreach ($extension in @('meta.json','csv')) { if (-not (Test-Path -LiteralPath ([IO.Path]::ChangeExtension($ReportPath, $extension)) -PathType Leaf)) { Incomparable "missing companion $extension for $ReportPath" } }
     $meta = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($ReportPath, 'meta.json')) -Raw | ConvertFrom-Json -AsHashtable
