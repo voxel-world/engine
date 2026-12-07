@@ -192,9 +192,6 @@ public:
     [[nodiscard]] auto get_debug_view() const -> debug_view;
 
     [[nodiscard]] auto get_light_source_stats() const -> light_source_stats;
-    [[nodiscard]] auto get_light_source_look() -> light_source_look& {
-        return light_source_look_;
-    }
 
     [[nodiscard]] auto get_mesh_pool() -> mesh_pool& {
         return mesh_pool_;
@@ -501,7 +498,6 @@ private:
     tonemap_settings tonemap_settings_;
     bloom_settings bloom_settings_;
     block_light_settings block_light_settings_;
-    light_source_look light_source_look_;
     cluster_settings cluster_settings_;
     float32 blob_strength_ = 1.0f;
     debug_view debug_view_ = debug_view::off;

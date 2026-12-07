@@ -11,20 +11,10 @@ namespace vw::gfx {
 namespace {
 
 constexpr int32 chunk_voxels = occupancy_clipmap_layout::chunk_voxels;
-constexpr float32 full_level = 15.0F;
 
-auto tint_of(
-    color clr, const light_source_look& look
-) -> vec3f {
-    const vec3f shown       = palette_color_of(clr);
-    const float32 brightest = std::max({shown.x, shown.y, shown.z});
-    if (brightest <= 0.0F) {
-        return look.lamp_colour;
-    }
+static_assert(chunk_voxels == emitter_chunk_side);
 
-    const vec3f hue = shown * (1.0F / brightest);
-    return (look.lamp_colour * (1.0F - look.tint_saturation)) + (hue * look.tint_saturation);
-}
+constexpr std::array<int32, emitter_level_count - 1> level_reach_chunks{1, 2, 4};
 
 auto window_cell(
     int32 index
@@ -33,63 +23,53 @@ auto window_cell(
     return {index % side, (index / side) % side, index / (side * side)};
 }
 
+auto to_float(
+    vec3i value
+) -> vec3f {
+    return {
+        static_cast<float32>(value.x), static_cast<float32>(value.y), static_cast<float32>(value.z)
+    };
+}
+
 }  // namespace
 
 auto light_source_of(
-    const ::vw::content::area_light& light,
-    vec3i chunk,
-    const color_catalog& colors,
-    const light_source_look& look
+    const emitter_cluster& cluster, vec3i chunk, uint8 falloff
 ) -> gpu_light_source {
-    const vec3i low{
-        (chunk.x * chunk_voxels) + light.low.x,
-        (chunk.y * chunk_voxels) + light.low.y,
-        (chunk.z * chunk_voxels) + light.low.z,
-    };
-    const float32 level  = static_cast<float32>(light.level) / full_level;
-    const vec3f radiance = tint_of(colors.get(light.color).value, look) * (look.intensity * level);
-
+    const vec3f base = to_float(chunk * chunk_voxels);
     return {
-        .low =
-            vec3f{
-                static_cast<float32>(low.x),
-                static_cast<float32>(low.y),
-                static_cast<float32>(low.z)
-            },
-        .shape    = pack_light_shape(light.size, light.open_faces, light_source_kind::box),
-        .radiance = radiance,
-        .reach    = static_cast<float32>(light.level) * look.reach_per_level,
+        .low      = base + to_float(cluster.low),
+        .kind     = light_source_kind::cluster,
+        .high     = base + to_float(cluster.high),
+        .reach    = static_cast<float32>(cluster.brightest) / static_cast<float32>(falloff),
+        .centre   = base + cluster.centre(),
+        .power    = cluster.power,
+        .radiance = {},
+        .voxels   = cluster.voxels,
     };
 }
 
 auto light_source_reach(
     const gpu_light_source& source
 ) -> float32 {
-    if (light_shape_kind(source.shape) == light_source_kind::point) {
-        return source.reach;
-    }
-    const vec3i size = light_shape_size(source.shape);
-    const vec3f half{
-        static_cast<float32>(size.x) * 0.5F,
-        static_cast<float32>(size.y) * 0.5F,
-        static_cast<float32>(size.z) * 0.5F,
-    };
-    return source.reach + math::length(half);
+    return source.reach + (math::length(source.high - source.low) * 0.5F);
 }
 
 auto light_source_centre(
     const gpu_light_source& source
 ) -> vec3f {
-    if (light_shape_kind(source.shape) == light_source_kind::point) {
-        return source.low;
+    return (source.low + source.high) * 0.5F;
+}
+
+auto emitter_level_for(
+    int32 chunk_distance
+) -> uint32 {
+    for (uint32 level = 0; level < level_reach_chunks.size(); ++level) {
+        if (chunk_distance <= level_reach_chunks[level]) {
+            return level;
+        }
     }
-    const vec3i size = light_shape_size(source.shape);
-    return source.low +
-        vec3f{
-            static_cast<float32>(size.x) * 0.5F,
-            static_cast<float32>(size.y) * 0.5F,
-            static_cast<float32>(size.z) * 0.5F,
-        };
+    return emitter_level_count - 1;
 }
 
 auto light_range_allocator::capacity_for(
@@ -145,8 +125,7 @@ light_source_pool::light_source_pool(
     , deletion_{&deletion}
     , voxels_{&voxels}
     , descriptor_pool_{descriptor_pool}
-    , surfaces_(jobs.get_stats().workers)
-    , jobs_(jobs, [this](uint32 worker, build_job& job) { build_(worker, job); }) {
+    , jobs_(jobs, [this](uint32, build_job& job) { build_(job); }) {
     const std::vector<vk::DescriptorSetLayout> layouts(frames_in_flight, set_layout);
     const auto sets = vk_must(
         context_->get_device().allocateDescriptorSets({
@@ -198,18 +177,33 @@ auto light_source_pool::key_of_(
         ((static_cast<uint64>(chunk.z) & mask) << 42U);
 }
 
+auto light_source_pool::chunk_of_(
+    uint64 key
+) -> vec3i {
+    return {
+        static_cast<int32>(static_cast<int64>(key << 43U) >> 43U),
+        static_cast<int32>(static_cast<int64>(key << 22U) >> 43U),
+        static_cast<int32>(static_cast<int64>(key << 1U) >> 43U),
+    };
+}
+
 auto light_source_pool::in_window_(
     vec3i chunk
 ) const -> bool {
     return placed_ && occupancy_window_holds(chunk, origin_, 0);
 }
 
-auto light_source_pool::build_(
-    uint32 worker, build_job& job
-) -> void {
-    vw::content::emitter_surface& surface = surfaces_[worker];
+auto light_source_pool::level_of_(
+    vec3i chunk
+) const -> uint32 {
+    const vec3i apart = chunk - eye_chunk_;
+    return emitter_level_for(std::max({std::abs(apart.x), std::abs(apart.y), std::abs(apart.z)}));
+}
 
-    vw::content::emitter_surface::neighbour_faces beside{};
+auto light_source_pool::build_(
+    build_job& job
+) -> void {
+    emitter_neighbours beside{};
     if (job.boundary != nullptr) {
         for (const spatial::cube::face face : spatial::cube::faces) {
             if ((job.boundary->valid & spatial::cube::face_mask(face)) != 0) {
@@ -218,34 +212,30 @@ auto light_source_pool::build_(
         }
     }
 
-    surface.from_voxels(job.voxels, voxels_->materials.emission(), beside);
+    emitter_page_mask pages;
+    std::shared_ptr<emitter_tree> tree;
+    if (job.previous == nullptr) {
+        pages.set();
+        tree = std::make_shared<emitter_tree>();
+    } else {
+        pages = emitter_changed_pages(job.basis, job.voxels);
+        if (job.bordered) {
+            pages |= emitter_border_pages();
+        }
+        tree = std::make_shared<emitter_tree>(*job.previous);
+    }
+    const uint32 scanned = tree->rebuild(job.voxels, voxels_->materials.emission(), beside, pages);
 
-    built_lights lights;
-    static_cast<void>(
-        vw::content::merge_area_lights(surface, vw::content::area_light_limit, lights)
-    );
-    surface.clear();
-    job.promise.set_value(std::move(lights));
+    shared_tree kept = tree->empty() ? nullptr : shared_tree{std::move(tree)};
+    job.promise.set_value({std::move(kept), scanned});
 }
 
 auto light_source_pool::update(
-    world_type& world,
-    vec3i centre_voxel,
-    std::span<const packed_change> changes,
-    const light_source_look& look
+    world_type& world, vec3i centre_voxel, std::span<const packed_change> changes
 ) -> void {
     const ecs::world_grid* grid = world.system<ecs::world_grid_system>().grid();
     if (grid == nullptr) {
         return;
-    }
-
-    if (look != look_) {
-        look_ = look;
-        for (auto& [key, slot] : slots_) {
-            slot.built = false;
-        }
-        sweep_cursor_ = 0;
-        placed_       = false;
     }
 
     const vec3i origin = occupancy_window_origin(centre_voxel, 0);
@@ -268,8 +258,13 @@ auto light_source_pool::update(
         }
     }
 
+    const vec3i eye_chunk = occupancy_chunk_of(centre_voxel);
+    if (!focused_ || eye_chunk != eye_chunk_) {
+        refocus_(eye_chunk);
+    }
+
     sweep_(*grid);
-    collect_builds_(*grid, look);
+    collect_builds_(*grid);
     start_builds_(*grid);
     gather_dynamic_(world, *grid);
 
@@ -286,13 +281,7 @@ auto light_source_pool::move_window_(
     placed_ = true;
 
     for (auto it = slots_.begin(); it != slots_.end();) {
-        const uint64 key = it->first;
-        const vec3i chunk{
-            static_cast<int32>(static_cast<int64>(key << 43U) >> 43U),
-            static_cast<int32>(static_cast<int64>(key << 22U) >> 43U),
-            static_cast<int32>(static_cast<int64>(key << 1U) >> 43U),
-        };
-        if (!in_window_(chunk) && !it->second.building) {
+        if (!in_window_(chunk_of_(it->first)) && !it->second.building) {
             release_(it->second);
             it = slots_.erase(it);
         } else {
@@ -381,10 +370,17 @@ auto light_source_pool::start_builds_(
         job.voxels   = snapshot->read();
         job.boundary = volume ? volume->share_boundary() : nullptr;
 
+        const uint64 boundary = volume ? volume->boundary_revision() : 0;
+        if (slot.built && slot.basis.has_value()) {
+            job.previous = slot.tree;
+            job.basis    = slot.basis->read();
+            job.bordered = boundary != slot.boundary;
+        }
+
         pending_build pending;
         pending.chunk    = chunk;
         pending.revision = job.voxels.revision();
-        pending.boundary = volume ? volume->boundary_revision() : 0;
+        pending.boundary = boundary;
         pending.result   = job.promise.get_future();
         pending.snapshot = std::move(*snapshot);
 
@@ -398,7 +394,7 @@ auto light_source_pool::start_builds_(
 }
 
 auto light_source_pool::collect_builds_(
-    const ecs::world_grid& grid, const light_source_look& look
+    const ecs::world_grid& grid
 ) -> void {
     for (std::size_t index = 0; index < pending_.size();) {
         pending_build& pending = pending_[index];
@@ -407,8 +403,8 @@ auto light_source_pool::collect_builds_(
             continue;
         }
 
-        const built_lights lights = pending.result.get();
-        const auto found          = slots_.find(key_of_(pending.chunk));
+        auto [tree, scanned] = pending.result.get();
+        const auto found     = slots_.find(key_of_(pending.chunk));
         if (found != slots_.end()) {
             chunk_slot& slot = found->second;
             slot.building    = false;
@@ -416,8 +412,14 @@ auto light_source_pool::collect_builds_(
                 slot.revision = pending.revision;
                 slot.boundary = pending.boundary;
                 slot.built    = true;
-                place_(pending.chunk, slot, lights, look);
+                slot.tree     = std::move(tree);
+                slot.basis.reset();
+                if (slot.tree != nullptr) {
+                    slot.basis = std::move(pending.snapshot);
+                }
+                show_(pending.chunk, slot);
                 ++stats_.built;
+                stats_.pages_scanned += scanned;
                 note_(grid, pending.chunk);
             } else {
                 release_(slot);
@@ -432,15 +434,28 @@ auto light_source_pool::collect_builds_(
     }
 }
 
-auto light_source_pool::place_(
-    vec3i chunk,
-    chunk_slot& slot,
-    std::span<const vw::content::area_light> lights,
-    const light_source_look& look
+auto light_source_pool::refocus_(
+    vec3i eye_chunk
+) -> void {
+    eye_chunk_ = eye_chunk;
+    focused_   = true;
+    for (auto& [key, slot] : slots_) {
+        if (slot.built && slot.tree != nullptr) {
+            const vec3i chunk = chunk_of_(key);
+            if (level_of_(chunk) != slot.level) {
+                show_(chunk, slot);
+            }
+        }
+    }
+}
+
+auto light_source_pool::show_(
+    vec3i chunk, chunk_slot& slot
 ) -> void {
     forget_(slot);
 
-    const auto count = static_cast<uint32>(lights.size());
+    slot.level         = level_of_(chunk);
+    const uint32 count = slot.tree != nullptr ? slot.tree->count(slot.level) : 0;
     if (count == 0 || light_range_allocator::capacity_for(count) != slot.range.capacity) {
         free_range_(slot);
         slot.range = ranges_.take(count);
@@ -449,25 +464,27 @@ auto light_source_pool::place_(
         }
     }
 
-    for (uint32 index = 0; index < slot.range.capacity; ++index) {
-        if (index < count) {
-            slot.coarse = slot.coarse || lights[index].coarse;
-            write_(
-                slot.range.offset + index,
-                light_source_of(lights[index], chunk, voxels_->colors, look)
-            );
-        } else {
-            write_(slot.range.offset + index, gpu_light_source{});
+    uint32 written = 0;
+    if (slot.tree != nullptr) {
+        for (const emitter_cluster& cluster : slot.tree->level(slot.level)) {
+            if (!cluster.empty()) {
+                write_(
+                    slot.range.offset + written,
+                    light_source_of(cluster, chunk, ecs::light_column::block_falloff)
+                );
+                ++written;
+            }
         }
+    }
+    for (uint32 index = written; index < slot.range.capacity; ++index) {
+        write_(slot.range.offset + index, gpu_light_source{});
     }
 
     slot.count = count;
     if (count > 0) {
-        stats_.boxes += count;
+        stats_.clusters += count;
         ++stats_.lit_chunks;
-    }
-    if (slot.coarse) {
-        ++stats_.coarse_chunks;
+        ++stats_.chunks_at_level[slot.level];
     }
 }
 
@@ -475,14 +492,11 @@ auto light_source_pool::forget_(
     chunk_slot& slot
 ) -> void {
     if (slot.count > 0) {
-        stats_.boxes -= slot.count;
+        stats_.clusters -= slot.count;
         --stats_.lit_chunks;
+        --stats_.chunks_at_level[slot.level];
     }
-    if (slot.coarse) {
-        --stats_.coarse_chunks;
-    }
-    slot.count  = 0;
-    slot.coarse = false;
+    slot.count = 0;
 }
 
 auto light_source_pool::free_range_(
@@ -500,6 +514,8 @@ auto light_source_pool::release_(
 ) -> void {
     forget_(slot);
     free_range_(slot);
+    slot.tree.reset();
+    slot.basis.reset();
 }
 
 auto light_source_pool::write_(
@@ -530,12 +546,14 @@ auto light_source_pool::gather_dynamic_(
             write_(
                 used,
                 gpu_light_source{
-                    .low   = at,
-                    .shape = pack_light_shape(
-                        {1, 1, 1}, spatial::cube::all_faces_mask, light_source_kind::point
-                    ),
-                    .radiance = light.color * light.intensity,
+                    .low      = at,
+                    .kind     = light_source_kind::point,
+                    .high     = at,
                     .reach    = light.range * per_unit,
+                    .centre   = at,
+                    .power    = light.intensity,
+                    .radiance = light.color * light.intensity,
+                    .voxels   = 1,
                 }
             );
             ++used;

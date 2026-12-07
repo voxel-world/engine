@@ -143,7 +143,7 @@ auto standing_lights_scene::drive_lights_(
 ) -> void {
     if (stand().is_bench_ready()) {
         sources_last_        = stand().renderer().get_light_source_stats();
-        const uint32 sources = sources_last_.boxes + sources_last_.dynamic_lights;
+        const uint32 sources = sources_last_.clusters + sources_last_.dynamic_lights;
         sources_peak_        = std::max(sources_peak_, sources);
         sources_sum_ += sources;
         ++sources_frames_;
@@ -224,20 +224,20 @@ auto standing_lights_scene::collect_report(
             1
         )
         .value("sources_peak", static_cast<uint64>(sources_peak_))
-        .value("boxes", static_cast<uint64>(sources_last_.boxes))
-        .value("coarse_chunks", static_cast<uint64>(sources_last_.coarse_chunks))
+        .value("clusters", static_cast<uint64>(sources_last_.clusters))
+        .value("pages_scanned", sources_last_.pages_scanned)
         .value("records", static_cast<uint64>(sources_last_.span))
         .value("frames", sources_frames_);
 }
 
 auto standing_lights_scene::ui() -> void {
     ImGui::Text(
-        "%s: %llu of %d emitters, %zu moving, %u boxes",
+        "%s: %llu of %d emitters, %zu moving, %u clusters",
         std::string{name()}.c_str(),
         static_cast<unsigned long long>(placed_),
         static_lights_,
         lights_.size(),
-        stand().renderer().get_light_source_stats().boxes
+        stand().renderer().get_light_source_stats().clusters
     );
 }
 

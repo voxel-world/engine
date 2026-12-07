@@ -9,63 +9,37 @@ using namespace vw;
 using Catch::Approx;
 
 TEST_CASE(
-    "a light shape keeps its size, open faces and kind", "[lights][pool]"
+    "a cluster becomes a record in absolute voxels", "[lights][pool]"
 ) {
-    const uint32 box = gfx::pack_light_shape({1, 64, 17}, 0b101101, gfx::light_source_kind::box);
-    CHECK(gfx::light_shape_size(box) == vec3i{1, 64, 17});
-    CHECK(gfx::light_shape_open(box) == 0b101101);
-    CHECK(gfx::light_shape_kind(box) == gfx::light_source_kind::box);
+    gfx::emitter_cluster cluster;
+    cluster.add_voxel({3, 4, 5}, 255);
+    cluster.add_voxel({10, 4, 5}, 85);
 
-    const uint32 point = gfx::pack_light_shape({1, 1, 1}, 0, gfx::light_source_kind::point);
-    CHECK(gfx::light_shape_kind(point) == gfx::light_source_kind::point);
-    CHECK(gfx::light_shape_open(point) == 0);
-}
+    const gfx::gpu_light_source record = gfx::light_source_of(cluster, {-1, 2, 0}, 4);
 
-TEST_CASE(
-    "an area light becomes a record in absolute voxels", "[lights][pool]"
-) {
-    const vw::content::area_light light{
-        .low        = {3, 4, 5},
-        .size       = {8, 1, 8},
-        .color      = color_ids::red[8],
-        .level      = 15,
-        .open_faces = spatial::cube::all_faces_mask,
-        .voxels     = 64,
-    };
-    const gfx::light_source_look look{
-        .lamp_colour     = {1.0F, 0.5F, 0.25F},
-        .intensity       = 2.0F,
-        .tint_saturation = 0.0F,
-        .reach_per_level = 1.5F,
-    };
-
-    const gfx::gpu_light_source record =
-        gfx::light_source_of(light, {-1, 2, 0}, default_voxel_catalog().colors, look);
-
+    CHECK(record.kind == gfx::light_source_kind::cluster);
     CHECK(record.low == vec3f{-61.0F, 132.0F, 5.0F});
-    CHECK(gfx::light_shape_size(record.shape) == vec3i{8, 1, 8});
-    CHECK(record.reach == Approx(22.5F));
-    CHECK(record.radiance.x == Approx(2.0F));
-    CHECK(record.radiance.y == Approx(1.0F));
-    CHECK(record.radiance.z == Approx(0.5F));
+    CHECK(record.high == vec3f{-53.0F, 133.0F, 6.0F});
+    CHECK(record.reach == Approx(63.75F));
+    CHECK(record.power == Approx(4.0F / 3.0F));
+    CHECK(record.voxels == 2);
+    CHECK(record.radiance == vec3f{});
+    CHECK(record.centre.x == Approx(-64.0F + 5.25F));
+    CHECK(record.centre.y == Approx(132.5F));
 
-    CHECK(gfx::light_source_centre(record) == vec3f{-57.0F, 132.5F, 9.0F});
+    CHECK(gfx::light_source_centre(record) == vec3f{-57.0F, 132.5F, 5.5F});
     CHECK(gfx::light_source_reach(record) > record.reach);
 }
 
 TEST_CASE(
-    "a dimmer level gives a dimmer and shorter light", "[lights][pool]"
+    "nearer chunks show finer clusters", "[lights][pool]"
 ) {
-    vw::content::area_light light{
-        .low = {0, 0, 0}, .size = {1, 1, 1}, .color = color_ids::amber[8], .level = 15, .voxels = 1
-    };
-    const gfx::light_source_look look{};
-    const auto bright = gfx::light_source_of(light, {}, default_voxel_catalog().colors, look);
-    light.level       = 5;
-    const auto dim    = gfx::light_source_of(light, {}, default_voxel_catalog().colors, look);
-
-    CHECK(dim.reach == Approx(bright.reach / 3.0F));
-    CHECK(dim.radiance.x == Approx(bright.radiance.x / 3.0F));
+    CHECK(gfx::emitter_level_for(0) == 0);
+    CHECK(gfx::emitter_level_for(1) == 0);
+    CHECK(gfx::emitter_level_for(2) == 1);
+    CHECK(gfx::emitter_level_for(4) == 2);
+    CHECK(gfx::emitter_level_for(5) == 3);
+    CHECK(gfx::emitter_level_for(100) == 3);
 }
 
 TEST_CASE(
@@ -88,4 +62,7 @@ TEST_CASE(
     CHECK(ranges.take(7) == first);
     CHECK(ranges.take(8).offset == 392);
     CHECK(ranges.span() == 400);
+
+    CHECK(gfx::light_range_allocator::capacity_for(300) == 512);
+    CHECK(ranges.take(512) == gfx::light_range{.offset = 400, .capacity = 512});
 }

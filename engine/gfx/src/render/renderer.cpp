@@ -751,9 +751,7 @@ auto renderer::render(
     stats_.model_rays           = model_rays_->get_stats();
 
     stats_.timing.light_gather_ms = measure_ms([&] {
-        light_sources_->update(
-            world, occupancy_->centre_voxel(), occupancy_->packed_changes(), light_source_look_
-        );
+        light_sources_->update(world, occupancy_->centre_voxel(), occupancy_->packed_changes());
         light_sources_->record_uploads(cmd, current_frame_);
         if (shading_parts_.blob_shadows) {
             blob_buffer_->update(world, current_frame_);

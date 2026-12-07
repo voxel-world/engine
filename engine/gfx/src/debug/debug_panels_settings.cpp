@@ -261,29 +261,29 @@ auto debug_window::render_lights_panel() -> void {
     if (ImGui::TreeNode("Light sources")) {
         const light_source_stats sources = renderer.get_light_source_stats();
         ImGui::Text(
-            "boxes %u in %u lit of %u chunks", sources.boxes, sources.lit_chunks, sources.chunks
+            "clusters %u in %u lit of %u chunks",
+            sources.clusters,
+            sources.lit_chunks,
+            sources.chunks
         );
         ImGui::Text(
-            "coarse chunks %u, entity lights %u", sources.coarse_chunks, sources.dynamic_lights
+            "lit chunks by level %u / %u / %u / %u, entity lights %u",
+            sources.chunks_at_level[0],
+            sources.chunks_at_level[1],
+            sources.chunks_at_level[2],
+            sources.chunks_at_level[3],
+            sources.dynamic_lights
         );
         ImGui::Text(
             "records %u of %u, uploaded %u", sources.span, sources.capacity, sources.uploaded
         );
         ImGui::Text(
-            "building %u, waiting %u, built %llu",
+            "building %u, waiting %u, built %llu, pages scanned %llu",
             sources.building,
             sources.waiting,
-            static_cast<unsigned long long>(sources.built)
+            static_cast<unsigned long long>(sources.built),
+            static_cast<unsigned long long>(sources.pages_scanned)
         );
-
-        auto& look = renderer.get_light_source_look();
-        ImGui::ColorEdit3("lamp colour##sources", &look.lamp_colour.x);
-        ImGui::SliderFloat("intensity##sources", &look.intensity, 0.0f, 64.0f, "%.1f");
-        ImGui::SliderFloat("tint##sources", &look.tint_saturation, 0.0f, 1.0f, "%.2f");
-        ImGui::SliderFloat("reach per level##sources", &look.reach_per_level, 0.25f, 4.0f, "%.2f");
-        if (reset_button("reset##sources")) {
-            look = light_source_look{};
-        }
         ImGui::TreePop();
     }
 

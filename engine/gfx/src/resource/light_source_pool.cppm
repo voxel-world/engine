@@ -11,6 +11,7 @@ import vw.world.content;
 import vw.world;
 import :frames_in_flight;
 import :gpu_buffers;
+import :resource.emitter_tree;
 import :resource.occupancy_layout;
 import :resource.occupancy_clipmap;
 import vulkan;
@@ -28,81 +29,41 @@ static_assert(
 
 namespace light_source_kind {
 
-inline constexpr uint32 box   = 0;
-inline constexpr uint32 point = 1;
+inline constexpr uint32 cluster = 0;
+inline constexpr uint32 point   = 1;
 
 }  // namespace light_source_kind
 
 struct gpu_light_source {
     alignas(16) vec3f low;
-    uint32 shape = 0;
-    alignas(16) vec3f radiance;
+    uint32 kind = 0;
+    alignas(16) vec3f high;
     float32 reach = 0.0F;
+    alignas(16) vec3f centre;
+    float32 power = 0.0F;
+    alignas(16) vec3f radiance;
+    uint32 voxels = 0;
 
     auto operator==(const gpu_light_source&) const -> bool = default;
 };
 
 static_assert(offsetof(gpu_light_source, low) == 0);
-static_assert(offsetof(gpu_light_source, shape) == 12);
-static_assert(offsetof(gpu_light_source, radiance) == 16);
+static_assert(offsetof(gpu_light_source, kind) == 12);
+static_assert(offsetof(gpu_light_source, high) == 16);
 static_assert(offsetof(gpu_light_source, reach) == 28);
-static_assert(sizeof(gpu_light_source) == 32);
+static_assert(offsetof(gpu_light_source, centre) == 32);
+static_assert(offsetof(gpu_light_source, power) == 44);
+static_assert(offsetof(gpu_light_source, radiance) == 48);
+static_assert(offsetof(gpu_light_source, voxels) == 60);
+static_assert(sizeof(gpu_light_source) == 64);
 
-inline constexpr uint32 light_shape_size_bits  = 6;
-inline constexpr uint32 light_shape_open_shift = 18;
-inline constexpr uint32 light_shape_kind_shift = 24;
-
-[[nodiscard]] constexpr auto pack_light_shape(
-    vec3i size, uint8 open_faces, uint32 kind
-) -> uint32 {
-    constexpr uint32 mask = (1U << light_shape_size_bits) - 1U;
-    return (static_cast<uint32>(size.x - 1) & mask) |
-        ((static_cast<uint32>(size.y - 1) & mask) << light_shape_size_bits) |
-        ((static_cast<uint32>(size.z - 1) & mask) << (2 * light_shape_size_bits)) |
-        (uint32{open_faces} << light_shape_open_shift) | (kind << light_shape_kind_shift);
-}
-
-[[nodiscard]] constexpr auto light_shape_size(
-    uint32 shape
-) -> vec3i {
-    constexpr uint32 mask = (1U << light_shape_size_bits) - 1U;
-    return {
-        static_cast<int32>((shape & mask) + 1U),
-        static_cast<int32>(((shape >> light_shape_size_bits) & mask) + 1U),
-        static_cast<int32>(((shape >> (2 * light_shape_size_bits)) & mask) + 1U),
-    };
-}
-
-[[nodiscard]] constexpr auto light_shape_open(
-    uint32 shape
-) -> uint8 {
-    return static_cast<uint8>((shape >> light_shape_open_shift) & 0x3FU);
-}
-
-[[nodiscard]] constexpr auto light_shape_kind(
-    uint32 shape
-) -> uint32 {
-    return (shape >> light_shape_kind_shift) & 0x3U;
-}
-
-struct light_source_look {
-    vec3f lamp_colour{1.0F, 0.86F, 0.62F};
-    float32 intensity       = 16.0F;
-    float32 tint_saturation = 0.6F;
-    float32 reach_per_level = 1.5F;
-
-    auto operator==(const light_source_look&) const -> bool = default;
-};
-
-[[nodiscard]] auto light_source_of(
-    const ::vw::content::area_light& light,
-    vec3i chunk,
-    const color_catalog& colors,
-    const light_source_look& look
-) -> gpu_light_source;
+[[nodiscard]] auto light_source_of(const emitter_cluster& cluster, vec3i chunk, uint8 falloff)
+    -> gpu_light_source;
 
 [[nodiscard]] auto light_source_reach(const gpu_light_source& source) -> float32;
 [[nodiscard]] auto light_source_centre(const gpu_light_source& source) -> vec3f;
+
+[[nodiscard]] auto emitter_level_for(int32 chunk_distance) -> uint32;
 
 struct light_range {
     uint32 offset   = 0;
@@ -128,7 +89,7 @@ public:
     [[nodiscard]] static auto capacity_for(uint32 count) -> uint32;
 
 private:
-    static constexpr uint32 class_count = 7;
+    static constexpr uint32 class_count = 9;
 
     [[nodiscard]] static auto class_of_(uint32 capacity) -> uint32;
 
@@ -141,13 +102,14 @@ struct light_source_stats {
     uint32 capacity       = 0;
     uint32 chunks         = 0;
     uint32 lit_chunks     = 0;
-    uint32 boxes          = 0;
-    uint32 coarse_chunks  = 0;
+    uint32 clusters       = 0;
     uint32 building       = 0;
     uint32 waiting        = 0;
     uint32 dynamic_lights = 0;
     uint32 uploaded       = 0;
     uint64 built          = 0;
+    uint64 pages_scanned  = 0;
+    std::array<uint32, emitter_level_count> chunks_at_level{};
 };
 
 class light_source_pool {
@@ -175,12 +137,8 @@ public:
     light_source_pool(light_source_pool&&)                         = delete;
     auto operator=(light_source_pool&&) -> light_source_pool&      = delete;
 
-    auto update(
-        world_type& world,
-        vec3i centre_voxel,
-        std::span<const packed_change> changes,
-        const light_source_look& look
-    ) -> void;
+    auto update(world_type& world, vec3i centre_voxel, std::span<const packed_change> changes)
+        -> void;
 
     auto record_uploads(vk::CommandBuffer cmd, uint32 frame) -> void;
 
@@ -210,23 +168,28 @@ public:
     }
 
 private:
-    using built_lights = std::vector<vw::content::area_light>;
+    using shared_tree = std::shared_ptr<const emitter_tree>;
 
     struct build_job {
         vw::content::model_view voxels;
+        vw::content::model_view basis;
         std::shared_ptr<const vw::content::model_boundary> boundary;
-        std::promise<built_lights> promise;
+        shared_tree previous;
+        bool bordered = false;
+        std::promise<std::pair<shared_tree, uint32>> promise;
     };
 
     struct chunk_slot {
         light_range range{};
-        uint32 count    = 0;
+        shared_tree tree;
+        std::optional<vw::content::model_snapshot> basis;
         uint64 revision = 0;
         uint64 boundary = 0;
+        uint32 count    = 0;
+        uint32 level    = 0;
         bool built      = false;
         bool building   = false;
         bool queued     = false;
-        bool coarse     = false;
     };
 
     struct pending_build {
@@ -234,21 +197,17 @@ private:
         uint64 revision = 0;
         uint64 boundary = 0;
         vw::content::model_snapshot snapshot;
-        std::future<built_lights> result;
+        std::future<std::pair<shared_tree, uint32>> result;
     };
 
-    auto build_(uint32 worker, build_job& job) -> void;
+    auto build_(build_job& job) -> void;
     auto move_window_(const ecs::world_grid& grid, vec3i origin) -> void;
     auto note_(const ecs::world_grid& grid, vec3i chunk) -> void;
     auto sweep_(const ecs::world_grid& grid) -> void;
     auto start_builds_(const ecs::world_grid& grid) -> void;
-    auto collect_builds_(const ecs::world_grid& grid, const light_source_look& look) -> void;
-    auto place_(
-        vec3i chunk,
-        chunk_slot& slot,
-        std::span<const vw::content::area_light> lights,
-        const light_source_look& look
-    ) -> void;
+    auto collect_builds_(const ecs::world_grid& grid) -> void;
+    auto refocus_(vec3i eye_chunk) -> void;
+    auto show_(vec3i chunk, chunk_slot& slot) -> void;
     auto forget_(chunk_slot& slot) -> void;
     auto free_range_(chunk_slot& slot) -> void;
     auto release_(chunk_slot& slot) -> void;
@@ -257,7 +216,9 @@ private:
     auto grow_(uint32 needed) -> void;
 
     [[nodiscard]] auto in_window_(vec3i chunk) const -> bool;
+    [[nodiscard]] auto level_of_(vec3i chunk) const -> uint32;
     [[nodiscard]] static auto key_of_(vec3i chunk) -> uint64;
+    [[nodiscard]] static auto chunk_of_(uint64 key) -> vec3i;
 
     vulkan_context* context_;
     deletion_queue* deletion_;
@@ -283,11 +244,11 @@ private:
     std::deque<vec3i> waiting_;
     std::vector<pending_build> pending_;
     vec3i origin_{};
+    vec3i eye_chunk_{};
     bool placed_        = false;
+    bool focused_       = false;
     int32 sweep_cursor_ = 0;
-    light_source_look look_{};
 
-    std::vector<vw::content::emitter_surface> surfaces_;
     vw::task_group<build_job> jobs_;
 
     light_source_stats stats_;
