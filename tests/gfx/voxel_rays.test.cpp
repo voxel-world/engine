@@ -360,7 +360,7 @@ TEST_CASE(
     CHECK(
         push.extent.w ==
         (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::ambient |
-         gfx::ray_flags::sources | gfx::ray_flags::fresh)
+         gfx::ray_flags::fresh)
     );
     CHECK(push.light.w == Approx(std::cos(settings.sun_disc_radius)));
     CHECK(push.reach.x == Approx(settings.sun_reach));

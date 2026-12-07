@@ -1,0 +1,72 @@
+layout(set = 6, binding = 0) uniform usampler3D skyTable;
+layout(set = 6, binding = 1) uniform sampler3D skyAtlas;
+layout(set = 6, binding = 2) uniform usampler3D blockTable;
+layout(set = 6, binding = 3) uniform sampler3D blockAtlas;
+
+const uint LIGHT_UNKNOWN    = 256u;
+const uint LIGHT_FIRST_PAGE = 512u;
+const int LIGHT_WINDOW      = 16;
+const int LIGHT_TABLE_MASK  = 127;
+const uint LIGHT_ATLAS_X    = 64u;
+const uint LIGHT_ATLAS_Y    = 32u;
+const float LIGHT_LEVELS    = 255.0;
+const vec2 LIGHT_OPEN       = vec2(1.0, 0.0);
+
+ivec3 lightAtlasCorner(uint entry) {
+    uint page = entry - LIGHT_FIRST_PAGE;
+    return ivec3(page % LIGHT_ATLAS_X, (page / LIGHT_ATLAS_X) % LIGHT_ATLAS_Y,
+                 page / (LIGHT_ATLAS_X * LIGHT_ATLAS_Y)) * 8;
+}
+
+float lightChannelAt(uint entry, float unknown, ivec3 inPage, bool sky) {
+    if (entry < LIGHT_UNKNOWN) {
+        return float(entry) / LIGHT_LEVELS;
+    }
+    if (entry < LIGHT_FIRST_PAGE) {
+        return unknown;
+    }
+    ivec3 at = lightAtlasCorner(entry) + inPage;
+    return sky ? texelFetch(skyAtlas, at, 0).r : texelFetch(blockAtlas, at, 0).r;
+}
+
+vec2 lightLevelsAt(ivec3 voxel) {
+    ivec3 rel = (voxel >> 6) - ubo.sky_window.xyz;
+    if (any(lessThan(rel, ivec3(0))) || any(greaterThanEqual(rel, ivec3(LIGHT_WINDOW)))) {
+        return LIGHT_OPEN;
+    }
+
+    ivec3 cell   = (voxel >> 3) & LIGHT_TABLE_MASK;
+    ivec3 inPage = voxel & 7;
+    return vec2(
+        lightChannelAt(texelFetch(skyTable, cell, 0).r, LIGHT_OPEN.x, inPage, true),
+        lightChannelAt(texelFetch(blockTable, cell, 0).r, LIGHT_OPEN.y, inPage, false)
+    );
+}
+
+vec2 lightField(vec3 fromBase, vec3 normal) {
+    vec3 face  = fromBase + (normal * 0.5) + vec3(ubo.occupancy_base.xyz * 64);
+    vec3 at    = face - 0.5;
+    ivec3 low  = ivec3(floor(at));
+    vec3 blend = at - vec3(low);
+
+    vec2 levels = vec2(0.0);
+    float mass  = 0.0;
+    for (int corner = 0; corner < 8; ++corner) {
+        ivec3 step  = ivec3(corner & 1, (corner >> 1) & 1, corner >> 2);
+        ivec3 voxel = low + step;
+#ifdef LIGHT_FIELD_AIR_ONLY
+        if (lightFieldSolid(voxel)) {
+            continue;
+        }
+#endif
+        vec3 weights = mix(1.0 - blend, blend, vec3(step));
+        float weight = weights.x * weights.y * weights.z;
+        levels += lightLevelsAt(voxel) * weight;
+        mass   += weight;
+    }
+
+    if (mass <= 1.0e-4) {
+        return lightLevelsAt(ivec3(floor(face)));
+    }
+    return levels / mass;
+}

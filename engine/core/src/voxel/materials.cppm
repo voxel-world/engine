@@ -53,9 +53,9 @@ inline constexpr std::array default_material_defs = {
     material_catalog_entry{.id = 1, .name = "wood"},
     material_catalog_entry{.id = 2, .name = "leaves", .sways = true},
     material_catalog_entry{.id = 3, .name = "glow", .glow = 200},
-    material_catalog_entry{.id = 4, .name = "lamp", .glow = 200, .emission = 14},
-    material_catalog_entry{.id = 5, .name = "fire", .glow = 255, .emission = 15},
-    material_catalog_entry{.id = 6, .name = "lava", .glow = 255, .emission = 15},
+    material_catalog_entry{.id = 4, .name = "lamp", .glow = 200, .emission = 224},
+    material_catalog_entry{.id = 5, .name = "fire", .glow = 255, .emission = 255},
+    material_catalog_entry{.id = 6, .name = "lava", .glow = 255, .emission = 208},
 };
 
 struct voxel {

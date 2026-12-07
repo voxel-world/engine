@@ -5,6 +5,18 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "tonemap.glsl"
 #include "frame_uniform.glsl"
 #include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+
+bool lightFieldSolid(ivec3 voxel) {
+    if (!occupancyKnows(voxel >> OCCUPANCY_CHUNK_SHIFT, 0)) {
+        return false;
+    }
+    return ((occupancyBrickAt(voxel, 0) >> occupancyBrickBit(voxel)) & 1u) != 0u;
+}
+
+#define LIGHT_FIELD_AIR_ONLY
 #include "world_lighting.glsl"
 #include "voxel_ray_zone.glsl"
 
@@ -15,7 +27,6 @@ layout(set = 1, binding = 3) uniform sampler2D gMotion;
 layout(set = 1, binding = 4) uniform sampler2D gDepth;
 layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D scene;
 layout(set = 1, binding = 6) uniform sampler2D rayLight;
-layout(set = 1, binding = 7) uniform sampler2D sourceLight;
 
 layout(push_constant) uniform LightingPush {
     vec4 sky;
@@ -25,7 +36,6 @@ layout(push_constant) uniform LightingPush {
 
 const uint LIGHT_SUN_RAYS = 1u << 0u;
 const uint LIGHT_AO_RAYS  = 1u << 1u;
-const uint LIGHT_SOURCE_RAYS = 1u << 2u;
 
 const uint VIEW_AMBIENT_OCCLUSION = 1u;
 const uint VIEW_NORMALS           = 2u;
@@ -108,9 +118,10 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(marked(surface.material, normal));
     }
 
-    float skyLevel = (skips & SKIPS_SKY_LIGHT) == 0u
-                         ? skyLight((fragPos - ubo.light_grid.xyz) * ubo.light_grid.w, normal)
-                         : 1.0;
+    vec2 field = (skips & SKIPS_SKY_LIGHT) == 0u
+                     ? lightField((fragPos - ubo.light_grid.xyz) * ubo.light_grid.w, normal)
+                     : LIGHT_OPEN;
+    float skyLevel = field.x;
 
     float skyReach = pow(skyLevel, ubo.sky_params.x);
     float sunReach = pow(skyLevel, ubo.sky_params.y);
@@ -147,8 +158,9 @@ vec4 lightPixel(ivec2 pixel, float depth) {
 
     vec3 directional = calculateDirectionalLight(normal) * sunShadow;
 
-    bool sourceRays = (push.extent.z & LIGHT_SOURCE_RAYS) != 0u && (skips & SKIPS_POINT_LIGHTS) == 0u;
-    vec3 points     = sourceRays ? texelFetch(sourceLight, pixel, 0).rgb * rayZone : vec3(0.0);
+    vec3 points = (skips & SKIPS_POINT_LIGHTS) == 0u
+                      ? ubo.lamp_params.rgb * pow(field.y, ubo.lamp_params.w) * aoFactor
+                      : vec3(0.0);
 
     if (ubo.debug_view == VIEW_SOURCE_LIGHT) {
         return shown(points);

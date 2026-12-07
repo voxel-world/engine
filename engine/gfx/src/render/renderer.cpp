@@ -84,7 +84,7 @@ renderer::renderer(
     );
     model_volumes_ = std::make_unique<model_occupancy_buffer>(*context_);
     occupancy_ = std::make_unique<occupancy_clipmap>(*context_, descriptor_pool_, *model_volumes_);
-    sky_map_   = std::make_unique<sky_light_map>(*context_, descriptor_pool_);
+    light_map_ = std::make_unique<light_map>(*context_, descriptor_pool_);
     rays_      = std::make_unique<voxel_rays>(
         *context_,
         descriptor_pool_,
@@ -161,7 +161,7 @@ renderer::renderer(
             .lights    = point_lights_descriptor_set_layout_,
             .palette   = palette_descriptor_set_layout_,
             .occupancy = occupancy_->get_descriptor_set_layout(),
-            .sky_light = sky_map_->get_layout(),
+            .light_map = light_map_->get_layout(),
         },
         fragment_shader_->get_stage_info(),
         *model_volumes_,
@@ -178,7 +178,7 @@ renderer::renderer(
             .lights    = point_lights_descriptor_set_layout_,
             .palette   = palette_descriptor_set_layout_,
             .occupancy = occupancy_->get_descriptor_set_layout(),
-            .sky_light = sky_map_->get_layout(),
+            .light_map = light_map_->get_layout(),
         },
         fragment_shader_->get_stage_info()
     );
@@ -202,8 +202,9 @@ renderer::renderer(
         lighting_layouts{
             .uniform   = uniform_descriptor_set_layout_,
             .vacant    = vacant_descriptor_set_layout_,
+            .occupancy = occupancy_->get_descriptor_set_layout(),
             .lights    = point_lights_descriptor_set_layout_,
-            .sky_light = sky_map_->get_layout(),
+            .light_map = light_map_->get_layout(),
         }
     );
     bind_lighting_inputs_();
@@ -219,7 +220,6 @@ auto renderer::bind_lighting_inputs_() -> void {
             .depth   = depth_image_view_,
             .lit     = lit_.view,
             .rays    = rays_->light().view,
-            .sources = rays_->source_light().view,
         }
     );
     rays_->bind_inputs(
@@ -250,7 +250,7 @@ renderer::~renderer() {
     lighting_.reset();
     rays_.reset();
     taa_.reset();
-    sky_map_.reset();
+    light_map_.reset();
     occupancy_.reset();
     model_volumes_.reset();
     sprites_.reset();
@@ -719,15 +719,15 @@ auto renderer::render(
     stats_.occupancy     = occupancy_->get_stats();
     stats_.model_volumes = model_volumes_->get_stats();
 
-    stats_.timing.sky_light_ms = measure_ms([&] {
-        sky_map_->update(
+    stats_.timing.light_map_ms = measure_ms([&] {
+        light_map_->update(
             world.system<ecs::world_grid_system>().grid(),
             occupancy_->centre_voxel(),
             current_frame_
         );
-        sky_map_->record_uploads(cmd, current_frame_);
+        light_map_->record_uploads(cmd, current_frame_);
     });
-    stats_.sky_light           = sky_map_->get_stats();
+    stats_.light_map           = light_map_->get_stats();
 
     stats_.timing.buffer_pool_update_ms = measure_ms([&] {
         gpu_timer_->begin(cmd, gpu_stage::buffer_upload);
@@ -1288,7 +1288,7 @@ auto renderer::create_graphics_pipeline() -> void {
         point_lights_descriptor_set_layout_,
         palette_descriptor_set_layout_,
         occupancy_->get_descriptor_set_layout(),
-        sky_map_->get_layout()
+        light_map_->get_layout()
     };
 
     vk::PipelineLayoutCreateInfo pipeline_layout_info{};
@@ -1643,7 +1643,7 @@ auto renderer::create_descriptor_pool() -> void {
             vk::DescriptorType::eCombinedImageSampler,
             static_cast<uint32>(frames_in_flight) + post_process::sampled_image_count +
                 static_cast<uint32>(frames_in_flight * occupancy_clipmap::layout::level_count) +
-                sky_light_map::sampled_bindings + lighting_pass::sampled_inputs +
+                light_map::sampled_bindings + lighting_pass::sampled_inputs +
                 lighting_pass::ray_inputs +
                 (temporal_aa::sampled_inputs * temporal_aa::history_count) +
                 (voxel_rays::sampled_bindings * voxel_rays::history_count)
@@ -2129,7 +2129,6 @@ auto renderer::render_deferred_(
 
     const std::array lit{
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_read},
-        image_use{.image = source_light_target_, .how = accesses::compute_storage_read},
         image_use{.image = depth_target_, .how = accesses::compute_sampled},
         image_use{.image = albedo_target_, .how = accesses::compute_sampled},
         image_use{.image = normal_target_, .how = accesses::compute_sampled},
@@ -2143,8 +2142,9 @@ auto renderer::render_deferred_(
             cmd,
             lighting_sets{
                 .uniform   = descriptor_sets_[current_frame_],
+                .occupancy = occupancy_->get_descriptor_set(current_frame_),
                 .lights    = light_sources_->get_descriptor_set(current_frame_),
-                .sky_light = sky_map_->get_set(),
+                .light_map = light_map_->get_set(),
             },
             lighting_push{
                 .sky = sky,
@@ -2177,16 +2177,12 @@ auto renderer::trace_rays_() -> uint32 {
     const bool sun     = (flags & ray_flags::sun) != 0;
     const bool lit     = sun && (flags & ray_flags::sun_idle) == 0;
     const bool ambient = (flags & ray_flags::ambient) != 0;
-    const bool sources = (flags & ray_flags::sources) != 0 && light_sources_->span() > 0;
-    if (!sources) {
-        push.extent.w &= ~ray_flags::sources;
-    }
     if (!sun) {
         sun_traced_toward_.reset();
     } else if (lit) {
         sun_traced_toward_ = toward_light;
     }
-    if (!sun && !ambient && !sources) {
+    if (!sun && !ambient) {
         rays_fresh_ = true;
         return 0;
     }
@@ -2209,7 +2205,6 @@ auto renderer::trace_rays_() -> uint32 {
         image_use{.image = ray_depth_targets_[read], .how = accesses::compute_storage_read},
         image_use{.image = traced_sun_target_, .how = accesses::compute_storage_write},
         image_use{.image = traced_ambient_target_, .how = accesses::compute_storage_write},
-        image_use{.image = traced_sources_target_, .how = accesses::compute_storage_write},
     };
     graph_.run(cmd, frame_pass{.name = "trace_rays", .images = traced}, [&] {
         if (lit) {
@@ -2221,11 +2216,6 @@ auto renderer::trace_rays_() -> uint32 {
             gpu_timer_->begin(cmd, gpu_stage::ao_rays);
             rays_->trace_ambient(cmd, sets, push);
             gpu_timer_->end(cmd, gpu_stage::ao_rays);
-        }
-        if (sources) {
-            gpu_timer_->begin(cmd, gpu_stage::light_rays);
-            rays_->trace_sources(cmd, sets, push);
-            gpu_timer_->end(cmd, gpu_stage::light_rays);
         }
     });
 
@@ -2240,11 +2230,6 @@ auto renderer::trace_rays_() -> uint32 {
         image_use{.image = ray_history_targets_[written], .how = accesses::compute_storage_write},
         image_use{.image = ray_depth_targets_[written], .how = accesses::compute_storage_write},
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_write},
-        image_use{.image = traced_sources_target_, .how = accesses::compute_storage_read},
-        image_use{.image = source_history_targets_[read], .how = accesses::compute_storage_read},
-        image_use{
-            .image = source_history_targets_[written], .how = accesses::compute_storage_write
-        },
     };
     const std::array settled{
         image_use{.image = depth_target_, .how = accesses::compute_sampled},
@@ -2257,8 +2242,6 @@ auto renderer::trace_rays_() -> uint32 {
         image_use{.image = ray_history_targets_[written], .how = accesses::compute_storage_read},
         image_use{.image = ray_depth_targets_[written], .how = accesses::compute_storage_read},
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_write},
-        image_use{.image = source_history_targets_[written], .how = accesses::compute_storage_read},
-        image_use{.image = source_light_target_, .how = accesses::compute_storage_write},
     };
 
     gpu_timer_->begin(cmd, gpu_stage::ray_denoise);
@@ -2273,11 +2256,9 @@ auto renderer::trace_rays_() -> uint32 {
     ++ray_frame_;
     rays_fresh_ = false;
 
-    constexpr uint32 light_sun_rays    = 1U << 0U;
-    constexpr uint32 light_ao_rays     = 1U << 1U;
-    constexpr uint32 light_source_rays = 1U << 2U;
-    return (sun ? light_sun_rays : 0U) | (ambient ? light_ao_rays : 0U) |
-        (sources ? light_source_rays : 0U);
+    constexpr uint32 light_sun_rays = 1U << 0U;
+    constexpr uint32 light_ao_rays  = 1U << 1U;
+    return (sun ? light_sun_rays : 0U) | (ambient ? light_ao_rays : 0U);
 }
 
 auto renderer::render_overlay_() -> void {
@@ -2451,14 +2432,6 @@ auto renderer::track_frame_resources_() -> void {
             graph_.add_image(rays_->history_depth(slot).image, vk::ImageAspectFlagBits::eColor);
     }
     ray_light_target_ = graph_.add_image(rays_->light().image, vk::ImageAspectFlagBits::eColor);
-    traced_sources_target_ =
-        graph_.add_image(rays_->traced_sources().image, vk::ImageAspectFlagBits::eColor);
-    for (uint32 slot = 0; slot < voxel_rays::history_count; ++slot) {
-        source_history_targets_[slot] =
-            graph_.add_image(rays_->source_history(slot).image, vk::ImageAspectFlagBits::eColor);
-    }
-    source_light_target_ =
-        graph_.add_image(rays_->source_light().image, vk::ImageAspectFlagBits::eColor);
     for (uint32 slot = 0; slot < temporal_aa::history_count; ++slot) {
         history_targets_[slot] =
             graph_.add_image(taa_->history(slot).image, vk::ImageAspectFlagBits::eColor);
@@ -2540,9 +2513,9 @@ auto renderer::render_world(
         vk::PipelineBindPoint::eGraphics, pipeline_layout_, 5, occupancy_ds, nullptr
     );
 
-    const vk::DescriptorSet sky_light_ds = sky_map_->get_set();
+    const vk::DescriptorSet light_map_ds = light_map_->get_set();
     command_buffers_[current_frame_].bindDescriptorSets(
-        vk::PipelineBindPoint::eGraphics, pipeline_layout_, 6, sky_light_ds, nullptr
+        vk::PipelineBindPoint::eGraphics, pipeline_layout_, 6, light_map_ds, nullptr
     );
 
     const auto& buffers = combined_buffer_pool_->get_buffers();
@@ -2642,7 +2615,7 @@ auto renderer::render_world(
                 .lights    = point_lights_descriptor_set,
                 .palette   = palette_ds,
                 .occupancy = occupancy_ds,
-                .sky_light = sky_light_ds,
+                .light_map = light_map_ds,
             }
         );
         draw_call_count_ += grass_->get_stats().draws != 0 ? 1U : 0U;
@@ -2656,7 +2629,7 @@ auto renderer::render_world(
                 .lights    = point_lights_descriptor_set,
                 .palette   = palette_ds,
                 .occupancy = occupancy_ds,
-                .sky_light = sky_light_ds,
+                .light_map = light_map_ds,
             }
         );
         draw_call_count_ += particles_->get_stats().instances > 0 ? 1 : 0;
@@ -2716,16 +2689,8 @@ auto renderer::update_uniform_buffer(
 
     ubo.sky_params = vec4f{ambient_settings_.sky_curve, ambient_settings_.sun_curve, 0.0f, 0.0f};
 
-    ubo.lamp_params = vec4f{
-        std::max(
-            {block_light_settings_.color.x,
-             block_light_settings_.color.y,
-             block_light_settings_.color.z}
-        ) * block_light_settings_.intensity,
-        block_light_settings_.tint_saturation,
-        0.0f,
-        block_light_settings_.curve,
-    };
+    const vec3f lamp = block_light_settings_.color * block_light_settings_.intensity;
+    ubo.lamp_params  = vec4f{lamp.x, lamp.y, lamp.z, block_light_settings_.curve};
 
     ubo.glow_params = vec4f{block_light_settings_.glow, 0.0f, 0.0f, 0.0f};
 
@@ -2765,7 +2730,7 @@ auto renderer::update_uniform_buffer(
     ubo.occupancy_base = vec4<int32>{base_chunk.x, base_chunk.y, base_chunk.z, 0};
 
     ubo.light_grid         = voxel_grid;
-    const vec3i sky_window = sky_map_->window_origin();
+    const vec3i sky_window = light_map_->window_origin();
     ubo.sky_window         = vec4<int32>{sky_window.x, sky_window.y, sky_window.z, 0};
     ubo.fog.near_distance  = fog_settings_.near_distance;
     ubo.fog.far_distance   = fog_settings_.far_distance;

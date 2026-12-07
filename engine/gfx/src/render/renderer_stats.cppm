@@ -13,7 +13,7 @@ struct render_timing_stats {
 
     float32 mesh_sync_ms          = 0.0f;
     float32 occupancy_update_ms   = 0.0f;
-    float32 sky_light_ms          = 0.0f;
+    float32 light_map_ms          = 0.0f;
     float32 buffer_pool_update_ms = 0.0f;
     float32 compute_cull_ms       = 0.0f;
 
@@ -33,7 +33,7 @@ struct renderer_stats {
     uint32 draw_call_count = 0;
     occupancy_stats occupancy;
     model_occupancy_stats model_volumes;
-    sky_light_map_stats sky_light;
+    light_map_stats light_map;
     render_timing_stats timing;
 };
 }  // namespace vw::gfx

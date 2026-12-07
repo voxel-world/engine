@@ -71,11 +71,11 @@ lighting_pass::lighting_pass(
     const std::array set_layouts{
         layouts.uniform,
         set_layout_,
-        layouts.vacant,
+        layouts.occupancy,
         layouts.lights,
         layouts.vacant,
         layouts.vacant,
-        layouts.sky_light,
+        layouts.light_map,
     };
     const vk::PushConstantRange push_range{
         .stageFlags = vk::ShaderStageFlagBits::eCompute,
@@ -133,7 +133,6 @@ auto lighting_pass::bind_inputs(
     const vk::DescriptorImageInfo scene{nullptr, inputs.lit, vk::ImageLayout::eGeneral};
     const std::array<vk::DescriptorImageInfo, lighting_pass::ray_inputs> rays{{
         {sampler_, inputs.rays, vk::ImageLayout::eGeneral},
-        {sampler_, inputs.sources, vk::ImageLayout::eGeneral},
     }};
 
     const std::array writes{
@@ -167,10 +166,13 @@ auto lighting_pass::dispatch(
 ) const -> void {
     cmd.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline_);
     cmd.bindDescriptorSets(
-        vk::PipelineBindPoint::eCompute, layout_, 0, {sets.uniform, set_}, nullptr
+        vk::PipelineBindPoint::eCompute,
+        layout_,
+        0,
+        {sets.uniform, set_, sets.occupancy, sets.lights},
+        nullptr
     );
-    cmd.bindDescriptorSets(vk::PipelineBindPoint::eCompute, layout_, 3, sets.lights, nullptr);
-    cmd.bindDescriptorSets(vk::PipelineBindPoint::eCompute, layout_, 6, sets.sky_light, nullptr);
+    cmd.bindDescriptorSets(vk::PipelineBindPoint::eCompute, layout_, 6, sets.light_map, nullptr);
     cmd.pushConstants(layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(lighting_push), &push);
 
     const uint32 groups_x = (push.extent.x + group_size - 1) / group_size;

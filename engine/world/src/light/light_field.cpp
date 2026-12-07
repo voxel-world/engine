@@ -27,7 +27,7 @@ auto light_field::take_page_(
     uint8 level
 ) -> uint16 {
     page_type filled{};
-    filled.fill(static_cast<uint8>(level | (level << 4)));
+    filled.fill(level);
 
     uint16 slot = 0;
     if (!free_.empty()) {
@@ -75,13 +75,12 @@ auto light_field::settle() -> void {
 
         const page_type& packed = pages_[entry >> 1];
         const uint8 first       = packed[0];
-        if ((first & 0x0FU) != (first >> 4) ||
-            !std::ranges::all_of(packed, [&](uint8 pair) -> bool { return pair == first; })) {
+        if (!std::ranges::all_of(packed, [&](uint8 level) -> bool { return level == first; })) {
             continue;
         }
 
         free_.push_back(static_cast<uint16>(entry >> 1));
-        entry     = static_cast<uint16>((first & 0x0FU) << 1);
+        entry     = static_cast<uint16>(first << 1);
         revision_ = next_revision_();
     }
     touched_.clear();

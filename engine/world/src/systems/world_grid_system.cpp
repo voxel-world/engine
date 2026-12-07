@@ -29,11 +29,11 @@ auto world_grid_system::operator=(
 ) noexcept -> world_grid_system& {
     if (this != &other) {
         shutdown();
-        world_         = other.world_;
-        fixture_hosts_ = std::move(other.fixture_hosts_);
-        columns_       = std::move(other.columns_);
-        stats_         = other.stats_;
-        sky_settings_  = other.sky_settings_;
+        world_          = other.world_;
+        fixture_hosts_  = std::move(other.fixture_hosts_);
+        columns_        = std::move(other.columns_);
+        stats_          = other.stats_;
+        light_settings_ = other.light_settings_;
     }
     return *this;
 }
@@ -68,20 +68,23 @@ auto world_grid_system::set_grid(
 ) -> void {
     ++context_epoch_;
     clear_grid_transient_state_(columns_);
-    columns_.grid      = std::move(grid);
-    columns_.reseeded  = true;
-    columns_.sky_since = columns_.grid ? columns_.grid->occupancy_serial() : 0;
+    columns_.grid        = std::move(grid);
+    columns_.reseeded    = true;
+    columns_.light_since = columns_.grid ? columns_.grid->occupancy_serial() : 0;
 }
 
 auto world_grid_system::set_loader(
     std::unique_ptr<chunk_loader> loader
 ) -> void {
     clear_loader_transient_state_(columns_);
-    columns_.sky_baker.reset();
+    columns_.baker.reset();
     columns_.loader   = std::move(loader);
     columns_.reseeded = true;
     if (columns_.loader) {
-        columns_.sky_baker = std::make_unique<sky_light_baker>(columns_.loader->executor());
+        columns_.baker = std::make_unique<light_baker>(
+            columns_.loader->executor(), world_->catalog().materials.emission()
+        );
+        columns_.relight = light_relight{world_->catalog().materials.emission()};
     }
 }
 
@@ -124,7 +127,7 @@ auto world_grid_system::get_stats() const -> const world_grid_system_stats& {
 auto world_grid_system::shutdown() -> void {
     ++context_epoch_;
     clear_grid_transient_state_(columns_);
-    columns_.sky_baker.reset();
+    columns_.baker.reset();
     columns_.grid.reset();
     columns_.loader.reset();
 }
@@ -152,7 +155,7 @@ auto world_grid_system::update(
 
     run_layer_(columns_);
     restore_boundaries_();
-    stats_.sky_ms = measure_ms([&] { light_sky_(columns_); });
+    stats_.light_ms = measure_ms([&] { light_world_(columns_); });
     update_grid_stats_();
 
     const bool view_changed =
@@ -544,9 +547,9 @@ auto world_grid_system::update_grid_stats_() -> void {
     stats_.drawn_count       = columns_.grid->drawn_chunk_count();
     stats_.staged_count      = static_cast<uint32>(columns_.staged_columns.size());
     stats_.ready_count       = static_cast<uint32>(columns_.ready_columns.size());
-    stats_.sky_unlit         = static_cast<uint32>(columns_.unlit_columns.size());
-    stats_.sky_baking        = columns_.sky_baker ? columns_.sky_baker->pending_count() : 0U;
-    stats_.sky_backlog       = columns_.relight.backlog();
+    stats_.light_unlit       = static_cast<uint32>(columns_.unlit_columns.size());
+    stats_.light_baking      = columns_.baker ? columns_.baker->pending_count() : 0U;
+    stats_.light_backlog     = columns_.relight.backlog();
     stats_.rebuild_active_ms = 0.0f;
     stats_.unload_ms         = 0.0f;
 }
@@ -743,32 +746,32 @@ auto world_grid_system::clear_loader_transient_state_(
     layer.pending_requests.clear();
 }
 
-auto world_grid_system::get_sky_latency() const -> std::pair<float32, float32> {
-    return columns_.sky_baker ? columns_.sky_baker->latency() : std::pair<float32, float32>{};
+auto world_grid_system::get_light_latency() const -> std::pair<float32, float32> {
+    return columns_.baker ? columns_.baker->latency() : std::pair<float32, float32>{};
 }
 
-auto world_grid_system::sky_settled() const -> bool {
-    return stats_.sky_unlit == 0 && stats_.sky_baking == 0 && stats_.sky_backlog == 0;
+auto world_grid_system::light_settled() const -> bool {
+    return stats_.light_unlit == 0 && stats_.light_baking == 0 && stats_.light_backlog == 0;
 }
 
-auto world_grid_system::light_sky_(
+auto world_grid_system::light_world_(
     column_layer& layer
 ) -> void {
-    if (layer.grid == nullptr || layer.sky_baker == nullptr) {
+    if (layer.grid == nullptr || layer.baker == nullptr) {
         return;
     }
 
-    follow_sky_edits_(layer);
-    apply_sky_bakes_(layer);
-    request_sky_bakes_(layer);
-    stats_.sky_relit = layer.relight.run(*layer.grid, sky_settings_);
+    follow_light_edits_(layer);
+    apply_light_bakes_(layer);
+    request_light_bakes_(layer);
+    stats_.light_relit = layer.relight.run(*layer.grid, light_settings_);
 }
 
-auto world_grid_system::follow_sky_edits_(
+auto world_grid_system::follow_light_edits_(
     column_layer& layer
 ) -> void {
-    const auto changes = layer.grid->occupancy_changes_since(layer.sky_since);
-    layer.sky_since    = layer.grid->occupancy_serial();
+    const auto changes = layer.grid->occupancy_changes_since(layer.light_since);
+    layer.light_since  = layer.grid->occupancy_serial();
 
     const auto rebake_around = [&](vec2i coord) -> void {
         for (int32 dz = -1; dz <= 1; ++dz) {
@@ -803,7 +806,7 @@ auto world_grid_system::follow_sky_edits_(
 
         auto* held = layer.grid->get_chunk(change.chunk);
         if (held == nullptr || held->get_volume() == nullptr ||
-            held->get_volume()->sky() == nullptr) {
+            held->get_volume()->is_lit() == false) {
             continue;
         }
 
@@ -815,10 +818,10 @@ auto world_grid_system::follow_sky_edits_(
     }
 }
 
-auto world_grid_system::apply_sky_bakes_(
+auto world_grid_system::apply_light_bakes_(
     column_layer& layer
 ) -> void {
-    while (auto result = layer.sky_baker->try_pop()) {
+    while (auto result = layer.baker->try_pop()) {
         if (!layer.grid->has_column(result->coord)) {
             continue;
         }
@@ -855,7 +858,7 @@ auto world_grid_system::apply_sky_bakes_(
                 result->coord.x, result->bottom + static_cast<int32>(i), result->coord.y
             };
             if (auto* held = layer.grid->get_chunk(at); held != nullptr) {
-                held->get_volume()->set_sky(std::move(result->fields[i]));
+                held->get_volume()->set_light(std::move(result->fields[i]));
             }
         }
     }
@@ -907,9 +910,9 @@ auto world_grid_system::snapshot_at_(
     return taken ? std::move(*taken) : ::vw::content::model_snapshot{};
 }
 
-auto world_grid_system::sky_request_(
+auto world_grid_system::light_request_(
     column_layer& layer, vec2i coord
-) const -> std::optional<sky_bake_request> {
+) const -> std::optional<light_bake_request> {
     std::array<std::vector<int32>, 9> levels;
     int32 bottom = std::numeric_limits<int32>::max();
 
@@ -932,7 +935,7 @@ auto world_grid_system::sky_request_(
         return std::nullopt;
     }
 
-    sky_bake_request job;
+    light_bake_request job;
     job.coord  = coord;
     job.bottom = bottom;
 
@@ -973,7 +976,7 @@ auto world_grid_system::sky_request_(
     return job;
 }
 
-auto world_grid_system::request_sky_bakes_(
+auto world_grid_system::request_light_bakes_(
     column_layer& layer
 ) -> void {
     static constexpr int32 requests_per_frame = 4;
@@ -984,7 +987,7 @@ auto world_grid_system::request_sky_bakes_(
 
     std::vector<vec2i> order;
     for (const vec2i coord : layer.unlit_columns) {
-        if (!layer.sky_baker->is_pending(coord)) {
+        if (!layer.baker->is_pending(coord)) {
             order.push_back(coord);
         }
     }
@@ -996,15 +999,15 @@ auto world_grid_system::request_sky_bakes_(
     int32 sent = 0;
     for (const vec2i coord : order) {
         if (sent >= requests_per_frame ||
-            layer.sky_baker->pending_count() >= sky_settings_.columns_in_flight) {
+            layer.baker->pending_count() >= light_settings_.columns_in_flight) {
             break;
         }
 
-        auto job = sky_request_(layer, coord);
+        auto job = light_request_(layer, coord);
         if (!job) {
             continue;
         }
-        if (layer.sky_baker->request(std::move(*job))) {
+        if (layer.baker->request(std::move(*job))) {
             layer.unlit_columns.erase(coord);
             ++sent;
         }

@@ -10,7 +10,7 @@ struct lit_pass_layouts {
     vk::DescriptorSetLayout lights;
     vk::DescriptorSetLayout palette;
     vk::DescriptorSetLayout occupancy;
-    vk::DescriptorSetLayout sky_light;
+    vk::DescriptorSetLayout light_map;
 };
 
 struct lit_pass_sets {
@@ -19,7 +19,7 @@ struct lit_pass_sets {
     vk::DescriptorSet lights;
     vk::DescriptorSet palette;
     vk::DescriptorSet occupancy;
-    vk::DescriptorSet sky_light;
+    vk::DescriptorSet light_map;
 };
 
 }  // namespace vw::gfx

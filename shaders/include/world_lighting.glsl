@@ -5,7 +5,7 @@ struct BlobData {
     vec4 cull_b;
 };
 
-#include "sky_light.glsl"
+#include "light_field.glsl"
 
 #define LIGHT_POOL_SET 3
 #include "light_pool.glsl"

@@ -300,14 +300,14 @@ TEST_CASE(
 
     REQUIRE(glow.emission == 0);
     REQUIRE(glow.glow > 0);
-    REQUIRE(lamp.emission == 14);
-    REQUIRE(fire.emission == 15);
+    REQUIRE(lamp.emission == 224);
+    REQUIRE(fire.emission == 255);
     REQUIRE(fire.glow > lamp.glow);
-    REQUIRE(table.get(material_ids::lava).emission == 15);
+    REQUIRE(table.get(material_ids::lava).emission == 208);
     REQUIRE(table.find("lava") == material_ids::lava);
 
     for (const material_def& row : table.all()) {
-        REQUIRE(row.emission <= 15);
+        REQUIRE((row.emission == 0 || row.glow > 0));
     }
 }
 
@@ -323,7 +323,7 @@ TEST_CASE(
     REQUIRE_FALSE(table.known(material_id{200}));
     REQUIRE(table.get(material_id{200}).name.empty());
     REQUIRE(table.emission()[200] == 0);
-    REQUIRE(table.emission()[material_ids::lamp.value] == 14);
+    REQUIRE(table.emission()[material_ids::lamp.value] == 224);
 }
 
 TEST_CASE(

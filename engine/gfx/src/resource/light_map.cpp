@@ -14,11 +14,10 @@ using ::vw::content::light_field;
 
 constexpr std::size_t table_bytes =
     static_cast<std::size_t>(
-        sky_light_map::chunk_pages * sky_light_map::chunk_pages * sky_light_map::chunk_pages
+        light_map::chunk_pages * light_map::chunk_pages * light_map::chunk_pages
     ) *
     sizeof(uint16);
 constexpr std::size_t atlas_page_bytes = light_field::page_voxels;
-constexpr uint8 level_scale            = 17;
 
 auto memory_type_for(
     vk::PhysicalDevice device, uint32 allowed_types, vk::MemoryPropertyFlags wanted
@@ -32,7 +31,7 @@ auto memory_type_for(
         }
     }
 
-    throw std::runtime_error("no memory type fits the sky light map");
+    throw std::runtime_error("no memory type fits the light map");
 }
 
 auto whole_image() -> vk::ImageSubresourceRange {
@@ -47,24 +46,26 @@ auto atlas_corner(
     uint16 page
 ) -> vec3i {
     return {
-        static_cast<int32>(page % sky_light_map::atlas_pages_x) * sky_light_map::page,
-        static_cast<int32>((page / sky_light_map::atlas_pages_x) % sky_light_map::atlas_pages_y) *
-            sky_light_map::page,
-        static_cast<int32>(page / (sky_light_map::atlas_pages_x * sky_light_map::atlas_pages_y)) *
-            sky_light_map::page,
+        static_cast<int32>(page % light_map::atlas_pages_x) * light_map::page,
+        static_cast<int32>((page / light_map::atlas_pages_x) % light_map::atlas_pages_y) *
+            light_map::page,
+        static_cast<int32>(page / (light_map::atlas_pages_x * light_map::atlas_pages_y)) *
+            light_map::page,
     };
 }
 
 }  // namespace
 
-sky_light_map::sky_light_map(
+light_map::light_map(
     vulkan_context& context, vk::DescriptorPool descriptor_pool
 )
     : context_{&context}, descriptor_pool_{descriptor_pool} {
     slots_.resize(static_cast<std::size_t>(slot_count));
-    free_pages_.reserve(atlas_pages);
-    for (uint32 page = atlas_pages; page > 0; --page) {
-        free_pages_.push_back(static_cast<uint16>(page - 1));
+    for (images& held : images_of_) {
+        held.free_pages.reserve(atlas_pages);
+        for (uint32 page = atlas_pages; page > 0; --page) {
+            held.free_pages.push_back(static_cast<uint16>(page - 1));
+        }
     }
 
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
@@ -77,28 +78,36 @@ sky_light_map::sky_light_map(
         staged_[frame] = static_cast<std::byte*>(staging_[frame]->map());
     }
 
-    stats_.page_limit = atlas_pages;
+    stats_.page_limit = atlas_pages * static_cast<uint32>(channels);
 
     create_images_();
     create_set_();
 }
 
-sky_light_map::~sky_light_map() {
+light_map::~light_map() {
     const vk::Device device = context_->get_device();
 
     static_cast<void>(device.freeDescriptorSets(descriptor_pool_, set_));
     device.destroyDescriptorSetLayout(layout_);
     device.destroySampler(sampler_);
 
-    device.destroyImageView(atlas_view_);
-    device.destroyImage(atlas_);
-    device.freeMemory(atlas_memory_);
-    device.destroyImageView(table_view_);
-    device.destroyImage(table_);
-    device.freeMemory(table_memory_);
+    for (images& held : images_of_) {
+        device.destroyImageView(held.atlas_view);
+        device.destroyImage(held.atlas);
+        device.freeMemory(held.atlas_memory);
+        device.destroyImageView(held.table_view);
+        device.destroyImage(held.table);
+        device.freeMemory(held.table_memory);
+    }
 }
 
-auto sky_light_map::create_images_() -> void {
+auto light_map::open_level(
+    channel lit
+) -> uint8 {
+    return lit == channel::sky ? ::vw::content::light_field::max_level : uint8{0};
+}
+
+auto light_map::create_images_() -> void {
     const vk::Device device = context_->get_device();
 
     const auto make =
@@ -120,7 +129,7 @@ auto sky_light_map::create_images_() -> void {
             image_info.samples     = vk::SampleCountFlagBits::e1;
             image_info.sharingMode = vk::SharingMode::eExclusive;
 
-            image = vk_must(device.createImage(image_info), "create sky light image");
+            image = vk_must(device.createImage(image_info), "create light map image");
 
             const vk::MemoryRequirements needs = device.getImageMemoryRequirements(image);
 
@@ -132,8 +141,8 @@ auto sky_light_map::create_images_() -> void {
                 vk::MemoryPropertyFlagBits::eDeviceLocal
             );
 
-            memory = vk_must(device.allocateMemory(alloc_info), "allocate sky light image");
-            vk_must(device.bindImageMemory(image, memory, 0), "bind sky light image");
+            memory = vk_must(device.allocateMemory(alloc_info), "allocate light map image");
+            vk_must(device.bindImageMemory(image, memory, 0), "bind light map image");
 
             vk::ImageViewCreateInfo view_info{};
             view_info.image            = image;
@@ -141,25 +150,33 @@ auto sky_light_map::create_images_() -> void {
             view_info.format           = format;
             view_info.subresourceRange = whole_image();
 
-            view = vk_must(device.createImageView(view_info), "create sky light view");
+            view = vk_must(device.createImageView(view_info), "create light map view");
         };
 
     const auto side = static_cast<uint32>(table_side);
-    make(vk::Extent3D{side, side, side}, vk::Format::eR16Uint, table_, table_memory_, table_view_);
-    make(
-        vk::Extent3D{
-            atlas_pages_x * static_cast<uint32>(page),
-            atlas_pages_y * static_cast<uint32>(page),
-            atlas_pages_z * static_cast<uint32>(page)
-        },
-        vk::Format::eR8Unorm,
-        atlas_,
-        atlas_memory_,
-        atlas_view_
-    );
+    for (images& held : images_of_) {
+        make(
+            vk::Extent3D{side, side, side},
+            vk::Format::eR16Uint,
+            held.table,
+            held.table_memory,
+            held.table_view
+        );
+        make(
+            vk::Extent3D{
+                atlas_pages_x * static_cast<uint32>(page),
+                atlas_pages_y * static_cast<uint32>(page),
+                atlas_pages_z * static_cast<uint32>(page)
+            },
+            vk::Format::eR8Unorm,
+            held.atlas,
+            held.atlas_memory,
+            held.atlas_view
+        );
+    }
 }
 
-auto sky_light_map::create_set_() -> void {
+auto light_map::create_set_() -> void {
     const vk::Device device = context_->get_device();
 
     vk::SamplerCreateInfo sampler_info{};
@@ -170,9 +187,9 @@ auto sky_light_map::create_set_() -> void {
     sampler_info.addressModeV  = vk::SamplerAddressMode::eClampToEdge;
     sampler_info.addressModeW  = vk::SamplerAddressMode::eClampToEdge;
     sampler_info.maxAnisotropy = 1.0F;
-    sampler_ = vk_must(device.createSampler(sampler_info), "create sky light sampler");
+    sampler_ = vk_must(device.createSampler(sampler_info), "create light map sampler");
 
-    std::array<vk::DescriptorSetLayoutBinding, 2> bindings{};
+    std::array<vk::DescriptorSetLayoutBinding, sampled_bindings> bindings{};
     for (uint32 binding = 0; binding < bindings.size(); ++binding) {
         bindings[binding].binding         = binding;
         bindings[binding].descriptorType  = vk::DescriptorType::eCombinedImageSampler;
@@ -186,7 +203,7 @@ auto sky_light_map::create_set_() -> void {
             .bindingCount = static_cast<uint32>(bindings.size()),
             .pBindings    = bindings.data(),
         }),
-        "create sky light layout"
+        "create light map layout"
     );
 
     set_ = vk_must(
@@ -195,34 +212,36 @@ auto sky_light_map::create_set_() -> void {
             .descriptorSetCount = 1,
             .pSetLayouts        = &layout_,
         }),
-        "allocate sky light set"
+        "allocate light map set"
     )[0];
 
-    const std::array images{
-        vk::DescriptorImageInfo{
+    std::array<vk::DescriptorImageInfo, sampled_bindings> views{};
+    for (std::size_t lit = 0; lit < channels; ++lit) {
+        const images& held = images_of_[lit];
+        views[2 * lit]     = vk::DescriptorImageInfo{
+                .sampler     = sampler_,
+                .imageView   = held.table_view,
+                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
+        };
+        views[(2 * lit) + 1] = vk::DescriptorImageInfo{
             .sampler     = sampler_,
-            .imageView   = table_view_,
+            .imageView   = held.atlas_view,
             .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
-        },
-        vk::DescriptorImageInfo{
-            .sampler     = sampler_,
-            .imageView   = atlas_view_,
-            .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
-        },
-    };
+        };
+    }
 
-    std::array<vk::WriteDescriptorSet, 2> writes{};
+    std::array<vk::WriteDescriptorSet, sampled_bindings> writes{};
     for (uint32 binding = 0; binding < writes.size(); ++binding) {
         writes[binding].dstSet          = set_;
         writes[binding].dstBinding      = binding;
         writes[binding].descriptorCount = 1;
         writes[binding].descriptorType  = vk::DescriptorType::eCombinedImageSampler;
-        writes[binding].pImageInfo      = &images[binding];
+        writes[binding].pImageInfo      = &views[binding];
     }
     device.updateDescriptorSets(writes, nullptr);
 }
 
-auto sky_light_map::slot_of(
+auto light_map::slot_of(
     vec3i chunk
 ) -> int32 {
     constexpr int32 mask = window_chunks - 1;
@@ -230,7 +249,7 @@ auto sky_light_map::slot_of(
         ((chunk.z & mask) * window_chunks * window_chunks);
 }
 
-auto sky_light_map::chunk_at(
+auto light_map::chunk_at(
     int32 index, vec3i origin
 ) -> vec3i {
     constexpr int32 mask = window_chunks - 1;
@@ -244,7 +263,7 @@ auto sky_light_map::chunk_at(
     };
 }
 
-auto sky_light_map::stage_(
+auto light_map::stage_(
     std::size_t bytes
 ) -> std::optional<vk::DeviceSize> {
     if (staged_used_ + bytes > staged_size) {
@@ -255,45 +274,78 @@ auto sky_light_map::stage_(
     return at;
 }
 
-auto sky_light_map::release_pages_(
-    slot& held
-) -> void {
-    free_pages_.insert(free_pages_.end(), held.pages.begin(), held.pages.end());
-    held.pages.clear();
-}
-
-auto sky_light_map::refresh_(
+auto light_map::refresh_(
     const ecs::world_grid* grid, int32 index
 ) -> bool {
+    using ::vw::content::light_field;
+
     slot& held        = slots_[static_cast<std::size_t>(index)];
     const vec3i chunk = chunk_at(index, origin_);
 
-    held_kind kind           = held_kind::unknown;
-    const light_field* field = nullptr;
+    held_kind kind = held_kind::unknown;
+    std::array<const light_field*, channels> fields{};
     if (grid != nullptr) {
         if (const auto* placed = grid->find_chunk(chunk); placed != nullptr) {
-            field = placed->get_volume() ? placed->get_volume()->sky() : nullptr;
-            kind  = field != nullptr ? held_kind::field : held_kind::unknown;
+            const auto& volume = placed->get_volume();
+            if (volume != nullptr && volume->is_lit()) {
+                for (std::size_t lit = 0; lit < channels; ++lit) {
+                    fields[lit] = volume->light(static_cast<channel>(lit));
+                }
+                kind = held_kind::field;
+            }
         } else if (const auto levels = grid->column_levels({chunk.x, chunk.z});
                    !levels.empty() && chunk.y > levels.back()) {
             kind = held_kind::open;
         }
     }
 
-    const uint64 revision = field != nullptr ? field->revision() : 0;
-    if (held.chunk == chunk && held.kind == kind && held.revision == revision) {
-        return true;
+    std::array<uint64, channels> revisions{};
+    for (std::size_t lit = 0; lit < channels; ++lit) {
+        revisions[lit] = fields[lit] != nullptr ? fields[lit]->revision() : 0;
     }
 
-    const std::size_t mixed = field != nullptr ? static_cast<std::size_t>(field->mixed_pages()) : 0;
-    if (staged_used_ + table_bytes + (mixed * atlas_page_bytes) > staged_size) {
+    const bool moved  = held.chunk != chunk || held.kind != kind;
+    std::size_t bytes = 0;
+    for (std::size_t lit = 0; lit < channels; ++lit) {
+        if (!moved && held.lit[lit].revision == revisions[lit]) {
+            continue;
+        }
+        const std::size_t mixed =
+            fields[lit] != nullptr ? static_cast<std::size_t>(fields[lit]->mixed_pages()) : 0;
+        bytes += table_bytes + (mixed * atlas_page_bytes);
+    }
+    if (bytes == 0) {
+        return true;
+    }
+    if (staged_used_ + bytes > staged_size) {
         return false;
     }
 
-    release_pages_(held);
-    held.chunk    = chunk;
-    held.kind     = kind;
-    held.revision = revision;
+    held.chunk = chunk;
+    held.kind  = kind;
+    for (std::size_t lit = 0; lit < channels; ++lit) {
+        if (!moved && held.lit[lit].revision == revisions[lit]) {
+            continue;
+        }
+        held.lit[lit].revision = revisions[lit];
+        upload_channel_(static_cast<channel>(lit), kind, fields[lit], chunk, held.lit[lit]);
+    }
+    ++stats_.uploaded;
+    return true;
+}
+
+auto light_map::upload_channel_(
+    channel lit,
+    held_kind kind,
+    const ::vw::content::light_field* field,
+    vec3i chunk,
+    held_channel& held
+) -> void {
+    using ::vw::content::light_field;
+
+    images& target = images_(lit);
+    target.free_pages.insert(target.free_pages.end(), held.pages.begin(), held.pages.end());
+    held.pages.clear();
 
     const auto table_at = *stage_(table_bytes);
 
@@ -305,7 +357,7 @@ auto sky_light_map::refresh_(
     if (kind == held_kind::unknown) {
         uniform(unknown_entry);
     } else if (kind == held_kind::open) {
-        uniform(light_field::max_level);
+        uniform(open_level(lit));
     } else {
         for (int32 page_index = 0; page_index < light_field::page_count; ++page_index) {
             const uint16 entry = field->page_entry(page_index);
@@ -313,30 +365,26 @@ auto sky_light_map::refresh_(
                 table[page_index] = static_cast<uint16>(entry >> 1);
                 continue;
             }
-            if (free_pages_.empty()) {
+            if (target.free_pages.empty()) {
                 table[page_index] = unknown_entry;
                 ++stats_.overflowed;
                 continue;
             }
 
-            const uint16 atlas_page = free_pages_.back();
-            free_pages_.pop_back();
+            const uint16 atlas_page = target.free_pages.back();
+            target.free_pages.pop_back();
             held.pages.push_back(atlas_page);
             table[page_index] = static_cast<uint16>(first_page + atlas_page);
 
-            const auto at      = *stage_(atlas_page_bytes);
-            auto* bytes        = reinterpret_cast<uint8*>(pending_target_ + at);
-            const auto& packed = field->mixed_page(entry);
-            for (int32 voxel = 0; voxel < light_field::page_voxels; ++voxel) {
-                bytes[voxel] = static_cast<uint8>(light_field::unpack(packed, voxel) * level_scale);
-            }
-            atlas_copies_.push_back({.offset = at, .at = atlas_corner(atlas_page)});
+            const auto at = *stage_(atlas_page_bytes);
+            std::memcpy(pending_target_ + at, field->mixed_page(entry).data(), atlas_page_bytes);
+            target.atlas_copies.push_back({.offset = at, .at = atlas_corner(atlas_page)});
         }
     }
 
     std::memcpy(pending_target_ + table_at, table, table_bytes);
     constexpr int32 mask = window_chunks - 1;
-    table_copies_.push_back({
+    target.table_copies.push_back({
         .offset = table_at,
         .at     = vec3i{
             (chunk.x & mask) * chunk_pages,
@@ -344,17 +392,17 @@ auto sky_light_map::refresh_(
             (chunk.z & mask) * chunk_pages
         },
     });
-    ++stats_.uploaded;
-    return true;
 }
 
-auto sky_light_map::update(
+auto light_map::update(
     const ecs::world_grid* grid, vec3i centre_voxel, uint32 frame
 ) -> void {
     staged_used_    = 0;
     pending_target_ = staged_[frame];
-    table_copies_.clear();
-    atlas_copies_.clear();
+    for (images& held : images_of_) {
+        held.table_copies.clear();
+        held.atlas_copies.clear();
+    }
     stats_.uploaded = 0;
 
     const vec3i previous = origin_;
@@ -390,11 +438,14 @@ auto sky_light_map::update(
     }
     stats_.chunks     = static_cast<uint32>(slot_count);
     stats_.lit_chunks = lit;
-    stats_.pages      = atlas_pages - static_cast<uint32>(free_pages_.size());
+    stats_.pages      = 0;
+    for (const images& held : images_of_) {
+        stats_.pages += atlas_pages - static_cast<uint32>(held.free_pages.size());
+    }
     stats_.uploaded_all += stats_.uploaded;
 }
 
-auto sky_light_map::record_uploads(
+auto light_map::record_uploads(
     vk::CommandBuffer cmd, uint32 frame
 ) -> void {
     const vk::PipelineStageFlags readers =
@@ -418,24 +469,31 @@ auto sky_light_map::record_uploads(
             return held;
         };
 
+    const auto each_image = [&](auto&& make) {
+        std::vector<vk::ImageMemoryBarrier> barriers;
+        barriers.reserve(2 * channels);
+        for (const images& held : images_of_) {
+            barriers.push_back(make(held.table));
+            barriers.push_back(make(held.atlas));
+        }
+        return barriers;
+    };
+
+    const bool any_copies = std::ranges::any_of(images_of_, [](const images& held) -> bool {
+        return !held.table_copies.empty();
+    });
+
     if (!cleared_) {
-        cleared_ = true;
-        const std::array to_clear{
-            barrier(
-                table_,
+        cleared_            = true;
+        const auto to_clear = each_image([&](vk::Image image) {
+            return barrier(
+                image,
                 vk::ImageLayout::eUndefined,
                 vk::ImageLayout::eTransferDstOptimal,
                 {},
                 vk::AccessFlagBits::eTransferWrite
-            ),
-            barrier(
-                atlas_,
-                vk::ImageLayout::eUndefined,
-                vk::ImageLayout::eTransferDstOptimal,
-                {},
-                vk::AccessFlagBits::eTransferWrite
-            ),
-        };
+            );
+        });
         cmd.pipelineBarrier(
             vk::PipelineStageFlagBits::eTopOfPipe,
             vk::PipelineStageFlagBits::eTransfer,
@@ -446,13 +504,17 @@ auto sky_light_map::record_uploads(
         );
         vk::ClearColorValue unknown{};
         unknown.uint32[0] = unknown_entry;
-        cmd.clearColorImage(table_, vk::ImageLayout::eTransferDstOptimal, unknown, whole_image());
-        cmd.clearColorImage(
-            atlas_,
-            vk::ImageLayout::eTransferDstOptimal,
-            vk::ClearColorValue{std::array<float32, 4>{0.0F, 0.0F, 0.0F, 0.0F}},
-            whole_image()
-        );
+        for (const images& held : images_of_) {
+            cmd.clearColorImage(
+                held.table, vk::ImageLayout::eTransferDstOptimal, unknown, whole_image()
+            );
+            cmd.clearColorImage(
+                held.atlas,
+                vk::ImageLayout::eTransferDstOptimal,
+                vk::ClearColorValue{std::array<float32, 4>{0.0F, 0.0F, 0.0F, 0.0F}},
+                whole_image()
+            );
+        }
         cmd.pipelineBarrier(
             vk::PipelineStageFlagBits::eTransfer,
             vk::PipelineStageFlagBits::eTransfer,
@@ -464,23 +526,16 @@ auto sky_light_map::record_uploads(
             nullptr,
             nullptr
         );
-    } else if (!table_copies_.empty()) {
-        const std::array to_write{
-            barrier(
-                table_,
+    } else if (any_copies) {
+        const auto to_write = each_image([&](vk::Image image) {
+            return barrier(
+                image,
                 vk::ImageLayout::eShaderReadOnlyOptimal,
                 vk::ImageLayout::eTransferDstOptimal,
                 vk::AccessFlagBits::eShaderRead,
                 vk::AccessFlagBits::eTransferWrite
-            ),
-            barrier(
-                atlas_,
-                vk::ImageLayout::eShaderReadOnlyOptimal,
-                vk::ImageLayout::eTransferDstOptimal,
-                vk::AccessFlagBits::eShaderRead,
-                vk::AccessFlagBits::eTransferWrite
-            ),
-        };
+            );
+        });
         cmd.pipelineBarrier(
             readers, vk::PipelineStageFlagBits::eTransfer, {}, nullptr, nullptr, to_write
         );
@@ -501,42 +556,32 @@ auto sky_light_map::record_uploads(
     };
 
     std::vector<vk::BufferImageCopy> copies;
-    copies.reserve(std::max(table_copies_.size(), atlas_copies_.size()));
-    for (const pending_copy& copy : table_copies_) {
-        copies.push_back(region(copy));
-    }
-    if (!copies.empty()) {
+    const auto copy_into = [&](vk::Image image, const std::vector<pending_copy>& pending) {
+        if (pending.empty()) {
+            return;
+        }
+        copies.clear();
+        for (const pending_copy& copy : pending) {
+            copies.push_back(region(copy));
+        }
         cmd.copyBufferToImage(
-            staging_[frame]->get_buffer(), table_, vk::ImageLayout::eTransferDstOptimal, copies
+            staging_[frame]->get_buffer(), image, vk::ImageLayout::eTransferDstOptimal, copies
         );
-    }
-
-    copies.clear();
-    for (const pending_copy& copy : atlas_copies_) {
-        copies.push_back(region(copy));
-    }
-    if (!copies.empty()) {
-        cmd.copyBufferToImage(
-            staging_[frame]->get_buffer(), atlas_, vk::ImageLayout::eTransferDstOptimal, copies
-        );
-    }
-
-    const std::array to_read{
-        barrier(
-            table_,
-            vk::ImageLayout::eTransferDstOptimal,
-            vk::ImageLayout::eShaderReadOnlyOptimal,
-            vk::AccessFlagBits::eTransferWrite,
-            vk::AccessFlagBits::eShaderRead
-        ),
-        barrier(
-            atlas_,
-            vk::ImageLayout::eTransferDstOptimal,
-            vk::ImageLayout::eShaderReadOnlyOptimal,
-            vk::AccessFlagBits::eTransferWrite,
-            vk::AccessFlagBits::eShaderRead
-        ),
     };
+    for (const images& held : images_of_) {
+        copy_into(held.table, held.table_copies);
+        copy_into(held.atlas, held.atlas_copies);
+    }
+
+    const auto to_read = each_image([&](vk::Image image) {
+        return barrier(
+            image,
+            vk::ImageLayout::eTransferDstOptimal,
+            vk::ImageLayout::eShaderReadOnlyOptimal,
+            vk::AccessFlagBits::eTransferWrite,
+            vk::AccessFlagBits::eShaderRead
+        );
+    });
     cmd.pipelineBarrier(
         vk::PipelineStageFlagBits::eTransfer, readers, {}, nullptr, nullptr, to_read
     );

@@ -10,18 +10,19 @@ using namespace ::vw::content;
 
 namespace {
 
-constexpr int32 s     = sky_light_column::side;
-constexpr int32 apron = sky_light_column::apron;
-constexpr int32 span  = sky_light_column::span;
+constexpr int32 s     = light_column::side;
+constexpr int32 apron = light_column::apron;
+constexpr int32 span  = light_column::span;
 
 constexpr int32 words = 3;
 constexpr int32 bit0  = s - apron;
 
-static_assert(bit0 + span <= words * 64);
+static_assert(bit0 >= 0 && bit0 + span <= words * 64);
 static_assert(bit0 + apron == 64);
 
-constexpr uint64 outside_low  = (uint64{1} << bit0) - 1;
-constexpr uint64 outside_high = ~((uint64{1} << (bit0 + span - 128)) - 1);
+constexpr uint64 outside_low  = bit0 == 0 ? uint64{0} : (uint64{1} << bit0) - 1;
+constexpr int32 high_bits     = bit0 + span - 128;
+constexpr uint64 outside_high = high_bits >= 64 ? uint64{0} : ~((uint64{1} << high_bits) - 1);
 
 [[nodiscard]] auto row_base(
     int32 y, int32 z
@@ -36,7 +37,7 @@ auto seal_outside(
     row[2] |= outside_high;
 }
 
-auto pad_as_sky(
+auto pad_as_open(
     const uint64* in, uint64* out
 ) -> void {
     out[0] = in[0] | outside_low;
@@ -49,7 +50,7 @@ auto shift_west(
 ) -> void {
     out[2] = (in[2] << 1) | (in[1] >> 63);
     out[1] = (in[1] << 1) | (in[0] >> 63);
-    out[0] = in[0] << 1;
+    out[0] = (in[0] << 1) | 1U;
     seal_outside(out);
 }
 
@@ -58,19 +59,21 @@ auto shift_east(
 ) -> void {
     out[0] = (in[0] >> 1) | (in[1] << 63);
     out[1] = (in[1] >> 1) | (in[2] << 63);
-    out[2] = in[2] >> 1;
+    out[2] = (in[2] >> 1) | (uint64{1} << 63);
     seal_outside(out);
 }
 
 }  // namespace
 
-sky_light_column::sky_light_column(
-    column_slice chunks_bottom_up
+light_column::light_column(
+    column_slice chunks_bottom_up, std::span<const light_seed> emitters
 )
-    : sky_light_column{neighbourhood{{{}, {}, {}, {}, chunks_bottom_up, {}, {}, {}, {}}}, {}} {}
+    : light_column{
+          neighbourhood{{{}, {}, {}, {}, chunks_bottom_up, {}, {}, {}, {}}}, emitters, {}
+      } {}
 
-sky_light_column::sky_light_column(
-    const neighbourhood& around, sky_light_scratch scratch
+light_column::light_column(
+    const neighbourhood& around, std::span<const light_seed> emitters, light_column_scratch scratch
 )
     : buffers_{std::move(scratch)} {
     int32 chunks = 0;
@@ -83,14 +86,27 @@ sky_light_column::sky_light_column(
         return;
     }
 
-    buffers_.levels.assign(static_cast<std::size_t>(height_) * span * span, 0);
+    const auto volume = static_cast<std::size_t>(height_) * span * span;
+    for (auto& levels : buffers_.levels) {
+        levels.assign(volume, 0);
+    }
 
     build_solid_(around);
     seed_sky_();
-    spread_();
+    spread_(light_channel::sky);
+    seed_emitters_(emitters);
+    spread_(light_channel::block);
 }
 
-auto sky_light_column::build_solid_(
+auto light_column::is_solid_(
+    int32 x, int32 y, int32 z
+) const -> bool {
+    const int32 bit = x + bit0;
+    return ((buffers_.solid[row_base(y, z) + static_cast<std::size_t>(bit / 64)] >> (bit % 64)) &
+            1U) != 0;
+}
+
+auto light_column::build_solid_(
     const neighbourhood& around
 ) -> void {
     auto& solid = buffers_.solid;
@@ -139,24 +155,25 @@ auto sky_light_column::build_solid_(
     }
 }
 
-auto sky_light_column::seed_sky_() -> void {
-    auto& levels = buffers_.levels;
-    auto& solid  = buffers_.solid;
-    auto& sky    = buffers_.sky;
+auto light_column::seed_sky_() -> void {
+    auto& levels  = buffers_.levels[static_cast<std::size_t>(light_channel::sky)];
+    auto& solid   = buffers_.solid;
+    auto& open    = buffers_.open;
+    auto& entered = buffers_.buckets[max_level];
 
     const auto plane = static_cast<std::size_t>(height_) * span * words;
 
-    sky.assign(plane, 0);
+    open.assign(plane, 0);
     for (int32 z = 0; z < span; ++z) {
-        uint64 open[words] = {~uint64{0}, ~uint64{0}, ~uint64{0}};
+        uint64 above[words] = {~uint64{0}, ~uint64{0}, ~uint64{0}};
         for (int32 y = height_ - 1; y >= 0; --y) {
             const auto at = row_base(y, z);
 
             uint64 any = 0;
             for (int32 w = 0; w < words; ++w) {
-                open[w] &= ~solid[at + static_cast<std::size_t>(w)];
-                sky[at + static_cast<std::size_t>(w)] = open[w];
-                any |= open[w];
+                above[w] &= ~solid[at + static_cast<std::size_t>(w)];
+                open[at + static_cast<std::size_t>(w)] = above[w];
+                any |= above[w];
             }
 
             if (any == 0) {
@@ -165,17 +182,14 @@ auto sky_light_column::seed_sky_() -> void {
         }
     }
 
-    auto& seeds = buffers_.seeds[max_level];
-    seeds.clear();
-
-    const uint64 all_sky[words] = {~uint64{0}, ~uint64{0}, ~uint64{0}};
+    const uint64 all_open[words] = {~uint64{0}, ~uint64{0}, ~uint64{0}};
 
     for (int32 y = 0; y < height_; ++y) {
         for (int32 z = 0; z < span; ++z) {
             const auto at       = row_base(y, z);
-            const uint64* here  = &sky[at];
-            const uint64* north = (z > 0) ? &sky[row_base(y, z - 1)] : all_sky;
-            const uint64* south = (z + 1 < span) ? &sky[row_base(y, z + 1)] : all_sky;
+            const uint64* here  = &open[at];
+            const uint64* north = (z > 0) ? &open[row_base(y, z - 1)] : all_open;
+            const uint64* south = (z + 1 < span) ? &open[row_base(y, z + 1)] : all_open;
 
             if ((here[0] | here[1] | here[2]) == 0) {
                 continue;
@@ -187,9 +201,9 @@ auto sky_light_column::seed_sky_() -> void {
             uint64 north_pad[words]{};
             uint64 south_pad[words]{};
 
-            pad_as_sky(here, padded);
-            pad_as_sky(north, north_pad);
-            pad_as_sky(south, south_pad);
+            pad_as_open(here, padded);
+            pad_as_open(north, north_pad);
+            pad_as_open(south, south_pad);
             shift_west(padded, west);
             shift_east(padded, east);
 
@@ -205,46 +219,60 @@ auto sky_light_column::seed_sky_() -> void {
                 while (edge != 0) {
                     const auto b = static_cast<int32>(std::countr_zero(edge));
                     edge &= edge - 1;
-                    seeds.push_back(index_((w * 64) + b - bit0, y, z));
+                    entered.push_back(index_((w * 64) + b - bit0, y, z));
                 }
             }
         }
     }
 }
 
-auto sky_light_column::spread_() -> void {
-    auto& levels  = buffers_.levels;
-    auto& solid   = buffers_.solid;
-    auto& current = buffers_.frontier;
-    auto& next    = buffers_.next;
-
-    current.clear();
-
-    for (uint8 level = max_level; level > 1; --level) {
-        auto& entering = buffers_.seeds[level];
-        current.insert(current.end(), entering.begin(), entering.end());
-        entering.clear();
-
-        if (current.empty()) {
+auto light_column::seed_emitters_(
+    std::span<const light_seed> emitters
+) -> void {
+    auto& levels = buffers_.levels[static_cast<std::size_t>(light_channel::block)];
+    for (const light_seed& seed : emitters) {
+        const int32 x = seed.at.x + apron;
+        const int32 z = seed.at.z + apron;
+        if (seed.level == 0 || x < 0 || x >= span || z < 0 || z >= span || seed.at.y < 0 ||
+            seed.at.y >= height_) {
             continue;
         }
 
-        const auto child = static_cast<uint8>(level - 1);
-        next.clear();
+        const auto at = static_cast<std::size_t>(index_(x, seed.at.y, z));
+        if (levels[at] >= seed.level) {
+            continue;
+        }
+        levels[at] = seed.level;
+        buffers_.buckets[seed.level].push_back(static_cast<int32>(at));
+    }
+}
 
-        for (const int32 at : current) {
+auto light_column::spread_(
+    light_channel channel
+) -> void {
+    auto& levels  = buffers_.levels[static_cast<std::size_t>(channel)];
+    auto& buckets = buffers_.buckets;
+
+    for (int32 level = max_level; level > 0; --level) {
+        auto& bucket    = buckets[static_cast<std::size_t>(level)];
+        const auto from = static_cast<uint8>(level);
+
+        for (std::size_t i = 0; i < bucket.size(); ++i) {
+            const int32 at = bucket[i];
+            if (levels[static_cast<std::size_t>(at)] != from) {
+                continue;
+            }
+
             const int32 x = at % span;
             const int32 z = (at / span) % span;
             const int32 y = at / (span * span);
 
-            const auto visit = [&](int32 nx, int32 ny, int32 nz) {
+            const auto visit = [&](int32 nx, int32 ny, int32 nz, bool downward) {
                 if (nx < 0 || nx >= span || nz < 0 || nz >= span || ny < 0 || ny >= height_) {
                     return;
                 }
-
-                const int32 bit = nx + bit0;
-                if (((solid[row_base(ny, nz) + static_cast<std::size_t>(bit / 64)] >> (bit % 64)) &
-                     1U) != 0) {
+                const uint8 child = carried(channel, from, downward);
+                if (child == 0 || is_solid_(nx, ny, nz)) {
                     return;
                 }
 
@@ -254,27 +282,23 @@ auto sky_light_column::spread_() -> void {
                 }
 
                 levels[to] = child;
-                next.push_back(static_cast<int32>(to));
+                buckets[child].push_back(static_cast<int32>(to));
             };
 
-            visit(x - 1, y, z);
-            visit(x + 1, y, z);
-            visit(x, y, z - 1);
-            visit(x, y, z + 1);
-            visit(x, y - 1, z);
-            visit(x, y + 1, z);
+            visit(x - 1, y, z, false);
+            visit(x + 1, y, z, false);
+            visit(x, y, z - 1, false);
+            visit(x, y, z + 1, false);
+            visit(x, y - 1, z, true);
+            visit(x, y + 1, z, false);
         }
-
-        current.swap(next);
+        bucket.clear();
     }
-
-    buffers_.seeds[1].clear();
-    buffers_.seeds[0].clear();
-    current.clear();
+    buckets[0].clear();
 }
 
-auto sky_light_column::bake(
-    int32 y_base
+auto light_column::bake(
+    light_channel channel, int32 y_base
 ) const -> light_field {
     constexpr int32 pages_side = light_field::pages_side;
     constexpr int32 page_count = light_field::page_count;
@@ -292,7 +316,7 @@ auto sky_light_column::bake(
             const int32 y = y_base + (py * page_side) + ly;
 
             for (int32 z = 0; z < s; ++z) {
-                const uint8* row = row_(y, z);
+                const uint8* row = row_(channel, y, z);
                 const int32 pz   = z / page_side;
 
                 for (int32 px = 0; px < pages_side; ++px) {
@@ -339,15 +363,10 @@ auto sky_light_column::bake(
                 for (int32 lz = 0; lz < page_side; ++lz) {
                     for (int32 ly = 0; ly < page_side; ++ly) {
                         const uint8* row =
-                            row_(y_base + (py * page_side) + ly, (pz * page_side) + lz) +
+                            row_(channel, y_base + (py * page_side) + ly, (pz * page_side) + lz) +
                             (px * page_side);
-
-                        for (int32 lx = 0; lx < page_side; ++lx) {
-                            const int32 at = lx + (ly * page_side) + (lz * page_side * page_side);
-                            const auto nibble = row[lx];
-                            packed[static_cast<std::size_t>(at / 2)] |=
-                                static_cast<uint8>((at % 2) == 0 ? nibble : (nibble << 4));
-                        }
+                        const int32 at = (ly * page_side) + (lz * page_side * page_side);
+                        std::memcpy(&packed[static_cast<std::size_t>(at)], row, page_side);
                     }
                 }
 

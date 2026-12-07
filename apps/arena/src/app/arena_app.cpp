@@ -1011,7 +1011,7 @@ auto arena_app::tick_shot_() -> void {
 
     auto& renderer = get_engine().get_renderer();
     if (!model_memory_scene_ready() || renderer.has_pending_meshes() ||
-        !get_engine().get_world().system<ecs::world_grid_system>().sky_settled()) {
+        !get_engine().get_world().system<ecs::world_grid_system>().light_settled()) {
         shot_frames_ = 0;
         return;
     }

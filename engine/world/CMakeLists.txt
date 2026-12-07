@@ -74,8 +74,8 @@ target_sources(vw_world
             src/components/structure_components.cppm
             src/components/world_view_component.cppm
             src/light/light.cppm
-            src/light/sky_light_column.cppm
-            src/light/sky_light.cppm
+            src/light/light_column.cppm
+            src/light/light_bake.cppm
             src/spatial/spatial.cppm
             src/spatial/collision_catalog.cppm
             src/grid/terrain.cppm
@@ -138,8 +138,8 @@ target_sources(vw_world
         src/tick_events/tick_events.cpp
         src/scene/scene_codecs.cpp
         src/scene/scene_serial.cpp
-        src/light/sky_light_column.cpp
-        src/light/sky_light.cpp
+        src/light/light_column.cpp
+        src/light/light_bake.cpp
         src/grid/terrain.cpp
         src/grid/plants_gen.cpp
         src/grid/region_map.cpp

@@ -205,7 +205,6 @@ auto debug_window::render_lighting_panel() -> void {
 
         ImGui::Checkbox("sun shadows##rays", &rays.sun_shadows);
         ImGui::Checkbox("ambient rays##rays", &rays.ambient_rays);
-        ImGui::Checkbox("source rays##rays", &rays.source_rays);
         ImGui::Checkbox("raw rays##rays", &rays.show_raw);
         ImGui::SliderFloat("sun disc##rays", &rays.sun_disc_radius, 0.0f, 0.1f, "%.4f rad");
         ImGui::SliderFloat("sun reach##rays", &rays.sun_reach, 16.0f, 1024.0f, "%.0f");

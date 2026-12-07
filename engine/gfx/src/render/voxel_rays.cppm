@@ -17,7 +17,6 @@ export namespace vw::gfx {
 struct ray_settings {
     bool sun_shadows        = true;
     bool ambient_rays       = true;
-    bool source_rays        = true;
     bool show_raw           = false;
     float32 sun_disc_radius = 0.0175F;
     float32 sun_reach       = 384.0F;
@@ -35,7 +34,6 @@ inline constexpr uint32 fresh     = 1U << 3U;
 inline constexpr uint32 spatial   = 1U << 4U;
 inline constexpr uint32 sun_idle  = 1U << 5U;
 inline constexpr uint32 sun_fresh = 1U << 6U;
-inline constexpr uint32 sources   = 1U << 7U;
 
 }  // namespace ray_flags
 
@@ -90,15 +88,14 @@ class voxel_rays final {
 public:
     static constexpr uint32 group_size       = 8;
     static constexpr uint32 history_count    = 2;
-    static constexpr uint32 sampled_bindings = 12;
-    static constexpr uint32 storage_bindings = 8;
+    static constexpr uint32 sampled_bindings = 9;
+    static constexpr uint32 storage_bindings = 5;
 
     static constexpr vk::Format sun_format     = vk::Format::eR16G16Sfloat;
     static constexpr vk::Format ambient_format = vk::Format::eR16G16Sfloat;
     static constexpr vk::Format history_format = vk::Format::eR16G16B16A16Sfloat;
     static constexpr vk::Format depth_format   = vk::Format::eR16Sfloat;
     static constexpr vk::Format light_format   = vk::Format::eR8G8B8A8Unorm;
-    static constexpr vk::Format source_format  = vk::Format::eR16G16B16A16Sfloat;
 
     voxel_rays(
         vulkan_context& context,
@@ -125,9 +122,6 @@ public:
     auto trace_ambient(
         vk::CommandBuffer cmd, const voxel_rays_sets& sets, const voxel_rays_push& push
     ) const -> void;
-    auto trace_sources(
-        vk::CommandBuffer cmd, const voxel_rays_sets& sets, const voxel_rays_push& push
-    ) const -> void;
     auto accumulate(vk::CommandBuffer cmd, const voxel_rays_sets& sets, voxel_rays_push push) const
         -> void;
     auto settle(vk::CommandBuffer cmd, const voxel_rays_sets& sets, voxel_rays_push push) const
@@ -151,17 +145,6 @@ public:
     }
     [[nodiscard]] auto light() const -> const render_target& {
         return light_;
-    }
-    [[nodiscard]] auto traced_sources() const -> const render_target& {
-        return traced_sources_;
-    }
-    [[nodiscard]] auto source_history(
-        uint32 slot
-    ) const -> const render_target& {
-        return source_histories_[slot];
-    }
-    [[nodiscard]] auto source_light() const -> const render_target& {
-        return source_light_;
     }
     [[nodiscard]] auto written_slot() const -> uint32 {
         return written_;
@@ -189,23 +172,18 @@ private:
     shader sun_shader_;
     shader ambient_shader_;
     shader denoise_shader_;
-    shader source_shader_;
     vk::Sampler sampler_                = nullptr;
     vk::DescriptorSetLayout set_layout_ = nullptr;
     vk::PipelineLayout layout_          = nullptr;
     vk::Pipeline sun_pipeline_          = nullptr;
     vk::Pipeline ambient_pipeline_      = nullptr;
     vk::Pipeline denoise_pipeline_      = nullptr;
-    vk::Pipeline source_pipeline_       = nullptr;
     std::array<vk::DescriptorSet, history_count> sets_{};
     render_target traced_sun_{};
     render_target traced_ambient_{};
     std::array<render_target, history_count> histories_{};
     std::array<render_target, history_count> history_depths_{};
     render_target light_{};
-    render_target traced_sources_{};
-    std::array<render_target, history_count> source_histories_{};
-    render_target source_light_{};
     uint32 written_ = 0;
 };
 

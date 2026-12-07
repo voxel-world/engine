@@ -45,7 +45,7 @@ constexpr std::array cpu_stages{
         "occupancy_update",
         [](const frame_sample& s) -> float32 { return s.render.occupancy_update_ms; }
     },
-    stage_desc{"sky_light", [](const frame_sample& s) -> float32 { return s.render.sky_light_ms; }},
+    stage_desc{"sky_light", [](const frame_sample& s) -> float32 { return s.render.light_map_ms; }},
     stage_desc{
         "buffer_pool_update",
         [](const frame_sample& s) -> float32 { return s.render.buffer_pool_update_ms; }
@@ -113,7 +113,6 @@ constexpr std::array gpu_stages{
     gpu_stage_desc<gpu_stage::world_geometry>(),
     gpu_stage_desc<gpu_stage::sun_rays>(),
     gpu_stage_desc<gpu_stage::ao_rays>(),
-    gpu_stage_desc<gpu_stage::light_rays>(),
     gpu_stage_desc<gpu_stage::ray_denoise>(),
     gpu_stage_desc<gpu_stage::lighting>(),
     gpu_stage_desc<gpu_stage::taa>(),

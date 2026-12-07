@@ -242,7 +242,7 @@ add_executable(world_tests
     world/grass_tuft.test.cpp
     world/trees.test.cpp
     world/terrain_step.test.cpp
-    world/sky_light.test.cpp
+    world/light_column.test.cpp
     world/emission.test.cpp
     world/caves.test.cpp
     world/chunk_links.test.cpp

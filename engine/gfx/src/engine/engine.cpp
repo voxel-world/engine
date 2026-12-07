@@ -279,7 +279,7 @@ auto engine::note_hitch_() const -> void {
         render.mesh_sync_ms,
         render.buffer_pool_update_ms,
         render.grass_prepare_ms,
-        render.sky_light_ms,
+        render.light_map_ms,
         stats_.end_frame_ms
     );
 }
@@ -323,8 +323,8 @@ auto engine::sample_frame_() const -> frame_sample {
         .render = render.timing,
         .grid   = grid,
 
-        .sky_uploads      = render.sky_light.uploaded,
-        .sky_waiting      = grid.sky_unlit + grid.sky_baking + grid.sky_backlog,
+        .sky_uploads      = render.light_map.uploaded,
+        .sky_waiting      = grid.light_unlit + grid.light_baking + grid.light_backlog,
         .occupancy_packed = render.occupancy.packed_frame,
         .meshes_pending   = render.combined_buffers.mesh_pending,
     };
@@ -576,24 +576,24 @@ auto engine::write_bench_report_(
         renderer_->get_stats().model_volumes.refused
     );
 
-    const auto& sky      = renderer_->get_stats().sky_light;
-    const auto& sky_grid = get_world().system<ecs::world_grid_system>().get_stats();
-    const auto sky_bake  = get_world().system<ecs::world_grid_system>().get_sky_latency();
+    const auto& lit       = renderer_->get_stats().light_map;
+    const auto& lit_grid  = get_world().system<ecs::world_grid_system>().get_stats();
+    const auto light_bake = get_world().system<ecs::world_grid_system>().get_light_latency();
     std::format_to(
         std::back_inserter(report_text),
-        "sky light: {} of {} chunks lit, {} of {} pages, {} chunks uploaded, {} pages overflowed\n"
+        "light map: {} of {} chunks lit, {} of {} pages, {} chunks uploaded, {} pages overflowed\n"
         "  {} columns unlit, {} baking, {} relight backlog; bake p50 {:.0f} us, p99 {:.0f} us\n",
-        sky.lit_chunks,
-        sky.chunks,
-        sky.pages,
-        sky.page_limit,
-        sky.uploaded_all,
-        sky.overflowed,
-        sky_grid.sky_unlit,
-        sky_grid.sky_baking,
-        sky_grid.sky_backlog,
-        sky_bake.first,
-        sky_bake.second
+        lit.lit_chunks,
+        lit.chunks,
+        lit.pages,
+        lit.page_limit,
+        lit.uploaded_all,
+        lit.overflowed,
+        lit_grid.light_unlit,
+        lit_grid.light_baking,
+        lit_grid.light_backlog,
+        light_bake.first,
+        light_bake.second
     );
 
     const auto& cull = renderer_->get_stats().combined_buffers.chunk_cull;
@@ -659,7 +659,6 @@ auto engine::write_bench_report_(
         .value("resolution", std::string_view{resolution})
         .value("antialiasing", renderer_->get_antialiasing_name())
         .value("rays", renderer_->get_rays_name())
-        .value("source_rays", renderer_->get_source_rays_name())
         .value("frames_in_flight", static_cast<uint64>(renderer_type::get_frames_in_flight()))
         .value("warmup_frames", static_cast<uint64>(bench_.warmup_frames))
         .value("measured_frames", static_cast<uint64>(recorder_->sample_count()))

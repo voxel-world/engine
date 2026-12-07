@@ -100,9 +100,6 @@ public:
         }
         return ray_settings_.ambient_rays ? "ao" : "none";
     }
-    [[nodiscard]] auto get_source_rays_name() const -> std::string_view {
-        return ray_settings_.source_rays ? "on" : "off";
-    }
     [[nodiscard]] static constexpr auto get_frames_in_flight() -> uint32 {
         return static_cast<uint32>(frames_in_flight);
     }
@@ -394,9 +391,6 @@ private:
     std::array<image_handle, voxel_rays::history_count> ray_history_targets_{};
     std::array<image_handle, voxel_rays::history_count> ray_depth_targets_{};
     image_handle ray_light_target_;
-    image_handle traced_sources_target_;
-    std::array<image_handle, voxel_rays::history_count> source_history_targets_{};
-    image_handle source_light_target_;
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
     buffer_handle draw_lists_;
@@ -485,7 +479,7 @@ private:
     uint32 ray_frame_ = 0;
     bool rays_fresh_  = true;
     std::optional<vec3f> sun_traced_toward_;
-    std::unique_ptr<sky_light_map> sky_map_;
+    std::unique_ptr<light_map> light_map_;
 
     std::unique_ptr<occluder_pass> occluders_;
     std::unique_ptr<cull_pipeline> cull_pipeline_;

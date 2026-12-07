@@ -116,15 +116,6 @@ testbed_app::testbed_app(
         renderer.get_taa_settings().enabled = *taa == "on";
     }
 
-    if (const auto sources = args.text("--source-rays")) {
-        if (*sources != "on" && *sources != "off") {
-            throw std::runtime_error(
-                std::format("--source-rays takes on or off, not '{}'", *sources)
-            );
-        }
-        renderer.get_ray_settings().source_rays = *sources == "on";
-    }
-
     if (const auto rays = args.text("--rays")) {
         if (*rays != "on" && *rays != "off" && *rays != "sun" && *rays != "ao") {
             throw std::runtime_error(
@@ -354,7 +345,7 @@ auto testbed_app::tick_shot_() -> void {
 
     auto& renderer = get_engine().get_renderer();
     if (!shot_requested_ && shot_frame_ == 0 &&
-        !get_engine().get_world().system<ecs::world_grid_system>().sky_settled()) {
+        !get_engine().get_world().system<ecs::world_grid_system>().light_settled()) {
         return;
     }
     if (!shot_requested_) {

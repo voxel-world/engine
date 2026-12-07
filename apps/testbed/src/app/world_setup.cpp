@@ -103,7 +103,7 @@ auto testbed_app::try_place_camera() -> void {
     const auto& renderer = get_engine().get_renderer();
     const auto backlog   = renderer.get_mesh_backlog();
     return stats.pending_count == 0 && stats.ready_count == 0 &&
-        get_engine().get_world().system<ecs::world_grid_system>().sky_settled() &&
+        get_engine().get_world().system<ecs::world_grid_system>().light_settled() &&
         renderer.get_mesh_pool().get_pending_count() == 0 && backlog.waiting.empty() &&
         backlog.meshing.empty() && backlog.writing.empty();
 }

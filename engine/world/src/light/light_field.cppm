@@ -6,6 +6,10 @@ import vw.core;
 
 export namespace vw::content {
 
+enum class light_channel : uint8 { sky, block };
+
+inline constexpr std::size_t light_channel_count = 2;
+
 class light_field {
 public:
     static constexpr int32 side        = voxel_occupancy::side;
@@ -13,12 +17,13 @@ public:
     static constexpr int32 pages_side  = side / page;
     static constexpr int32 page_count  = pages_side * pages_side * pages_side;
     static constexpr int32 page_voxels = page * page * page;
-    static constexpr int32 page_bytes  = page_voxels / 2;
-    static constexpr uint8 max_level   = 15;
+    static constexpr int32 page_bytes  = page_voxels;
+    static constexpr uint8 max_level   = 255;
 
     using page_type = std::array<uint8, page_bytes>;
 
-    explicit light_field(uint8 level = 0);
+    light_field() = default;
+    explicit light_field(uint8 level);
 
     light_field(std::vector<uint16> table, std::vector<page_type> pages);
 
@@ -114,17 +119,13 @@ public:
     [[nodiscard]] static constexpr auto unpack(
         const page_type& packed, int32 at
     ) -> uint8 {
-        const uint8 pair = packed[static_cast<std::size_t>(at / 2)];
-        return static_cast<uint8>((at % 2) == 0 ? (pair & 0xFU) : (pair >> 4));
+        return packed[static_cast<std::size_t>(at)];
     }
 
     static constexpr auto pack(
         page_type& packed, int32 at, uint8 level
     ) -> void {
-        uint8& pair = packed[static_cast<std::size_t>(at / 2)];
-        pair        = static_cast<uint8>(
-            (at % 2) == 0 ? ((pair & 0xF0U) | level) : ((pair & 0x0FU) | (level << 4))
-        );
+        packed[static_cast<std::size_t>(at)] = level;
     }
 
     auto operator==(const light_field& other) const -> bool;
@@ -141,5 +142,7 @@ private:
     std::vector<uint16> touched_;
     uint64 revision_ = next_revision_();
 };
+
+using light_fields = std::array<light_field, light_channel_count>;
 
 }  // namespace vw::content

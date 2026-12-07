@@ -8,211 +8,14 @@ import vw.world;
 
 using namespace vw;
 using namespace vw::ecs;
+using vw::content::light_channel;
 
 namespace {
 
-constexpr int32 side = vw::content::voxel_occupancy::side;
-
-class column_fixture {
-public:
-    explicit column_fixture(
-        int32 chunks
-    )
-        : occupancy_(static_cast<std::size_t>(chunks)) {}
-
-    auto set_solid(
-        int32 x, int32 y, int32 z
-    ) -> void {
-        occupancy_[static_cast<std::size_t>(y / side)].set_row(y % side, z, uint64{1} << x);
-    }
-
-    auto fill_solid(
-        int32 x0, int32 y0, int32 z0, int32 x1, int32 y1, int32 z1
-    ) -> void {
-        for (int32 y = y0; y <= y1; ++y) {
-            for (int32 z = z0; z <= z1; ++z) {
-                for (int32 x = x0; x <= x1; ++x) {
-                    set_solid(x, y, z);
-                }
-            }
-        }
-    }
-
-    auto floor_at(
-        int32 y
-    ) -> void {
-        fill_solid(0, 0, 0, side - 1, y, side - 1);
-    }
-
-    [[nodiscard]] auto light() const -> ecs::sky_light_column {
-        std::vector<const vw::content::voxel_occupancy*> bottom_up;
-        for (const auto& occ : occupancy_) {
-            bottom_up.push_back(&occ);
-        }
-        return ecs::sky_light_column{
-            std::span<const vw::content::voxel_occupancy* const>{bottom_up}
-        };
-    }
-
-private:
-    std::vector<vw::content::voxel_occupancy> occupancy_;
-};
-
-}  // namespace
-
-TEST_CASE(
-    "open sky is fully lit and rock is dark", "[sky_light]"
-) {
-    column_fixture fixture{2};
-    fixture.floor_at(40);
-
-    const auto light = fixture.light();
-
-    REQUIRE(light.height() == 128);
-    REQUIRE(light.level_at(32, 41, 32) == 15);
-    REQUIRE(light.level_at(32, 127, 32) == 15);
-    REQUIRE(light.level_at(32, 40, 32) == 0);
-    REQUIRE(light.level_at(32, 0, 32) == 0);
-}
-
-TEST_CASE(
-    "a shaft open to the sky is lit to the bottom", "[sky_light]"
-) {
-    column_fixture fixture{2};
-
-    for (int32 y = 0; y <= 100; ++y) {
-        for (int32 z = 0; z < side; ++z) {
-            for (int32 x = 0; x < side; ++x) {
-                if (x == 32 && z == 32) {
-                    continue;
-                }
-                fixture.set_solid(x, y, z);
-            }
-        }
-    }
-
-    const auto light = fixture.light();
-
-    REQUIRE(light.level_at(32, 100, 32) == 15);
-    REQUIRE(light.level_at(32, 50, 32) == 15);
-    REQUIRE(light.level_at(32, 0, 32) == 15);
-    REQUIRE(light.level_at(33, 50, 32) == 0);
-}
-
-TEST_CASE(
-    "under an overhang light falls one level a step", "[sky_light]"
-) {
-    column_fixture fixture{2};
-    fixture.floor_at(40);
-
-    fixture.fill_solid(0, 60, 0, 31, 60, side - 1);
-    fixture.fill_solid(32, 41, 0, 32, 58, side - 1);
-
-    const auto light = fixture.light();
-
-    SECTION("the open half is untouched") {
-        REQUIRE(light.level_at(40, 59, 32) == 15);
-        REQUIRE(light.level_at(40, 41, 32) == 15);
-    }
-
-    SECTION("stepping in under the roof costs one a voxel") {
-        REQUIRE(light.level_at(31, 59, 32) == 14);
-        REQUIRE(light.level_at(30, 59, 32) == 13);
-        REQUIRE(light.level_at(29, 59, 32) == 12);
-    }
-
-    SECTION("going down under the roof costs the same as going in") {
-        REQUIRE(light.level_at(31, 58, 32) == 13);
-        REQUIRE(light.level_at(31, 57, 32) == 12);
-    }
-
-    SECTION("fifteen steps from the mouth is dark") {
-        REQUIRE(light.level_at(18, 59, 32) == 1);
-        REQUIRE(light.level_at(17, 59, 32) == 0);
-    }
-}
-
-TEST_CASE(
-    "light reaches into a chamber a height map would call sealed", "[sky_light]"
-) {
-    column_fixture fixture{2};
-    fixture.floor_at(40);
-
-    fixture.fill_solid(10, 50, 10, 50, 50, 50);
-
-    const auto light = fixture.light();
-
-    SECTION("the lid itself carries nothing") {
-        REQUIRE(light.level_at(30, 50, 30) == 0);
-    }
-
-    SECTION("light comes in under the lip and fades inward") {
-        REQUIRE(light.level_at(9, 49, 30) == 15);
-        REQUIRE(light.level_at(10, 49, 30) == 14);
-        REQUIRE(light.level_at(11, 49, 30) == 13);
-    }
-
-    SECTION("the middle of the chamber is out of reach") {
-        REQUIRE(light.level_at(30, 49, 30) == 0);
-    }
-}
-
-TEST_CASE(
-    "a flat world costs one layer of pages", "[sky_light]"
-) {
-    column_fixture fixture{2};
-    fixture.floor_at(40);
-
-    const auto light                      = fixture.light();
-    const vw::content::light_field bottom = light.bake(0);
-    const vw::content::light_field top    = light.bake(side);
-
-    SECTION("a chunk of open sky is a byte") {
-        REQUIRE(top.is_uniform());
-        REQUIRE(top.uniform_level() == 15);
-        REQUIRE(top.bytes() == 0);
-    }
-
-    SECTION("only the layer the floor cuts through is paged") {
-        REQUIRE_FALSE(bottom.is_uniform());
-        REQUIRE(bottom.mixed_pages() == 64);
-        REQUIRE(bottom.bytes() == (512 * sizeof(uint16)) + (64 * 256));
-    }
-}
-
-TEST_CASE(
-    "a paged field reads back what was flooded", "[sky_light]"
-) {
-    column_fixture fixture{2};
-    fixture.floor_at(40);
-    fixture.fill_solid(0, 60, 0, 31, 60, side - 1);
-    fixture.fill_solid(32, 41, 0, 32, 58, side - 1);
-
-    const auto light = fixture.light();
-
-    int32 mismatches = 0;
-    for (int32 chunk = 0; chunk < 2; ++chunk) {
-        const vw::content::light_field field = light.bake(chunk * side);
-
-        for (int32 y = 0; y < side; ++y) {
-            for (int32 z = 0; z < side; ++z) {
-                for (int32 x = 0; x < side; ++x) {
-                    if (field.level_at(x, y, z) != light.level_at(x, (chunk * side) + y, z)) {
-                        ++mismatches;
-                    }
-                }
-            }
-        }
-    }
-
-    REQUIRE(mismatches == 0);
-
-    const vw::content::light_field bottom = light.bake(0);
-    REQUIRE(bottom.level_at(31, 59, 32) == 14);
-    REQUIRE(bottom.level_at(30, 59, 32) == 13);
-}
-
-namespace {
+constexpr int32 side  = vw::content::voxel_occupancy::side;
+constexpr uint8 full  = light_column::max_level;
+constexpr uint8 sky   = light_column::sky_falloff;
+constexpr uint8 torch = 255;
 
 class world_fixture {
 public:
@@ -228,9 +31,8 @@ public:
     auto set_solid(
         int32 x, int32 y, int32 z
     ) -> void {
-        occupancy_[slot(x / side, z / side, y / side)].set_row(
-            y % side, z % side, uint64{1} << (x % side)
-        );
+        auto& occ = occupancy_[slot(x / side, z / side, y / side)];
+        occ.set_row(y % side, z % side, occ.row(y % side, z % side) | (uint64{1} << (x % side)));
     }
 
     auto fill_solid(
@@ -251,19 +53,11 @@ public:
         fill_solid(0, 0, 0, wide - 1, y, wide - 1);
     }
 
-    auto lid_with_hole(
-        int32 y, int32 hx0, int32 hz0, int32 hx1, int32 hz1
+    auto emit(
+        int32 x, int32 y, int32 z, uint8 level
     ) -> void {
-        fill_solid(0, y, 0, hx0 - 1, y, wide - 1);
-        fill_solid(hx1 + 1, y, 0, wide - 1, y, wide - 1);
-        fill_solid(hx0, y, 0, hx1, y, hz0 - 1);
-        fill_solid(hx0, y, hz1 + 1, hx1, y, wide - 1);
-    }
-
-    auto set_column_height(
-        int32 cx, int32 cz, int32 chunks
-    ) -> void {
-        heights_[static_cast<std::size_t>((cz * 3) + cx)] = chunks;
+        set_solid(x, y, z);
+        emitters_.push_back({.at = {x, y, z}, .level = level});
     }
 
     [[nodiscard]] auto height() const -> int32 {
@@ -276,77 +70,68 @@ public:
         if (x < 0 || x >= wide || z < 0 || z >= wide || y < 0 || y >= height()) {
             return true;
         }
-        const int32 cx = x / side;
-        const int32 cz = z / side;
-        if (y / side >= heights_[static_cast<std::size_t>((cz * 3) + cx)]) {
-            return false;
-        }
-        return occupancy_[slot(cx, cz, y / side)].test(x % side, y % side, z % side);
+        return occupancy_[slot(x / side, z / side, y / side)].test(x % side, y % side, z % side);
     }
 
-    [[nodiscard]] auto light(
-        bool drop_diagonals = false
-    ) const -> ecs::sky_light_column {
+    [[nodiscard]] auto light() const -> light_column {
         std::vector<std::vector<const vw::content::voxel_occupancy*>> held(9);
-        ecs::sky_light_column::neighbourhood around{};
-
+        light_column::neighbourhood around{};
         for (int32 i = 0; i < 9; ++i) {
-            const bool corner = (i % 3) != 1 && (i / 3) != 1;
-            if (drop_diagonals && corner) {
-                continue;
-            }
             for (int32 y = 0; y < heights_[static_cast<std::size_t>(i)]; ++y) {
                 held[static_cast<std::size_t>(i)].push_back(&occupancy_[slot(i % 3, i / 3, y)]);
             }
             around[static_cast<std::size_t>(i)] = held[static_cast<std::size_t>(i)];
         }
 
-        return ecs::sky_light_column{around, {}};
-    }
-
-    [[nodiscard]] auto sealed() const -> ecs::sky_light_column {
-        std::vector<const vw::content::voxel_occupancy*> middle;
-        for (int32 y = 0; y < heights_[4]; ++y) {
-            middle.push_back(&occupancy_[slot(1, 1, y)]);
+        std::vector<light_seed> seeds;
+        for (const auto& seed : emitters_) {
+            seeds.push_back({.at = seed.at - vec3i{side, 0, side}, .level = seed.level});
         }
-        return ecs::sky_light_column{std::span<const vw::content::voxel_occupancy* const>{middle}};
+        return light_column{around, seeds, {}};
     }
 
-    [[nodiscard]] auto reference() const -> std::vector<uint8> {
+    [[nodiscard]] auto reference(
+        light_channel channel
+    ) const -> std::vector<uint8> {
         const int32 h = height();
         std::vector<uint8> level(
             static_cast<std::size_t>(wide) * wide * static_cast<std::size_t>(h), 0
         );
+        std::array<std::vector<std::size_t>, 256> buckets;
 
-        std::vector<std::size_t> current;
-        for (int32 x = 0; x < wide; ++x) {
-            for (int32 z = 0; z < wide; ++z) {
-                for (int32 y = h - 1; y >= 0; --y) {
-                    if (solid_at(x, y, z)) {
-                        break;
+        if (channel == light_channel::sky) {
+            for (int32 x = 0; x < wide; ++x) {
+                for (int32 z = 0; z < wide; ++z) {
+                    for (int32 y = h - 1; y >= 0 && !solid_at(x, y, z); --y) {
+                        level[flat(x, y, z)] = full;
+                        buckets[full].push_back(flat(x, y, z));
                     }
-                    level[flat(x, y, z)] = ecs::sky_light_column::max_level;
-                    current.push_back(flat(x, y, z));
                 }
+            }
+        } else {
+            for (const auto& seed : emitters_) {
+                const auto at = flat(seed.at.x, seed.at.y, seed.at.z);
+                level[at]     = std::max(level[at], seed.level);
+                buckets[seed.level].push_back(at);
             }
         }
 
-        static constexpr int32 steps[6][3] = {
+        static constexpr std::array<std::array<int32, 3>, 6> steps{{
             {1, 0, 0},
             {-1, 0, 0},
             {0, 1, 0},
             {0, -1, 0},
             {0, 0, 1},
             {0, 0, -1},
-        };
+        }};
 
-        std::vector<std::size_t> next;
-        for (uint8 value = ecs::sky_light_column::max_level; value > 1 && !current.empty();
-             --value) {
-            const auto child = static_cast<uint8>(value - 1);
-            next.clear();
-
-            for (const std::size_t from : current) {
+        for (int32 value = full; value > 0; --value) {
+            auto& bucket = buckets[static_cast<std::size_t>(value)];
+            for (std::size_t i = 0; i < bucket.size(); ++i) {
+                const std::size_t from = bucket[i];
+                if (level[from] != value) {
+                    continue;
+                }
                 const auto x = static_cast<int32>(from % wide);
                 const auto z = static_cast<int32>((from / wide) % wide);
                 const auto y = static_cast<int32>(from / (static_cast<std::size_t>(wide) * wide));
@@ -355,25 +140,20 @@ public:
                     const int32 nx = x + step[0];
                     const int32 ny = y + step[1];
                     const int32 nz = z + step[2];
-                    if (nx < 0 || nx >= wide || nz < 0 || nz >= wide || ny < 0 || ny >= h) {
-                        continue;
-                    }
                     if (solid_at(nx, ny, nz)) {
                         continue;
                     }
-
+                    const uint8 child =
+                        light_column::carried(channel, static_cast<uint8>(value), step[1] < 0);
                     const auto to = flat(nx, ny, nz);
-                    if (level[to] >= child) {
+                    if (child == 0 || level[to] >= child) {
                         continue;
                     }
                     level[to] = child;
-                    next.push_back(to);
+                    buckets[child].push_back(to);
                 }
             }
-
-            current.swap(next);
         }
-
         return level;
     }
 
@@ -394,20 +174,19 @@ private:
     int32 chunks_;
     std::array<int32, 9> heights_{};
     std::vector<vw::content::voxel_occupancy> occupancy_;
+    std::vector<light_seed> emitters_;
 };
 
 auto middle_mismatches(
-    const ecs::sky_light_column& light,
-    const world_fixture& fixture,
-    const std::vector<uint8>& reference
+    const light_column& light, const world_fixture& fixture, light_channel channel
 ) -> int32 {
-    int32 mismatches = 0;
-
+    const auto reference = fixture.reference(channel);
+    int32 mismatches     = 0;
     for (int32 y = 0; y < fixture.height(); ++y) {
         for (int32 z = 0; z < side; ++z) {
             for (int32 x = 0; x < side; ++x) {
                 const uint8 want = reference[world_fixture::flat(x + side, y, z + side)];
-                const uint8 got  = light.level_at(x, y, z);
+                const uint8 got  = light.level_at(channel, x, y, z);
                 if (got == want) {
                     continue;
                 }
@@ -422,81 +201,180 @@ auto middle_mismatches(
             }
         }
     }
-
     return mismatches;
 }
 
 }  // namespace
 
 TEST_CASE(
-    "the skirt reproduces a flood over the whole neighbourhood", "[sky_light]"
+    "open sky is fully lit and rock is dark", "[light_column]"
 ) {
     world_fixture fixture{2};
     fixture.floor_at(40);
+    const auto light = fixture.light();
 
-    fixture.fill_solid(56, 50, 20, 170, 50, 170);
-
-    const auto reference = fixture.reference();
-
-    SECTION("the skirt agrees everywhere") {
-        REQUIRE(middle_mismatches(fixture.light(), fixture, reference) == 0);
-    }
-
-    SECTION("light really did come in from outside") {
-        const auto light = fixture.light();
-        REQUIRE(light.level_at(0, 49, 32) == 6);
-        REQUIRE(light.level_at(5, 49, 32) == 1);
-        REQUIRE(light.level_at(6, 49, 32) == 0);
-    }
-
-    SECTION("a sealed column gets it wrong") {
-        REQUIRE(middle_mismatches(fixture.sealed(), fixture, reference) > 0);
-    }
+    REQUIRE(light.height() == 128);
+    CHECK(light.level_at(light_channel::sky, 32, 41, 32) == full);
+    CHECK(light.level_at(light_channel::sky, 32, 127, 32) == full);
+    CHECK(light.level_at(light_channel::sky, 32, 40, 32) == 0);
+    CHECK(light.level_at(light_channel::block, 32, 41, 32) == 0);
 }
 
 TEST_CASE(
-    "the skirt corners come from the diagonal neighbours", "[sky_light]"
+    "under an overhang sky light falls by its falloff a step", "[light_column]"
 ) {
     world_fixture fixture{2};
     fixture.floor_at(40);
+    fixture.fill_solid(0, 60, 0, side + 31, 60, world_fixture::wide - 1);
 
-    fixture.lid_with_hole(50, 58, 58, 61, 61);
-
-    const auto reference = fixture.reference();
-
-    SECTION("with the diagonals it agrees") {
-        REQUIRE(middle_mismatches(fixture.light(), fixture, reference) == 0);
-    }
-
-    SECTION("the corner is carrying real light") {
-        REQUIRE(fixture.light().level_at(0, 49, 0) == 9);
-    }
-
-    SECTION("without the diagonals it does not agree") {
-        REQUIRE(middle_mismatches(fixture.light(true), fixture, reference) > 0);
-    }
+    const auto light = fixture.light();
+    CHECK(light.level_at(light_channel::sky, 40, 59, 32) == full);
+    CHECK(light.level_at(light_channel::sky, 31, 59, 32) == full - sky);
+    CHECK(light.level_at(light_channel::sky, 30, 59, 32) == full - (2 * sky));
+    CHECK(middle_mismatches(light, fixture, light_channel::sky) == 0);
 }
 
 TEST_CASE(
-    "a column shorter than its neighbours is not walled off", "[sky_light]"
+    "sky light comes in from the neighbours through a hole in a lid", "[light_column]"
 ) {
-    world_fixture fixture{3};
-    fixture.floor_at(40);
-    fixture.fill_solid(0, 41, 0, 63, 170, world_fixture::wide - 1);
-    fixture.set_column_height(1, 1, 2);
+    world_fixture holed{2};
+    holed.floor_at(40);
+    holed.fill_solid(0, 50, 0, world_fixture::wide - 1, 50, 29);
+    holed.fill_solid(0, 50, 34, world_fixture::wide - 1, 50, world_fixture::wide - 1);
+    holed.fill_solid(0, 50, 30, 29, 50, 33);
+    holed.fill_solid(34, 50, 30, world_fixture::wide - 1, 50, 33);
 
-    const auto reference = fixture.reference();
-
-    REQUIRE(middle_mismatches(fixture.light(), fixture, reference) == 0);
-    REQUIRE(fixture.light().level_at(32, 130, 32) == 15);
+    const auto light = holed.light();
+    CHECK(middle_mismatches(light, holed, light_channel::sky) == 0);
+    CHECK(light.level_at(light_channel::sky, 0, 45, 0) > 0);
 }
 
 TEST_CASE(
-    "sky light cost on real terrain", "[.sky_light_measure]"
+    "a torch lights its room by levels and the voxel keeps its own level", "[light_column]"
+) {
+    world_fixture room{1};
+    room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
+    room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
+    room.emit(side + 20, 15, side + 20, torch);
+
+    const auto light = room.light();
+    CHECK(light.level_at(light_channel::block, 20, 15, 20) == torch);
+    CHECK(light.level_at(light_channel::block, 21, 15, 20) == torch - light_column::block_falloff);
+    CHECK(
+        light.level_at(light_channel::block, 25, 15, 20) ==
+        torch - (5 * light_column::block_falloff)
+    );
+    CHECK(middle_mismatches(light, room, light_channel::block) == 0);
+    CHECK(middle_mismatches(light, room, light_channel::sky) == 0);
+}
+
+TEST_CASE(
+    "a wall keeps torch light out and a door lets it round the corner", "[light_column]"
+) {
+    world_fixture room{1};
+    room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
+    room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
+    room.emit(side + 20, 15, side + 20, torch);
+
+    SECTION("a solid wall") {
+        room.fill_solid(side + 30, 10, 0, side + 30, 20, world_fixture::wide - 1);
+        const auto light = room.light();
+        CHECK(light.level_at(light_channel::block, 29, 15, 20) > 0);
+        CHECK(light.level_at(light_channel::block, 31, 15, 20) == 0);
+        CHECK(middle_mismatches(light, room, light_channel::block) == 0);
+    }
+
+    SECTION("a door far along the wall") {
+        room.fill_solid(side + 30, 10, 0, side + 30, 20, side + 35);
+        room.fill_solid(side + 30, 10, side + 40, side + 30, 20, world_fixture::wide - 1);
+        const auto light = room.light();
+        CHECK(light.level_at(light_channel::block, 31, 15, 20) > 0);
+        CHECK(
+            light.level_at(light_channel::block, 31, 15, 20) <
+            light.level_at(light_channel::block, 29, 15, 20)
+        );
+        CHECK(middle_mismatches(light, room, light_channel::block) == 0);
+    }
+}
+
+TEST_CASE(
+    "light from emitters in the neighbour columns crosses into the middle", "[light_column]"
+) {
+    world_fixture room{1};
+    room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
+    room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
+    room.emit(side - 20, 15, side + 10, torch);
+    room.emit(side + side + 30, 15, side + side + 30, 200);
+    room.emit(5, 12, 5, torch);
+
+    const auto light = room.light();
+    CHECK(
+        light.level_at(light_channel::block, 0, 15, 10) ==
+        torch - (20 * light_column::block_falloff)
+    );
+    CHECK(middle_mismatches(light, room, light_channel::block) == 0);
+}
+
+TEST_CASE(
+    "a checkerboard of lava never brightens past one emitter", "[light_column]"
+) {
+    world_fixture field{1};
+    field.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
+    for (int32 z = side; z < side + 16; ++z) {
+        for (int32 x = side; x < side + 16; ++x) {
+            if (((x + z) % 2) == 0) {
+                field.emit(x, 10, z, 208);
+            }
+        }
+    }
+
+    const auto light = field.light();
+    uint8 brightest  = 0;
+    for (int32 z = 0; z < 16; ++z) {
+        for (int32 x = 0; x < 16; ++x) {
+            if (((x + z) % 2) != 0) {
+                brightest = std::max(brightest, light.level_at(light_channel::block, x, 10, z));
+            }
+        }
+    }
+    CHECK(brightest == 208 - light_column::block_falloff);
+    CHECK(middle_mismatches(light, field, light_channel::block) == 0);
+}
+
+TEST_CASE(
+    "a baked field agrees with the flood for both channels", "[light_column]"
+) {
+    world_fixture room{2};
+    room.floor_at(40);
+    room.fill_solid(0, 60, 0, world_fixture::wide - 1, 60, side + 40);
+    room.emit(side + 10, 41, side + 10, torch);
+
+    const auto light = room.light();
+    for (const light_channel channel : {light_channel::sky, light_channel::block}) {
+        for (int32 chunk = 0; chunk < 2; ++chunk) {
+            const auto field = light.bake(channel, chunk * side);
+            int32 mismatches = 0;
+            for (int32 y = 0; y < side; ++y) {
+                for (int32 z = 0; z < side; ++z) {
+                    for (int32 x = 0; x < side; ++x) {
+                        if (field.level_at(x, y, z) !=
+                            light.level_at(channel, x, (chunk * side) + y, z)) {
+                            ++mismatches;
+                        }
+                    }
+                }
+            }
+            CHECK(mismatches == 0);
+        }
+    }
+}
+
+TEST_CASE(
+    "light cost on real terrain", "[.light_measure]"
 ) {
     static constexpr int32 grid           = 5;
     static constexpr int32 pages_per_side = side / 8;
-    static constexpr int32 skirt_pages    = 2;
+    static constexpr int32 skirt_pages    = pages_per_side;
 
     perlin_terrain_generator gen{perlin_terrain_generator::params{}};
 
@@ -553,11 +431,11 @@ TEST_CASE(
 
     std::vector<std::vector<vw::content::voxel_occupancy>> held(9);
     std::vector<std::vector<const vw::content::voxel_occupancy*>> pointers(9);
-    ecs::sky_light_scratch scratch;
+    ecs::light_column_scratch scratch;
 
     for (int32 cx = 1; cx < grid - 1; ++cx) {
         for (int32 cz = 1; cz < grid - 1; ++cz) {
-            ecs::sky_light_column::neighbourhood around{};
+            ecs::light_column::neighbourhood around{};
 
             const auto rows_started = std::chrono::steady_clock::now();
 
@@ -594,7 +472,7 @@ TEST_CASE(
 
             const auto time_fresh = [&] -> void {
                 const auto from = std::chrono::steady_clock::now();
-                const ecs::sky_light_column fresh{around, {}};
+                const ecs::light_column fresh{around, {}, {}};
                 fresh_ns += static_cast<uint64>(
                     std::chrono::duration_cast<std::chrono::nanoseconds>(
                         std::chrono::steady_clock::now() - from
@@ -608,7 +486,7 @@ TEST_CASE(
             }
 
             const auto held_from = std::chrono::steady_clock::now();
-            ecs::sky_light_column light{around, std::move(scratch)};
+            ecs::light_column light{around, {}, std::move(scratch)};
             const auto flooded = std::chrono::steady_clock::now();
 
             if (scratch_first) {
@@ -622,7 +500,8 @@ TEST_CASE(
 
             for (int32 y_base = 0; y_base < light.height(); y_base +=
                  vw::content::light_field::side) {
-                const vw::content::light_field field = light.bake(y_base);
+                const vw::content::light_field field =
+                    light.bake(vw::content::light_channel::sky, y_base);
 
                 field_bytes += field.bytes();
                 mixed_pages += field.mixed_pages();
