@@ -475,6 +475,8 @@ private:
     uint64 jitter_frame_ = 0;
     bool taa_fresh_      = true;
     std::unique_ptr<voxel_rays> rays_;
+    std::unique_ptr<model_ray_set> model_rays_;
+    std::vector<model_volume_instance> model_volume_instances_;
     ray_settings ray_settings_;
     uint32 ray_frame_ = 0;
     bool rays_fresh_  = true;

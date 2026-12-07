@@ -398,6 +398,7 @@ if(VW_BUILD_GFX)
         gfx/motion_ledger.test.cpp
         gfx/temporal_aa.test.cpp
         gfx/voxel_rays.test.cpp
+        gfx/model_ray_set.test.cpp
         gfx/light_source_pool.test.cpp
     )
 

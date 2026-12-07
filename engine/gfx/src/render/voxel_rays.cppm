@@ -81,7 +81,7 @@ struct voxel_rays_inputs {
 struct voxel_rays_sets {
     vk::DescriptorSet uniform;
     vk::DescriptorSet occupancy;
-    vk::DescriptorSet lights;
+    vk::DescriptorSet models;
 };
 
 class voxel_rays final {
@@ -102,7 +102,7 @@ public:
         vk::DescriptorPool descriptor_pool,
         vk::DescriptorSetLayout uniform_layout,
         vk::DescriptorSetLayout occupancy_layout,
-        vk::DescriptorSetLayout light_layout,
+        vk::DescriptorSetLayout models_layout,
         vk::Extent2D extent
     );
     ~voxel_rays();

@@ -7,6 +7,11 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 #define OCCUPANCY_SET 2
 #include "occupancy.glsl"
+
+#define MODEL_RAYS_SET 3
+#include "model_rays.glsl"
+
+#define VOXEL_RAYS_MODELS
 #include "voxel_rays.glsl"
 #include "ray_frame.glsl"
 

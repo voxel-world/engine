@@ -40,9 +40,14 @@ VoxelHit traceVoxelRay(VoxelRay ray, vec3 direction, float reach) {
         return VoxelHit(false, reach, -1);
     }
 
-    OccupancyHit hit = marchOccupancy(
-        ubo.occupancy_base.xyz, ray.origin + (direction * ray.skip), direction, reach - ray.skip, 0
-    );
+    vec3 start       = ray.origin + (direction * ray.skip);
+    OccupancyHit hit = marchOccupancy(ubo.occupancy_base.xyz, start, direction, reach - ray.skip, 0);
+#ifdef VOXEL_RAYS_MODELS
+    float model = traceModelRays(start, direction, hit.found ? hit.distance : reach - ray.skip);
+    if (model >= 0.0) {
+        return VoxelHit(true, model + ray.skip, 0);
+    }
+#endif
     return VoxelHit(hit.found, hit.distance + ray.skip, hit.found ? hit.level : -1);
 }
 

@@ -120,7 +120,7 @@ voxel_rays::voxel_rays(
     vk::DescriptorPool descriptor_pool,
     vk::DescriptorSetLayout uniform_layout,
     vk::DescriptorSetLayout occupancy_layout,
-    vk::DescriptorSetLayout light_layout,
+    vk::DescriptorSetLayout models_layout,
     vk::Extent2D extent
 )
     : context_(&context)
@@ -162,7 +162,7 @@ voxel_rays::voxel_rays(
         "create voxel rays descriptor set layout"
     );
 
-    const std::array set_layouts{uniform_layout, set_layout_, occupancy_layout, light_layout};
+    const std::array set_layouts{uniform_layout, set_layout_, occupancy_layout, models_layout};
     const vk::PushConstantRange push_range{
         .stageFlags = vk::ShaderStageFlagBits::eCompute,
         .offset     = 0,
@@ -297,7 +297,7 @@ auto voxel_rays::run_(
         vk::PipelineBindPoint::eCompute,
         layout_,
         0,
-        {sets.uniform, sets_[written_], sets.occupancy, sets.lights},
+        {sets.uniform, sets_[written_], sets.occupancy, sets.models},
         nullptr
     );
     cmd.pushConstants(

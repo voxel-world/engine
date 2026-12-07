@@ -101,6 +101,10 @@ public:
 
     [[nodiscard]] auto get_stats() const -> const combined_buffer_pool_stats&;
 
+    auto collect_model_volumes(
+        const world_type& world, std::vector<model_volume_instance>& out
+    ) const -> void;
+
     [[nodiscard]] auto holds_mesh(
         entity ent
     ) const -> bool {

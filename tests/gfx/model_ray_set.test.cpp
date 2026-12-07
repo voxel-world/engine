@@ -1,0 +1,246 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+import std;
+import vw.core;
+import vw.gfx;
+
+using namespace vw;
+using Catch::Approx;
+
+namespace {
+
+constexpr vec4f plain_grid{0.0F, 0.0F, 0.0F, 1.0F};
+
+class volume_words {
+public:
+    auto add(
+        vec3i size
+    ) -> gfx::instance_corners {
+        const uint32 offset = static_cast<uint32>(words_.size());
+        sizes_.push_back({size, offset});
+        words_.resize(words_.size() + (::vw::content::bit_row_words(size.x) * size.y * size.z), 0U);
+        const vec4<uint32> packed = gfx::pack_model_volume(size, offset);
+        return {
+            .packed_size = static_cast<float32>(packed.x),
+            .word_offset = static_cast<float32>(offset),
+        };
+    }
+
+    auto fill(
+        std::size_t volume, vec3i cell
+    ) -> void {
+        const auto [size, offset] = sizes_[volume];
+        const uint32 row_words    = ::vw::content::bit_row_words(size.x);
+        const auto row = static_cast<std::size_t>(cell.y + (size.y * cell.z)) * row_words;
+        words_[offset + row + (static_cast<uint32>(cell.x) >> 5U)] |=
+            1U << (static_cast<uint32>(cell.x) & 31U);
+    }
+
+    [[nodiscard]] auto words() const -> std::span<const uint32> {
+        return words_;
+    }
+
+private:
+    std::vector<std::pair<vec3i, uint32>> sizes_;
+    std::vector<uint32> words_;
+};
+
+auto entry_of(
+    const mat4f& transform, gfx::instance_corners corners, vec4f grid = plain_grid
+) -> gfx::model_ray_entry {
+    const auto entry = gfx::model_ray_entry_of({.transform = transform, .corners = corners}, grid);
+    REQUIRE(entry.has_value());
+    return *entry;
+}
+
+auto hit_of(
+    const volume_words& volumes, const gfx::model_ray_entry& entry, vec3f origin, vec3f direction
+) -> std::optional<float32> {
+    return gfx::trace_model_volume(volumes.words(), entry.ray, origin, direction, 1000.0F);
+}
+
+}  // namespace
+
+TEST_CASE(
+    "a model volume packs its size and word offset the way the shader unpacks it", "[model_rays]"
+) {
+    const vec4<uint32> packed = gfx::pack_model_volume({3, 128, 77}, 4096);
+    CHECK(packed.y == 4096);
+    CHECK(gfx::model_volume_size(packed) == vec3i{3, 128, 77});
+}
+
+TEST_CASE(
+    "a ray stops at the first solid cell of a shifted model", "[model_rays]"
+) {
+    volume_words volumes;
+    const auto corners = volumes.add({4, 4, 4});
+    volumes.fill(0, {2, 1, 1});
+
+    const auto entry = entry_of(math::translation_matrix({10.0F, 0.0F, 0.0F}), corners);
+    CHECK(entry.low == vec3f{10.0F, 0.0F, 0.0F});
+    CHECK(entry.high == vec3f{14.0F, 4.0F, 4.0F});
+
+    const auto hit = hit_of(volumes, entry, {0.0F, 1.5F, 1.5F}, {1.0F, 0.0F, 0.0F});
+    REQUIRE(hit.has_value());
+    CHECK(*hit == Approx(12.0F));
+
+    CHECK_FALSE(hit_of(volumes, entry, {0.0F, 2.5F, 1.5F}, {1.0F, 0.0F, 0.0F}).has_value());
+    CHECK_FALSE(hit_of(volumes, entry, {0.0F, 1.5F, 1.5F}, {-1.0F, 0.0F, 0.0F}).has_value());
+    CHECK_FALSE(
+        gfx::trace_model_volume(
+            volumes.words(), entry.ray, {0.0F, 1.5F, 1.5F}, {1.0F, 0.0F, 0.0F}, 11.5F
+        )
+            .has_value()
+    );
+}
+
+TEST_CASE(
+    "distances stay in grid voxels when model voxels are smaller", "[model_rays]"
+) {
+    volume_words volumes;
+    const auto corners = volumes.add({8, 8, 8});
+    volumes.fill(0, {4, 4, 4});
+
+    const mat4f transform =
+        math::translation_matrix({5.0F, 0.0F, 0.0F}) * math::scale_matrix(vec3f{0.25F});
+    const vec4f grid{0.0F, 0.0F, 0.0F, 2.0F};
+    const auto entry = entry_of(transform, corners, grid);
+    CHECK(entry.low.x == Approx(10.0F));
+    CHECK(entry.high.x == Approx(14.0F));
+
+    const auto hit = hit_of(volumes, entry, {0.0F, 2.25F, 2.25F}, {1.0F, 0.0F, 0.0F});
+    REQUIRE(hit.has_value());
+    CHECK(*hit == Approx(12.0F));
+}
+
+TEST_CASE(
+    "a grid base and a turned model are honoured", "[model_rays]"
+) {
+    volume_words volumes;
+    const auto corners = volumes.add({2, 1, 6});
+    volumes.fill(0, {1, 0, 5});
+
+    const mat4f transform = math::translation_matrix({100.0F, 0.0F, 0.0F}) *
+        math::rotation_matrix_y(std::numbers::pi_v<float32> * 0.5F);
+    const vec4f grid{64.0F, 0.0F, 0.0F, 1.0F};
+    const auto entry = entry_of(transform, corners, grid);
+
+    const vec4f placed = transform * vec4f{1.5F, 0.5F, 5.5F, 1.0F};
+    const vec3f in_grid{placed.x - 64.0F, placed.y, placed.z};
+
+    const vec3f origin{in_grid.x, 10.0F, in_grid.z};
+    const auto hit = hit_of(volumes, entry, origin, {0.0F, -1.0F, 0.0F});
+    REQUIRE(hit.has_value());
+    CHECK(*hit == Approx(9.0F));
+
+    const vec4f empty = transform * vec4f{0.5F, 0.5F, 5.5F, 1.0F};
+    CHECK_FALSE(
+        hit_of(volumes, entry, {empty.x - 64.0F, 10.0F, empty.z}, {0.0F, -1.0F, 0.0F}).has_value()
+    );
+}
+
+TEST_CASE(
+    "a ray that starts inside the box walks from its own cell", "[model_rays]"
+) {
+    volume_words volumes;
+    const auto corners = volumes.add({6, 6, 6});
+    volumes.fill(0, {5, 3, 3});
+    volumes.fill(0, {0, 3, 3});
+
+    const auto entry = entry_of(mat4f{math::translation_matrix({0.0F, 0.0F, 0.0F})}, corners);
+    const auto hit   = hit_of(volumes, entry, {2.5F, 3.5F, 3.5F}, {1.0F, 0.0F, 0.0F});
+    REQUIRE(hit.has_value());
+    CHECK(*hit == Approx(2.5F));
+
+    const vec3f slanted = math::normalize(vec3f{1.0F, 1.0F, 0.0F});
+    CHECK_FALSE(hit_of(volumes, entry, {2.5F, 3.5F, 3.5F}, slanted).has_value());
+}
+
+TEST_CASE(
+    "the model tree returns the same nearest hit as testing every model", "[model_rays]"
+) {
+    volume_words volumes;
+    std::vector<gfx::model_ray_entry> entries;
+    std::mt19937 random{7};
+    std::uniform_real_distribution<float32> place{-60.0F, 60.0F};
+    std::uniform_int_distribution<int32> side{1, 6};
+
+    for (std::size_t i = 0; i < 97; ++i) {
+        const vec3i size{side(random), side(random), side(random)};
+        const auto corners = volumes.add(size);
+        for (int32 z = 0; z < size.z; ++z) {
+            for (int32 y = 0; y < size.y; ++y) {
+                for (int32 x = 0; x < size.x; ++x) {
+                    if (((x + y + z + static_cast<int32>(i)) % 3) == 0) {
+                        volumes.fill(i, {x, y, z});
+                    }
+                }
+            }
+        }
+        const mat4f transform =
+            math::translation_matrix({place(random), place(random), place(random)}) *
+            math::rotation_matrix_y(place(random) * 0.05F);
+        entries.push_back(entry_of(transform, corners));
+    }
+
+    gfx::model_ray_scene scene;
+    const uint32 depth = gfx::build_model_ray_scene(entries, scene);
+    CHECK(scene.models.size() == entries.size());
+    CHECK(depth < gfx::model_ray_stack);
+
+    std::size_t leaves = 0;
+    for (const gfx::gpu_model_node& node : scene.nodes) {
+        if (node.count > 0) {
+            leaves += node.count;
+            CHECK(node.count <= gfx::model_ray_leaf_models);
+            continue;
+        }
+        for (const uint32 child : {node.first, node.first + 1}) {
+            const gfx::gpu_model_node& inner = scene.nodes[child];
+            CHECK(inner.low.x >= node.low.x);
+            CHECK(inner.low.y >= node.low.y);
+            CHECK(inner.low.z >= node.low.z);
+            CHECK(inner.high.x <= node.high.x);
+            CHECK(inner.high.y <= node.high.y);
+            CHECK(inner.high.z <= node.high.z);
+        }
+    }
+    CHECK(leaves == entries.size());
+
+    std::uniform_real_distribution<float32> turn{-1.0F, 1.0F};
+    uint32 hits = 0;
+    for (int32 ray = 0; ray < 400; ++ray) {
+        const vec3f origin{place(random), place(random), place(random)};
+        const vec3f direction = math::normalize(vec3f{turn(random), turn(random), turn(random)});
+
+        std::optional<float32> nearest;
+        for (const gfx::model_ray_entry& entry : entries) {
+            const auto hit =
+                gfx::trace_model_volume(volumes.words(), entry.ray, origin, direction, 200.0F);
+            if (hit && (!nearest || *hit < *nearest)) {
+                nearest = hit;
+            }
+        }
+
+        const auto found =
+            gfx::trace_model_scene(scene, volumes.words(), origin, direction, 200.0F);
+        REQUIRE(found.has_value() == nearest.has_value());
+        if (found) {
+            ++hits;
+            CHECK(*found == Approx(*nearest));
+        }
+    }
+    CHECK(hits > 10);
+}
+
+TEST_CASE(
+    "an empty set of models is an empty tree", "[model_rays]"
+) {
+    gfx::model_ray_scene scene;
+    CHECK(gfx::build_model_ray_scene({}, scene) == 0);
+    CHECK(scene.nodes.empty());
+    CHECK_FALSE(
+        gfx::trace_model_scene(scene, {}, {0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, 10.0F).has_value()
+    );
+}

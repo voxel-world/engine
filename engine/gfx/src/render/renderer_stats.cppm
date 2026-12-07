@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import :render.gpu_timer;
 import :resource;
+import :render.model_ray_set;
 
 export namespace vw::gfx {
 
@@ -14,6 +15,7 @@ struct render_timing_stats {
     float32 mesh_sync_ms          = 0.0f;
     float32 occupancy_update_ms   = 0.0f;
     float32 light_map_ms          = 0.0f;
+    float32 model_rays_ms         = 0.0f;
     float32 buffer_pool_update_ms = 0.0f;
     float32 compute_cull_ms       = 0.0f;
 
@@ -34,6 +36,7 @@ struct renderer_stats {
     occupancy_stats occupancy;
     model_occupancy_stats model_volumes;
     light_map_stats light_map;
+    model_ray_stats model_rays;
     render_timing_stats timing;
 };
 }  // namespace vw::gfx

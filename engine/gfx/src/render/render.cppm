@@ -7,6 +7,7 @@ export import :render.gbuffer;
 export import :render.lighting_pass;
 export import :render.temporal_aa;
 export import :render.voxel_rays;
+export import :render.model_ray_set;
 export import :render.frame_probe;
 export import :render.cull_pipeline;
 export import :render.occluder_pass;

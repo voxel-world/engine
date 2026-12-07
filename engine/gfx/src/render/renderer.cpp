@@ -83,14 +83,15 @@ renderer::renderer(
         *context_, descriptor_pool_, uniform_descriptor_set_layout_, swapchain_extent_
     );
     model_volumes_ = std::make_unique<model_occupancy_buffer>(*context_);
-    occupancy_ = std::make_unique<occupancy_clipmap>(*context_, descriptor_pool_, *model_volumes_);
-    light_map_ = std::make_unique<light_map>(*context_, descriptor_pool_);
-    rays_      = std::make_unique<voxel_rays>(
+    occupancy_  = std::make_unique<occupancy_clipmap>(*context_, descriptor_pool_, *model_volumes_);
+    light_map_  = std::make_unique<light_map>(*context_, descriptor_pool_);
+    model_rays_ = std::make_unique<model_ray_set>(*context_, deletion_queue_, descriptor_pool_);
+    rays_       = std::make_unique<voxel_rays>(
         *context_,
         descriptor_pool_,
         uniform_descriptor_set_layout_,
         occupancy_->get_descriptor_set_layout(),
-        point_lights_descriptor_set_layout_,
+        model_rays_->get_layout(),
         swapchain_extent_
     );
     create_graphics_pipeline();
@@ -249,6 +250,7 @@ renderer::~renderer() {
     occupancy_view_.reset();
     lighting_.reset();
     rays_.reset();
+    model_rays_.reset();
     taa_.reset();
     light_map_.reset();
     occupancy_.reset();
@@ -739,6 +741,14 @@ auto renderer::render(
         });
         gpu_timer_->end(cmd, gpu_stage::buffer_upload);
     });
+
+    stats_.timing.model_rays_ms = measure_ms([&] {
+        const vec4f grid = grid_push_();
+        const vec3f eye  = (camera.get_position() - vec3f{grid.x, grid.y, grid.z}) * grid.w;
+        combined_buffer_pool_->collect_model_volumes(world, model_volume_instances_);
+        model_rays_->update(model_volume_instances_, grid, eye, current_frame_);
+    });
+    stats_.model_rays           = model_rays_->get_stats();
 
     stats_.timing.light_gather_ms = measure_ms([&] {
         light_sources_->update(
@@ -2191,7 +2201,7 @@ auto renderer::trace_rays_() -> uint32 {
     const voxel_rays_sets sets{
         .uniform   = descriptor_sets_[current_frame_],
         .occupancy = occupancy_->get_descriptor_set(current_frame_),
-        .lights    = light_sources_->get_descriptor_set(current_frame_),
+        .models    = model_rays_->get_set(current_frame_),
     };
     auto cmd = command_buffers_[current_frame_];
 

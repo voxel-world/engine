@@ -132,15 +132,15 @@
 
 Проходы `sun_rays.comp`, `ao_rays.comp` и `ray_denoise.comp` (`voxel_rays`,
 `render/voxel_rays.cppm/.cpp`) делят одну раскладку конвейера; общее объявление —
-`shaders/include/ray_frame.glsl`. Набор источников привязан как `set = 3`
-(`voxel_rays_sets::lights`), но проходами не объявлен.
+`shaders/include/ray_frame.glsl`. Набор 3 — модели для лучей (`voxel_rays_sets::models`),
+его объявляет только `sun_rays.comp`.
 
 | Набор | C++ | GLSL |
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
 | 1 | `voxel_rays::write_sets_`, по набору на слот истории (`sampled_bindings` 9, `storage_bindings` 5): 0 глубина, 1 нормаль, 2 motion (`eShaderReadOnlyOptimal`); 3 сырая тень, 4 сырое AO, 5 прошлая история, 6 прошлая глубина истории, 7 своя история, 8 своя глубина истории (выборка, `eGeneral`); 9 сырая тень, 10 сырое AO, 11 своя история, 12 своя глубина истории, 13 итог (запись, `eGeneral`) | `depthMap` … `depthNow`, `sunTracedOut` … `denoisedOut` |
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра | `occupancy.glsl` с `OCCUPANCY_SET 2` |
-| 3 | набор источников и пятен кадра | не объявлен |
+| 3 | `model_ray_set::get_set` кадра | `model_rays.glsl` с `MODEL_RAYS_SET 3` (только `sun_rays.comp`) |
 | push | `voxel_rays_push` (48 байт): `extent.xy` — размер кадра, `.z` — номер кадра лучей, `.w` — `ray_flags` (1 солнце, 2 AO, 4 без шумоподавления, 8 история пуста, 16 пространственный фильтр, 32 `sun_idle` — ключевой свет тёмный, луч солнца не пускается, история солнца держится, 64 `sun_fresh` — свет повернулся, история солнца заменяется лучом этого кадра); `light.xyz` — направление на ключевой свет, `.w` — косинус радиуса диска; `reach` — дальность луча солнца и AO в вокселях, предел длины истории в кадрах, `2·tan` радиуса диска | `RayPush` |
 
 | Цель | Формат | Каналы |

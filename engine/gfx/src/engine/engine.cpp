@@ -596,6 +596,16 @@ auto engine::write_bench_report_(
         light_bake.second
     );
 
+    const auto& model_rays = renderer_->get_stats().model_rays;
+    std::format_to(
+        std::back_inserter(report_text),
+        "model rays: {} models, {} nodes, depth {}, {:.3f} ms\n",
+        model_rays.models,
+        model_rays.nodes,
+        model_rays.depth,
+        renderer_->get_stats().timing.model_rays_ms
+    );
+
     const auto& cull = renderer_->get_stats().combined_buffers.chunk_cull;
     std::format_to(
         std::back_inserter(report_text),
