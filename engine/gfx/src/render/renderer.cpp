@@ -755,7 +755,11 @@ auto renderer::render(
             world, occupancy_->centre_voxel(), occupancy_->packed_changes(), light_source_look_
         );
         light_sources_->record_uploads(cmd, current_frame_);
-        blob_buffer_->update(world, current_frame_);
+        if (shading_parts_.blob_shadows) {
+            blob_buffer_->update(world, current_frame_);
+        } else {
+            blob_buffer_->clear();
+        }
     });
 
     stats_.timing.grass_prepare_ms = measure_ms([&] {

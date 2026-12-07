@@ -97,7 +97,7 @@ testbed_app::testbed_app(
     parts.corners      = !skips("corners");
     parts.sky_light    = !skips("sky");
     parts.point_lights = !skips("lights");
-    parts.blob_shadows = !skips("blobs");
+    parts.blob_shadows = parts.blob_shadows && !skips("blobs");
 
     if (const auto tile = args.count("--cluster-tile", 0); tile > 0) {
         renderer.get_cluster_settings().tile_size = tile;

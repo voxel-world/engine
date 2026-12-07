@@ -90,6 +90,9 @@ public:
     );
 
     auto update(world_type& world, uint32 frame_index) -> void;
+    auto clear() -> void {
+        blobs_.clear();
+    }
 
     [[nodiscard]] auto get_blobs() const -> std::span<const blob_data> {
         return blobs_;

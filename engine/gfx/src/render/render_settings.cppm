@@ -232,7 +232,7 @@ struct shading_parts {
     bool corners      = true;
     bool sky_light    = true;
     bool point_lights = true;
-    bool blob_shadows = true;
+    bool blob_shadows = false;
 
     static constexpr uint32 skips_corners      = 1U << 0U;
     static constexpr uint32 skips_sky_light    = 1U << 1U;
