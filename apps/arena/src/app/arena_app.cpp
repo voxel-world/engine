@@ -30,7 +30,7 @@ auto player_shadow() -> ecs::blob_shadow_component {
 }  // namespace
 
 arena_app::arena_app(
-    gfx::engine& eng, task_executor& executor, std::optional<arena_shot> shot
+    gfx::engine& eng, task_executor& executor, std::optional<arena_shot> shot, bool light_corner
 )
     : app{eng}
     , executor_{&executor}
@@ -139,7 +139,7 @@ arena_app::arena_app(
     const auto result = setup_world_grid(get_engine().get_world(), *executor_);
     generator_params_ = result.generator_params;
 
-    ground_.emplace(world, vec2i{0, 0});
+    ground_.emplace(world, vec2i{0, 0}, light_corner);
     const vec2f post = ground_->player_post();
 
     session_.emplace(
