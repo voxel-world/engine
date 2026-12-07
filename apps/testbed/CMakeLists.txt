@@ -31,6 +31,7 @@ target_sources(${PROJECT_NAME}
             src/scenes/terrain_lab.cppm
             src/scenes/visual_bounds.cppm
             src/scenes/corridors.cppm
+            src/scenes/lit_corridor.cppm
             src/scenes/turning_model.cppm
     PRIVATE
         src/main.cpp
@@ -56,6 +57,7 @@ target_sources(${PROJECT_NAME}
         src/scenes/terrain_lab.cpp
         src/scenes/visual_bounds.cpp
         src/scenes/corridors.cpp
+        src/scenes/lit_corridor.cpp
         src/scenes/turning_model.cpp
 )
 

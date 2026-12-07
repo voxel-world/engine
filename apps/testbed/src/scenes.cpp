@@ -20,7 +20,7 @@ constexpr auto entry_for(
             }};
 }
 
-const std::array<scene_entry, 15> scene_table{{
+const std::array<scene_entry, 16> scene_table{{
     entry_for<terrain_scene>("terrain"),
     entry_for<voxel_edits_scene>("voxel-edits"),
     entry_for<lamp_edits_scene>("lamp-edits"),
@@ -35,6 +35,7 @@ const std::array<scene_entry, 15> scene_table{{
     entry_for<terrain_lab_scene>("terrain-lab"),
     entry_for<visual_bounds_scene>("visual-bounds"),
     entry_for<corridors_scene>("corridors"),
+    entry_for<lit_corridor_scene>("lit-corridor"),
     entry_for<turning_model_scene>("turning-model"),
 }};
 
