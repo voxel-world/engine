@@ -287,6 +287,43 @@ auto debug_window::render_lights_panel() -> void {
         ImGui::TreePop();
     }
 
+    if (ImGui::TreeNode("Shadow atlas")) {
+        const shadow_atlas_stats& shadows = renderer.get_stats().shadows;
+        ImGui::Text(
+            "placed %u of %u, by size %u / %u / %u / %u",
+            shadows.placed,
+            shadows.wanted,
+            shadows.by_class[0],
+            shadows.by_class[1],
+            shadows.by_class[2],
+            shadows.by_class[3]
+        );
+        ImGui::Text(
+            "with objects %u, waiting %u, evicted %u, free cells %u",
+            shadows.with_objects,
+            shadows.waiting,
+            shadows.evicted,
+            shadows.free_cells
+        );
+        ImGui::Text(
+            "traces %u world, %u objects, %llu texels",
+            shadows.world_jobs,
+            shadows.objects_jobs,
+            static_cast<unsigned long long>(shadows.texels_traced)
+        );
+
+        shadow_settings& settings = renderer.get_shadow_settings();
+        ImGui::SliderFloat("reach##shadows", &settings.reach, 64.0f, 512.0f, "%.0f");
+        int budget = static_cast<int>(settings.texel_budget >> 10U);
+        if (ImGui::SliderInt("budget, K texels##shadows", &budget, 64, 4096)) {
+            settings.texel_budget = static_cast<uint32>(budget) << 10U;
+        }
+        if (reset_button("reset##shadows")) {
+            settings = shadow_settings{};
+        }
+        ImGui::TreePop();
+    }
+
     ImGui::PopItemWidth();
 }
 

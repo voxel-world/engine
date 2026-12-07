@@ -192,6 +192,9 @@ public:
     [[nodiscard]] auto get_debug_view() const -> debug_view;
 
     [[nodiscard]] auto get_light_source_stats() const -> light_source_stats;
+    [[nodiscard]] auto get_shadow_settings() -> shadow_settings& {
+        return shadow_atlas_->get_settings();
+    }
 
     [[nodiscard]] auto get_mesh_pool() -> mesh_pool& {
         return mesh_pool_;
@@ -474,6 +477,8 @@ private:
     std::unique_ptr<voxel_rays> rays_;
     std::unique_ptr<model_ray_set> model_rays_;
     std::vector<model_volume_instance> model_volume_instances_;
+    std::unique_ptr<shadow_atlas> shadow_atlas_;
+    std::vector<shadow_object> shadow_objects_;
     ray_settings ray_settings_;
     uint32 ray_frame_ = 0;
     bool rays_fresh_  = true;

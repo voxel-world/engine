@@ -16,6 +16,8 @@ export import :resource.model_occupancy;
 export import :resource.occupancy_clipmap;
 export import :resource.emitter_tree;
 export import :resource.light_source_pool;
+export import :resource.shadow_tiles;
+export import :resource.shadow_atlas;
 export import :resource.light_map;
 
 import std;

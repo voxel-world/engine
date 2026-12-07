@@ -103,13 +103,28 @@
 | 0 | кадровый uniform | `UniformBufferObject` |
 | 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight` |
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра (`lighting_sets::occupancy`) | `occupancy.glsl` с `OCCUPANCY_SET 2`; `lightFieldSolid` |
-| 4, 5 | пустые раскладки | не объявлены |
 | 3 | набор источников и пятен | `world_lighting.glsl`, `light_pool.glsl` |
+| 4 | `shadow_atlas::get_sampled_set` кадра (`lighting_sets::shadows`): 0 атлас (`eGeneral`, выборка), 1 плитки `gpu_shadow_tile` | `shadow_atlas.glsl` с `SHADOW_ATLAS_SET 4`: `shadowAtlas`, `shadowTiles` |
+| 5 | пустая раскладка | не объявлен |
 | 6 | `light_map::get_set` | `skyTable`, `skyAtlas`, `blockTable`, `blockAtlas` (`light_field.glsl`) |
 | push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — какие лучи посчитаны в этом кадре (бит 0 солнце, 1 AO; `trace_rays_` ↔ `LIGHT_SUN_RAYS`/`LIGHT_AO_RAYS`), `rays.x` — сила лучевого AO | `LightingPush` |
 
-Раскладки наборов 0, 2, 3 и 6 видимы стадии compute; барьер `light_grid` после
+Раскладки наборов 0, 2, 3, 4 и 6 видимы стадии compute; барьер `light_grid` после
 отсева ждёт и фрагментную, и вычислительную стадию.
+
+## Трассировка атласа теней
+
+| Набор | C++ | GLSL (`shadow_trace.comp`) |
+|---|---|---|
+| 0 | кадровый uniform | `UniformBufferObject` (`light_grid`, `occupancy_base`) |
+| 1 | `shadow_atlas::trace_sets_` кадра: 0 атлас (`eGeneral`, запись `r16`), 1 задания `gpu_shadow_job`, 2 блоки `gpu_shadow_block` | `shadowAtlasOut`, `shadowJobs`, `shadowBlocks` |
+| 2 | `occupancy_clipmap::get_descriptor_set` кадра | `occupancy.glsl` с `OCCUPANCY_SET 2` |
+| 3 | `model_ray_set::get_set` кадра | `model_rays.glsl` с `MODEL_RAYS_SET 3` |
+
+Рабочая группа 8×8 — блок `shadow_trace_block`; `dispatch(число блоков, 1, 1)`.
+Атлас всё время в `eGeneral`: `record_trace` один раз переводит его из `eUndefined`,
+ставит барьер чтения → записи перед трассировкой и записи → чтения (compute и
+fragment) после неё. Трассировка идёт после отсева источников и до лучей кадра.
 
 ## Временное сглаживание
 

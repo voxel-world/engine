@@ -110,6 +110,10 @@ public:
     ) const -> vk::DescriptorSet {
         return sets_[frame];
     }
+    [[nodiscard]] auto entries() const -> std::span<const model_ray_entry> {
+        return entries_;
+    }
+
     [[nodiscard]] auto get_stats() const -> const model_ray_stats& {
         return stats_;
     }

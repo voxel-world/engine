@@ -1,0 +1,86 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+
+#define MODEL_RAYS_SET 3
+#include "model_rays.glsl"
+
+#include "shadow_atlas.glsl"
+
+struct ShadowJob {
+    vec3 origin;
+    float range;
+    vec3 skipLow;
+    uint place;
+    vec3 skipHigh;
+    uint layer;
+};
+
+layout(set = 1, binding = 0, r16) uniform writeonly image2DArray shadowAtlasOut;
+
+layout(set = 1, binding = 1, std430) readonly buffer ShadowJobs {
+    ShadowJob items[];
+} shadowJobs;
+
+layout(set = 1, binding = 2, std430) readonly buffer ShadowBlocks {
+    uvec2 items[];
+} shadowBlocks;
+
+float boxExit(vec3 origin, vec3 direction, vec3 low, vec3 high) {
+    float leaves = 1.0e30;
+    for (int axis = 0; axis < 3; ++axis) {
+        float along = direction[axis];
+        if (along == 0.0) {
+            continue;
+        }
+        float wall = along > 0.0 ? high[axis] : low[axis];
+        leaves     = min(leaves, (wall - origin[axis]) / along);
+    }
+    return max(leaves, 0.0);
+}
+
+void main() {
+    uvec2 block   = shadowBlocks.items[gl_WorkGroupID.x];
+    ShadowJob job = shadowJobs.items[block.x];
+    ivec3 place   = shadowPlace(job.place);
+
+    ivec2 local = (ivec2(int(block.y & 0xFFFFu), int(block.y >> 16u)) * 8) +
+                  ivec2(gl_LocalInvocationID.xy);
+    if (any(greaterThanEqual(local, ivec2(place.z)))) {
+        return;
+    }
+
+    vec3 direction = octahedralDecode((((vec2(local) + 0.5) / float(place.z)) * 2.0) - 1.0);
+    vec3 origin    = job.origin - (ubo.light_grid.xyz * ubo.light_grid.w);
+
+    float hit = job.range;
+    if (job.layer == SHADOW_LAYER_WORLD) {
+        bool inside = all(greaterThanEqual(job.origin, job.skipLow)) &&
+                      all(lessThanEqual(job.origin, job.skipHigh));
+        float skip  = inside ? min(boxExit(job.origin, direction, job.skipLow, job.skipHigh), job.range)
+                             : 0.0;
+        if (skip < job.range) {
+            OccupancyHit found = marchOccupancy(
+                ubo.occupancy_base.xyz, origin + (direction * skip), direction, job.range - skip, 0
+            );
+            if (found.found) {
+                hit = skip + found.distance;
+            }
+        }
+    } else {
+        float model = traceModelRays(origin, direction, job.range);
+        if (model >= 0.0) {
+            hit = model;
+        }
+    }
+
+    imageStore(
+        shadowAtlasOut, ivec3(place.xy + local, int(job.layer)),
+        vec4(clamp(hit / job.range, 0.0, 1.0))
+    );
+}

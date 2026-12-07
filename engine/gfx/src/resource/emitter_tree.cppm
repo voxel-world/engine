@@ -22,6 +22,7 @@ struct emitter_cluster {
     vec3i low{};
     vec3i high{};
     vec3f weighted{};
+    vec3f facing{};
     float32 power   = 0.0F;
     uint32 voxels   = 0;
     uint8 brightest = 0;
@@ -35,8 +36,9 @@ struct emitter_cluster {
     }
 
     [[nodiscard]] auto density() const -> float32;
+    [[nodiscard]] auto emission_point() const -> vec3f;
 
-    auto add_voxel(vec3i cell, uint8 level) -> void;
+    auto add_voxel(vec3i cell, uint8 level, vec3i open = {}) -> void;
     auto merge(const emitter_cluster& other) -> void;
 
     auto operator==(const emitter_cluster&) const -> bool = default;

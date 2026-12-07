@@ -20,6 +20,7 @@ struct render_timing_stats {
     float32 compute_cull_ms       = 0.0f;
 
     float32 light_gather_ms  = 0.0f;
+    float32 shadow_plan_ms   = 0.0f;
     float32 grass_prepare_ms = 0.0f;
     float32 light_cull_ms    = 0.0f;
 
@@ -37,6 +38,7 @@ struct renderer_stats {
     model_occupancy_stats model_volumes;
     light_map_stats light_map;
     model_ray_stats model_rays;
+    shadow_atlas_stats shadows;
     render_timing_stats timing;
 };
 }  // namespace vw::gfx
