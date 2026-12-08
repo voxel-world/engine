@@ -192,6 +192,7 @@ public:
     [[nodiscard]] auto get_debug_view() const -> debug_view;
 
     [[nodiscard]] auto get_light_source_stats() const -> light_source_stats;
+    [[nodiscard]] auto get_static_emitter_stats() const -> static_emitter_stats;
 
     [[nodiscard]] auto get_mesh_pool() -> mesh_pool& {
         return mesh_pool_;
@@ -446,6 +447,7 @@ private:
     std::unique_ptr<combined_buffer_pool_type> combined_buffer_pool_;
 
     std::unique_ptr<light_source_pool> light_sources_;
+    std::unique_ptr<static_emitter_set> static_emitters_;
     std::unique_ptr<light_grid> light_grid_;
     std::unique_ptr<blob_buffer> blob_buffer_;
 

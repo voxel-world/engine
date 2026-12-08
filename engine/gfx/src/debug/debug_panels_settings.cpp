@@ -259,31 +259,28 @@ auto debug_window::render_lights_panel() -> void {
     );
 
     if (ImGui::TreeNode("Light sources")) {
-        const light_source_stats sources = renderer.get_light_source_stats();
+        const static_emitter_stats emitters = renderer.get_static_emitter_stats();
         ImGui::Text(
-            "clusters %u in %u lit of %u chunks",
-            sources.clusters,
-            sources.lit_chunks,
-            sources.chunks
+            "emitter faces %u, nodes %u in %u lit of %u chunks",
+            emitters.faces,
+            emitters.nodes,
+            emitters.lit_chunks,
+            emitters.chunks
         );
         ImGui::Text(
-            "lit chunks by level %u / %u / %u / %u, entity lights %u",
-            sources.chunks_at_level[0],
-            sources.chunks_at_level[1],
-            sources.chunks_at_level[2],
-            sources.chunks_at_level[3],
-            sources.dynamic_lights
-        );
-        ImGui::Text(
-            "records %u of %u, uploaded %u", sources.span, sources.capacity, sources.uploaded
+            "spans %u nodes, %u faces, uploaded %u",
+            emitters.node_span,
+            emitters.face_span,
+            emitters.uploaded
         );
         ImGui::Text(
             "building %u, waiting %u, built %llu, pages scanned %llu",
-            sources.building,
-            sources.waiting,
-            static_cast<unsigned long long>(sources.built),
-            static_cast<unsigned long long>(sources.pages_scanned)
+            emitters.building,
+            emitters.waiting,
+            static_cast<unsigned long long>(emitters.built),
+            static_cast<unsigned long long>(emitters.pages_scanned)
         );
+        ImGui::Text("entity lights %u", renderer.get_light_source_stats().dynamic_lights);
         ImGui::TreePop();
     }
 

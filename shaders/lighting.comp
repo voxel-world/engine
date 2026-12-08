@@ -20,6 +20,9 @@ bool lightFieldSolid(ivec3 voxel) {
 #include "world_lighting.glsl"
 #include "voxel_ray_zone.glsl"
 
+#define LIGHT_TREE_SET 4
+#include "light_tree.glsl"
+
 layout(set = 1, binding = 0) uniform sampler2D gAlbedo;
 layout(set = 1, binding = 1) uniform sampler2D gNormal;
 layout(set = 1, binding = 2) uniform sampler2D gShading;
@@ -51,6 +54,10 @@ const uint VIEW_MOTION            = 13u;
 const uint VIEW_SUN_SHADOW        = 14u;
 const uint VIEW_RAY_OCCLUSION     = 15u;
 const uint VIEW_SOURCE_LIGHT      = 16u;
+const uint VIEW_EMITTER_ESTIMATE  = 17u;
+const uint VIEW_EMITTER_EXACT     = 18u;
+
+const int EMITTER_ESTIMATE_SAMPLES = 16;
 
 const float MOTION_SHOWN_SCALE = 64.0;
 
@@ -62,6 +69,24 @@ vec3 marked(uint code, vec3 normal) {
     float facet = 0.7 + (0.3 * normal.y);
     vec3 hue    = 0.5 + (0.5 * cos(6.2832 * ((float(code) * 0.381966) + vec3(0.0, 0.33, 0.67))));
     return (code == 0u ? vec3(0.5) : hue) * facet;
+}
+
+vec3 emitterShown(float light) {
+    return vec3(1.0 - exp(-light * 4.0));
+}
+
+float emitterEstimate(vec3 point, vec3 normal, ivec2 pixel) {
+    uint random = lightRandomSeed(
+        uint(pixel.x), uint(pixel.y), floatBitsToUint(ubo.jitter.x) ^ floatBitsToUint(ubo.jitter.y)
+    );
+    float sum = 0.0;
+    for (int draw = 0; draw < EMITTER_ESTIMATE_SAMPLES; ++draw) {
+        LightTreeSample picked = sampleLightTree(point, normal, LIGHT_TREE_FALLOFF, random);
+        if (picked.found) {
+            sum += picked.light / picked.pdf;
+        }
+    }
+    return sum / float(EMITTER_ESTIMATE_SAMPLES);
 }
 
 vec4 lightPixel(ivec2 pixel, float depth) {
@@ -77,6 +102,14 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     vec3 eyeTo     = eyeOffsetOf(pixel, depth, push.extent.xy);
     vec3 fragPos   = ubo.viewPos + (mat3(ubo.inverse_view) * eyeTo);
     float viewDepth = -eyeTo.z;
+
+    if (ubo.debug_view == VIEW_EMITTER_ESTIMATE || ubo.debug_view == VIEW_EMITTER_EXACT) {
+        vec3 receiver = (fragPos * ubo.light_grid.w) + (normal * 0.01);
+        float light   = ubo.debug_view == VIEW_EMITTER_EXACT
+                            ? lightTreeExact(receiver, normal, LIGHT_TREE_FALLOFF)
+                            : emitterEstimate(receiver, normal, pixel);
+        return shown(emitterShown(light));
+    }
 
     uint skips = ubo.shading_skips.x;
 

@@ -128,12 +128,10 @@ renderer::renderer(
     );
 
     light_sources_ = std::make_unique<light_source_pool>(
-        *context_,
-        deletion_queue_,
-        jobs,
-        catalog,
-        descriptor_pool_,
-        point_lights_descriptor_set_layout_
+        *context_, deletion_queue_, descriptor_pool_, point_lights_descriptor_set_layout_
+    );
+    static_emitters_ = std::make_unique<static_emitter_set>(
+        *context_, deletion_queue_, jobs, catalog, descriptor_pool_
     );
 
     const std::span<const vk::DescriptorSet> light_sets = light_sources_->get_sets();
@@ -205,6 +203,7 @@ renderer::renderer(
             .vacant    = vacant_descriptor_set_layout_,
             .occupancy = occupancy_->get_descriptor_set_layout(),
             .lights    = point_lights_descriptor_set_layout_,
+            .emitters  = static_emitters_->get_layout(),
             .light_map = light_map_->get_layout(),
         }
     );
@@ -242,8 +241,8 @@ auto renderer::bind_lighting_inputs_() -> void {
 
 renderer::~renderer() {
     mesh_pool_.stop_gen_threads();
-    if (light_sources_ != nullptr) {
-        light_sources_->stop();
+    if (static_emitters_ != nullptr) {
+        static_emitters_->stop();
     }
     wait_idle();
 
@@ -269,6 +268,7 @@ renderer::~renderer() {
     light_grid_.reset();
     blob_buffer_.reset();
     light_sources_.reset();
+    static_emitters_.reset();
 
     cleanup_imgui();
 
@@ -526,6 +526,10 @@ auto renderer::get_light_source_stats() const -> light_source_stats {
     return light_sources_ ? light_sources_->get_stats() : light_source_stats{};
 }
 
+auto renderer::get_static_emitter_stats() const -> static_emitter_stats {
+    return static_emitters_ ? static_emitters_->get_stats() : static_emitter_stats{};
+}
+
 auto renderer::get_ambient_settings() -> ambient_settings& {
     return ambient_settings_;
 }
@@ -751,7 +755,9 @@ auto renderer::render(
     stats_.model_rays           = model_rays_->get_stats();
 
     stats_.timing.light_gather_ms = measure_ms([&] {
-        light_sources_->update(world, occupancy_->centre_voxel(), occupancy_->packed_changes());
+        static_emitters_->update(world, occupancy_->centre_voxel(), occupancy_->packed_changes());
+        static_emitters_->record_uploads(cmd, current_frame_);
+        light_sources_->update(world);
         light_sources_->record_uploads(cmd, current_frame_);
         if (shading_parts_.blob_shadows) {
             blob_buffer_->update(world, current_frame_);
@@ -2156,6 +2162,7 @@ auto renderer::render_deferred_(
                 .uniform   = descriptor_sets_[current_frame_],
                 .occupancy = occupancy_->get_descriptor_set(current_frame_),
                 .lights    = light_sources_->get_descriptor_set(current_frame_),
+                .emitters  = static_emitters_->get_set(current_frame_),
                 .light_map = light_map_->get_set(),
             },
             lighting_push{

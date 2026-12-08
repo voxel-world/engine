@@ -6,8 +6,6 @@ import vw.core;
 namespace vw::gfx {
 namespace {
 
-constexpr float32 full_emission = 255.0F;
-
 constexpr auto level_offset(
     uint32 level
 ) -> uint32 {
@@ -27,32 +25,22 @@ auto cell_index(
     return static_cast<uint32>(cell.x + (side * (cell.y + (side * cell.z))));
 }
 
-auto is_open(
-    vw::content::model_view voxels, vec3i cell, const emitter_neighbours& beside
+auto face_is_open(
+    vw::content::model_view voxels,
+    vec3i cell,
+    spatial::cube::face face,
+    const emitter_neighbours& beside
 ) -> bool {
-    for (const spatial::cube::face face : spatial::cube::faces) {
-        const vec3i next   = cell + spatial::cube::normal_offset(face);
-        const bool outside = next.x < 0 || next.y < 0 || next.z < 0 ||
-            next.x >= emitter_chunk_side || next.y >= emitter_chunk_side ||
-            next.z >= emitter_chunk_side;
-
-        if (!outside) {
-            if (voxels.voxel_at(next).is_empty()) {
-                return true;
-            }
-            continue;
-        }
-
-        const vw::content::face_occupancy* across = beside[face];
-        if (across == nullptr) {
-            return true;
-        }
-        const vec2i on_plane = spatial::cube::project_onto_face_plane(face, cell);
-        if (!across->test(on_plane.x, on_plane.y)) {
-            return true;
-        }
+    const vec3i next   = cell + spatial::cube::normal_offset(face);
+    const bool outside = next.x < 0 || next.y < 0 || next.z < 0 || next.x >= emitter_chunk_side ||
+        next.y >= emitter_chunk_side || next.z >= emitter_chunk_side;
+    if (!outside) {
+        return voxels.voxel_at(next).is_empty();
     }
-    return false;
+
+    const vw::content::face_occupancy* across = beside[face];
+    const vec2i on_plane                      = spatial::cube::project_onto_face_plane(face, cell);
+    return across == nullptr || !across->test(on_plane.x, on_plane.y);
 }
 
 auto make_border_pages() -> emitter_page_mask {
@@ -83,35 +71,53 @@ auto same_channel(
 
 }  // namespace
 
-auto emitter_cluster::density() const -> float32 {
-    const vec3i size = high - low;
-    const auto volume =
-        static_cast<float32>(size.x) * static_cast<float32>(size.y) * static_cast<float32>(size.z);
-    return volume > 0.0F ? static_cast<float32>(voxels) / volume : 0.0F;
+auto pack_emitter_face(
+    const emitter_face& face
+) -> uint32 {
+    return static_cast<uint32>(face.cell.x) | (static_cast<uint32>(face.cell.y) << 6U) |
+        (static_cast<uint32>(face.cell.z) << 12U) | (static_cast<uint32>(face.facing) << 18U) |
+        (static_cast<uint32>(face.level) << 21U);
 }
 
-auto emitter_cluster::add_voxel(
-    vec3i cell, uint8 level
+auto unpack_emitter_face(
+    uint32 packed
+) -> emitter_face {
+    return {
+        .cell =
+            {static_cast<int32>(packed & 63U),
+             static_cast<int32>((packed >> 6U) & 63U),
+             static_cast<int32>((packed >> 12U) & 63U)},
+        .facing = static_cast<spatial::cube::face>((packed >> 18U) & 7U),
+        .level  = static_cast<uint8>((packed >> 21U) & 255U),
+    };
+}
+
+auto emitter_cluster::total_power() const -> float32 {
+    float32 sum = 0.0F;
+    for (const float32 value : power) {
+        sum += value;
+    }
+    return sum;
+}
+
+auto emitter_cluster::add_face(
+    const emitter_face& face
 ) -> void {
-    const vec3i next = cell + vec3i{1, 1, 1};
-    if (voxels == 0) {
-        low  = cell;
+    const vec3i next = face.cell + vec3i{1, 1, 1};
+    if (faces == 0) {
+        low  = face.cell;
         high = next;
     } else {
-        low  = {std::min(low.x, cell.x), std::min(low.y, cell.y), std::min(low.z, cell.z)};
+        low = {
+            std::min(low.x, face.cell.x), std::min(low.y, face.cell.y), std::min(low.z, face.cell.z)
+        };
         high = {std::max(high.x, next.x), std::max(high.y, next.y), std::max(high.z, next.z)};
     }
 
-    const float32 strength = static_cast<float32>(level) / full_emission;
-    const vec3f middle{
-        static_cast<float32>(cell.x) + 0.5F,
-        static_cast<float32>(cell.y) + 0.5F,
-        static_cast<float32>(cell.z) + 0.5F,
-    };
-    weighted  = weighted + (middle * strength);
-    power     = power + strength;
-    brightest = std::max(brightest, level);
-    ++voxels;
+    power[static_cast<std::size_t>(face.facing)] +=
+        static_cast<float32>(face.level) / full_emission;
+    brightest = std::max(brightest, face.level);
+    ++faces;
 }
 
 auto emitter_cluster::merge(
@@ -133,9 +139,11 @@ auto emitter_cluster::merge(
         std::max(high.y, other.high.y),
         std::max(high.z, other.high.z)
     };
-    weighted  = weighted + other.weighted;
-    power     = power + other.power;
+    for (std::size_t direction = 0; direction < power.size(); ++direction) {
+        power[direction] += other.power[direction];
+    }
     brightest = std::max(brightest, other.brightest);
+    faces += other.faces;
     voxels += other.voxels;
 }
 
@@ -181,7 +189,7 @@ auto emitter_changed_pages(
     return changed;
 }
 
-emitter_tree::emitter_tree() : clusters_(cluster_total) {}
+emitter_tree::emitter_tree() : clusters_(cluster_total), faces_(emitter_page_count) {}
 
 auto emitter_tree::rebuild(
     vw::content::model_view voxels,
@@ -193,7 +201,11 @@ auto emitter_tree::rebuild(
     if (size.x != emitter_chunk_side || size.y != emitter_chunk_side ||
         size.z != emitter_chunk_side) {
         std::ranges::fill(clusters_, emitter_cluster{});
-        counts_ = {};
+        for (std::vector<uint32>& page : faces_) {
+            page.clear();
+        }
+        counts_     = {};
+        face_count_ = 0;
         return 0;
     }
 
@@ -226,14 +238,27 @@ auto emitter_tree::count(
     return counts_[index];
 }
 
+auto emitter_tree::faces(
+    uint32 page
+) const -> std::span<const uint32> {
+    return faces_[page];
+}
+
+auto emitter_tree::face_count() const -> uint32 {
+    return face_count_;
+}
+
 auto emitter_tree::scan_page_(
     vw::content::model_view voxels,
     const material_levels& emission,
     const emitter_neighbours& beside,
     vec3i page
 ) -> void {
-    emitter_cluster& cluster = clusters_[emitter_page_index(page)];
+    const uint32 index       = emitter_page_index(page);
+    emitter_cluster& cluster = clusters_[index];
+    std::vector<uint32>& out = faces_[index];
     cluster                  = {};
+    out.clear();
 
     const auto view      = voxels.page_at(page);
     const auto materials = view.materials;
@@ -259,8 +284,18 @@ auto emitter_tree::scan_page_(
                 }
 
                 const vec3i cell = (page * emitter_page_side) + vec3i{lx, ly, lz};
-                if (is_open(voxels, cell, beside)) {
-                    cluster.add_voxel(cell, level);
+                bool lit         = false;
+                for (const spatial::cube::face facing : spatial::cube::faces) {
+                    if (!face_is_open(voxels, cell, facing, beside)) {
+                        continue;
+                    }
+                    const emitter_face face{.cell = cell, .facing = facing, .level = level};
+                    cluster.add_face(face);
+                    out.push_back(pack_emitter_face(face));
+                    lit = true;
+                }
+                if (lit) {
+                    ++cluster.voxels;
                 }
             }
         }
@@ -268,9 +303,13 @@ auto emitter_tree::scan_page_(
 }
 
 auto emitter_tree::gather_levels_() -> void {
-    counts_[0] = static_cast<uint32>(std::ranges::count_if(level(0), [](const emitter_cluster& c) {
+    counts_[0]  = static_cast<uint32>(std::ranges::count_if(level(0), [](const emitter_cluster& c) {
         return !c.empty();
     }));
+    face_count_ = 0;
+    for (const std::vector<uint32>& page : faces_) {
+        face_count_ += static_cast<uint32>(page.size());
+    }
 
     for (uint32 upper = 1; upper < emitter_level_count; ++upper) {
         const int32 side       = emitter_level_cells(upper);

@@ -69,10 +69,22 @@ TEST_CASE(
     CHECK(page.low == vec3i{10, 20, 30});
     CHECK(page.high == vec3i{11, 21, 31});
     CHECK(page.voxels == 1);
+    CHECK(page.faces == 6);
     CHECK(page.brightest == 255);
-    CHECK(page.power == Approx(1.0F));
-    CHECK(page.centre() == vec3f{10.5F, 20.5F, 30.5F});
-    CHECK(page.density() == Approx(1.0F));
+    for (const float32 power : page.power) {
+        CHECK(power == Approx(1.0F));
+    }
+    CHECK(page.total_power() == Approx(6.0F));
+
+    const std::span<const uint32> faces = tree.faces(page_of({10, 20, 30}));
+    REQUIRE(faces.size() == 6);
+    for (const uint32 packed : faces) {
+        const gfx::emitter_face face = gfx::unpack_emitter_face(packed);
+        CHECK(face.cell == vec3i{10, 20, 30});
+        CHECK(face.level == 255);
+        CHECK(gfx::pack_emitter_face(face) == packed);
+    }
+    CHECK(tree.face_count() == 6);
 
     CHECK(tree.level(gfx::emitter_level_count - 1)[0] == page);
 }
@@ -102,7 +114,7 @@ TEST_CASE(
     CHECK(page.voxels == 256);
     CHECK(page.low == vec3i{24, 40, 56});
     CHECK(page.high == vec3i{32, 48, 64});
-    CHECK(page.density() == Approx(0.5F));
+    CHECK(page.faces == 256 * 6);
 
     const gfx::emitter_cluster& chunk = tree.level(3)[0];
     CHECK(chunk.voxels == (side * side * side) / 2);
@@ -111,7 +123,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "the centre leans toward the brighter voxels", "[lights][emitters]"
+    "power adds up by direction with the emission level", "[lights][emitters]"
 ) {
     auto m = vw::content::model_draft::create({side, side, side});
     m->set_voxel({0, 0, 0}, lamp_voxel()).value();
@@ -119,9 +131,11 @@ TEST_CASE(
 
     const gfx::emitter_cluster& page = built_tree(*m).level(0)[0];
     CHECK(page.voxels == 2);
+    CHECK(page.faces == 12);
     CHECK(page.brightest == 255);
-    CHECK(page.power == Approx(4.0F / 3.0F));
-    CHECK(page.centre().x == Approx(1.5F));
+    for (const float32 power : page.power) {
+        CHECK(power == Approx(4.0F / 3.0F));
+    }
     CHECK(page.low == vec3i{0, 0, 0});
     CHECK(page.high == vec3i{5, 1, 1});
 }
@@ -263,4 +277,28 @@ TEST_CASE(
     CHECK(border.test(gfx::emitter_page_index({0, 3, 3})));
     CHECK(border.test(gfx::emitter_page_index({7, 7, 7})));
     CHECK_FALSE(border.test(gfx::emitter_page_index({1, 1, 6})));
+}
+
+TEST_CASE(
+    "a lamp set flush into a wall emits only through its open face", "[lights][emitters]"
+) {
+    auto m = vw::content::model_draft::create({side, side, side});
+    for (int32 y = 10; y < 13; ++y) {
+        for (int32 z = 10; z < 13; ++z) {
+            for (int32 x = 8; x < 11; ++x) {
+                m->set_voxel({x, y, z}, rock_voxel()).value();
+            }
+        }
+    }
+    m->set_voxel({10, 11, 11}, lamp_voxel()).value();
+
+    const gfx::emitter_tree tree     = built_tree(*m);
+    const gfx::emitter_cluster& page = tree.level(0)[page_of({10, 11, 11})];
+    CHECK(page.faces == 1);
+    CHECK(page.power[static_cast<std::size_t>(spatial::cube::face::pos_x)] == Approx(1.0F));
+    CHECK(page.total_power() == Approx(1.0F));
+
+    const std::span<const uint32> faces = tree.faces(page_of({10, 11, 11}));
+    REQUIRE(faces.size() == 1);
+    CHECK(gfx::unpack_emitter_face(faces[0]).facing == spatial::cube::face::pos_x);
 }

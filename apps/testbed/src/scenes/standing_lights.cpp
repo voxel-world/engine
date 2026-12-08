@@ -142,9 +142,10 @@ auto standing_lights_scene::drive_lights_(
     float32 delta_time
 ) -> void {
     if (stand().is_bench_ready()) {
-        sources_last_        = stand().renderer().get_light_source_stats();
-        const uint32 sources = sources_last_.clusters + sources_last_.dynamic_lights;
-        sources_peak_        = std::max(sources_peak_, sources);
+        sources_last_ = stand().renderer().get_static_emitter_stats();
+        const uint32 sources =
+            sources_last_.faces + stand().renderer().get_light_source_stats().dynamic_lights;
+        sources_peak_ = std::max(sources_peak_, sources);
         sources_sum_ += sources;
         ++sources_frames_;
     }
@@ -224,20 +225,20 @@ auto standing_lights_scene::collect_report(
             1
         )
         .value("sources_peak", static_cast<uint64>(sources_peak_))
-        .value("clusters", static_cast<uint64>(sources_last_.clusters))
+        .value("emitter_faces", static_cast<uint64>(sources_last_.faces))
+        .value("emitter_nodes", static_cast<uint64>(sources_last_.nodes))
         .value("pages_scanned", sources_last_.pages_scanned)
-        .value("records", static_cast<uint64>(sources_last_.span))
         .value("frames", sources_frames_);
 }
 
 auto standing_lights_scene::ui() -> void {
     ImGui::Text(
-        "%s: %llu of %d emitters, %zu moving, %u clusters",
+        "%s: %llu of %d emitters, %zu moving, %u emitter faces",
         std::string{name()}.c_str(),
         static_cast<unsigned long long>(placed_),
         static_lights_,
         lights_.size(),
-        stand().renderer().get_light_source_stats().clusters
+        stand().renderer().get_static_emitter_stats().faces
     );
 }
 

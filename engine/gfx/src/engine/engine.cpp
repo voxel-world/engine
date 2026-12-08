@@ -606,20 +606,18 @@ auto engine::write_bench_report_(
         renderer_->get_stats().timing.model_rays_ms
     );
 
-    const light_source_stats sources = renderer_->get_light_source_stats();
+    const static_emitter_stats emitters = renderer_->get_static_emitter_stats();
     std::format_to(
         std::back_inserter(report_text),
-        "light sources: {} clusters in {} lit chunks (by level {}/{}/{}/{}), {} entity lights; "
-        "{} builds, {} pages scanned\n",
-        sources.clusters,
-        sources.lit_chunks,
-        sources.chunks_at_level[0],
-        sources.chunks_at_level[1],
-        sources.chunks_at_level[2],
-        sources.chunks_at_level[3],
-        sources.dynamic_lights,
-        sources.built,
-        sources.pages_scanned
+        "static emitters: {} faces, {} nodes in {} lit of {} chunks; {} builds, "
+        "{} pages scanned; entity lights: {}\n",
+        emitters.faces,
+        emitters.nodes,
+        emitters.lit_chunks,
+        emitters.chunks,
+        emitters.built,
+        emitters.pages_scanned,
+        renderer_->get_light_source_stats().dynamic_lights
     );
 
     const auto& cull = renderer_->get_stats().combined_buffers.chunk_cull;

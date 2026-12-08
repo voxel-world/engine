@@ -18,25 +18,35 @@ static_assert(emitter_pages_side == 1 << (emitter_level_count - 1));
 using emitter_page_mask  = std::bitset<emitter_page_count>;
 using emitter_neighbours = spatial::cube::per_face<const vw::content::face_occupancy*>;
 
+inline constexpr uint32 emitter_directions = spatial::cube::face_count;
+inline constexpr float32 full_emission     = 255.0F;
+
+struct emitter_face {
+    vec3i cell{};
+    spatial::cube::face facing = spatial::cube::face::pos_x;
+    uint8 level                = 0;
+
+    auto operator==(const emitter_face&) const -> bool = default;
+};
+
+[[nodiscard]] auto pack_emitter_face(const emitter_face& face) -> uint32;
+[[nodiscard]] auto unpack_emitter_face(uint32 packed) -> emitter_face;
+
 struct emitter_cluster {
     vec3i low{};
     vec3i high{};
-    vec3f weighted{};
-    float32 power   = 0.0F;
+    std::array<float32, emitter_directions> power{};
+    uint32 faces    = 0;
     uint32 voxels   = 0;
     uint8 brightest = 0;
 
     [[nodiscard]] auto empty() const -> bool {
-        return voxels == 0;
+        return faces == 0;
     }
 
-    [[nodiscard]] auto centre() const -> vec3f {
-        return weighted * (1.0F / power);
-    }
+    [[nodiscard]] auto total_power() const -> float32;
 
-    [[nodiscard]] auto density() const -> float32;
-
-    auto add_voxel(vec3i cell, uint8 level) -> void;
+    auto add_face(const emitter_face& face) -> void;
     auto merge(const emitter_cluster& other) -> void;
 
     auto operator==(const emitter_cluster&) const -> bool = default;
@@ -75,6 +85,8 @@ public:
 
     [[nodiscard]] auto level(uint32 index) const -> std::span<const emitter_cluster>;
     [[nodiscard]] auto count(uint32 index) const -> uint32;
+    [[nodiscard]] auto faces(uint32 page) const -> std::span<const uint32>;
+    [[nodiscard]] auto face_count() const -> uint32;
 
     [[nodiscard]] auto empty() const -> bool {
         return count(emitter_level_count - 1) == 0;
@@ -90,7 +102,9 @@ private:
     auto gather_levels_() -> void;
 
     std::vector<emitter_cluster> clusters_;
+    std::vector<std::vector<uint32>> faces_;
     std::array<uint32, emitter_level_count> counts_{};
+    uint32 face_count_ = 0;
 };
 
 }  // namespace vw::gfx

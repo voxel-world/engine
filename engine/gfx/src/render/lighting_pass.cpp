@@ -73,7 +73,7 @@ lighting_pass::lighting_pass(
         set_layout_,
         layouts.occupancy,
         layouts.lights,
-        layouts.vacant,
+        layouts.emitters,
         layouts.vacant,
         layouts.light_map,
     };
@@ -169,7 +169,7 @@ auto lighting_pass::dispatch(
         vk::PipelineBindPoint::eCompute,
         layout_,
         0,
-        {sets.uniform, set_, sets.occupancy, sets.lights},
+        {sets.uniform, set_, sets.occupancy, sets.lights, sets.emitters},
         nullptr
     );
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eCompute, layout_, 6, sets.light_map, nullptr);

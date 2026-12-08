@@ -69,6 +69,9 @@ target_sources(vw_gfx
             src/resource/occupancy_clipmap.cppm
             src/resource/emitter_tree.cppm
             src/resource/light_source_pool.cppm
+            src/resource/mirrored_array.cppm
+            src/resource/light_tree.cppm
+            src/resource/static_emitter_set.cppm
             src/resource/light_map.cppm
             src/resource/model_occupancy.cppm
             src/render/render.cppm
@@ -133,6 +136,8 @@ target_sources(vw_gfx
         src/resource/occupancy_clipmap.cpp
         src/resource/emitter_tree.cpp
         src/resource/light_source_pool.cpp
+        src/resource/light_tree.cpp
+        src/resource/static_emitter_set.cpp
         src/resource/light_map.cpp
         src/resource/model_occupancy.cpp
         src/render/vulkan_context.cpp

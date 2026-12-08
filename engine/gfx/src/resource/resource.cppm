@@ -15,7 +15,10 @@ export import :resource.image;
 export import :resource.model_occupancy;
 export import :resource.occupancy_clipmap;
 export import :resource.emitter_tree;
+export import :resource.mirrored_array;
 export import :resource.light_source_pool;
+export import :resource.light_tree;
+export import :resource.static_emitter_set;
 export import :resource.light_map;
 
 import std;
