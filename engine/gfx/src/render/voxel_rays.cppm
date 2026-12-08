@@ -91,6 +91,8 @@ public:
     static constexpr uint32 history_count    = 2;
     static constexpr uint32 sampled_bindings = 9;
     static constexpr uint32 storage_bindings = 5;
+    static constexpr uint32 tiles_binding    = sampled_bindings + storage_bindings;
+    static constexpr uint32 tile_header      = 4;
 
     static constexpr vk::Format sun_format     = vk::Format::eR16G16Sfloat;
     static constexpr vk::Format ambient_format = vk::Format::eR16G16Sfloat;
@@ -186,6 +188,7 @@ private:
     std::array<render_target, history_count> histories_{};
     std::array<render_target, history_count> history_depths_{};
     render_target light_{};
+    std::unique_ptr<device_storage_buffer> settle_tiles_;
     uint32 written_ = 0;
 };
 

@@ -12,6 +12,10 @@ layout(set = 1, binding = 10, rg16f) uniform writeonly image2D aoTracedOut;
 layout(set = 1, binding = 11, rgba16f) uniform writeonly image2D historyOut;
 layout(set = 1, binding = 12, r16f) uniform writeonly image2D depthOut;
 layout(set = 1, binding = 13, rgba8) uniform writeonly image2D denoisedOut;
+layout(set = 1, binding = 14, std430) buffer SettleTiles {
+    uvec4 header;
+    uint tiles[];
+} settleTiles;
 
 layout(push_constant) uniform RayPush {
     uvec4 extent;

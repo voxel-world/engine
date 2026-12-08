@@ -164,12 +164,25 @@ vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
     return vec2(sum / mass, blocked > HISTORY_SEEN ? reach / blocked : 0.0);
 }
 
-void accumulate(ivec2 pixel) {
+bool settles(float sun, float blocker, float frames, float viewDepth) {
+    if (flagged(RAYS_RAW)) {
+        return false;
+    }
+    float unsettled = max(SETTLED_FRAMES - frames, 0.0);
+    bool undecided  = sun > SUN_UNDECIDED && sun < (1.0 - SUN_UNDECIDED);
+    float penumbra  = blocker * push.reach.w / max(voxelFootprint(viewDepth), 1.0e-4);
+    float sunRadius = undecided || unsettled > 0.0 ? min(penumbra + unsettled, SUN_RADIUS_MOST) : 0.0;
+    float aoRadius  = unsettled > 0.0 ? AO_RADIUS + (0.5 * unsettled) : 0.0;
+    return (flagged(RAYS_SUN) && sunRadius >= 0.5) || (flagged(RAYS_AO) && aoRadius >= 0.5);
+}
+
+bool accumulate(ivec2 pixel) {
     RaySurface centre = raySurfaceAt(pixel);
     if (!centre.present) {
         imageStore(historyOut, pixel, vec4(1.0, 1.0, 0.0, 0.0));
         imageStore(depthOut, pixel, vec4(0.0));
-        return;
+        imageStore(denoisedOut, pixel, vec4(1.0, 1.0, 0.0, 1.0));
+        return false;
     }
 
     Plane plane   = planeOf(pixel, markedDepth(centre), centre.normal);
@@ -207,8 +220,19 @@ void accumulate(ivec2 pixel) {
         blocker = blocker > 0.0 ? mix(blocker, sunNow.y, max(share, BLOCKER_FOLLOW)) : sunNow.y;
     }
 
-    imageStore(historyOut, pixel, vec4(sun, ao, blocker, frames));
+    vec4 stored = vec4(sun, ao, blocker, frames);
+    imageStore(historyOut, pixel, stored);
     imageStore(depthOut, pixel, vec4(markedDepth(centre)));
+
+    vec4 held = vec4(unpackHalf2x16(packHalf2x16(stored.rg)), unpackHalf2x16(packHalf2x16(stored.ba)));
+    float heldDepth = abs(unpackHalf2x16(packHalf2x16(vec2(markedDepth(centre), 0.0))).x);
+    if (settles(held.r, held.b, held.a, heldDepth)) {
+        return true;
+    }
+    vec2 kept = flagged(RAYS_RAW) ? held.rg
+                                  : vec2(flagged(RAYS_SUN) ? held.r : 1.0, flagged(RAYS_AO) ? held.g : 1.0);
+    imageStore(denoisedOut, pixel, vec4(kept, 0.0, 1.0));
+    return false;
 }
 
 vec2 vogel(int index, int taps, float turn) {
@@ -268,15 +292,32 @@ void settle(ivec2 pixel) {
     imageStore(denoisedOut, pixel, vec4(sun, ao, 0.0, 1.0));
 }
 
+shared uint groupSettles;
+
 void main() {
-    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
+    if (flagged(RAYS_SPATIAL)) {
+        uint tile   = settleTiles.tiles[gl_WorkGroupID.x];
+        ivec2 pixel = (ivec2(tile & 0xFFFFu, tile >> 16u) * ivec2(gl_WorkGroupSize.xy)) +
+                      ivec2(gl_LocalInvocationID.xy);
+        if (all(lessThan(uvec2(pixel), push.extent.xy))) {
+            settle(pixel);
+        }
         return;
     }
 
-    if (flagged(RAYS_SPATIAL)) {
-        settle(pixel);
-    } else {
-        accumulate(pixel);
+    if (gl_LocalInvocationIndex == 0u) {
+        groupSettles = 0u;
+    }
+    barrier();
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (all(lessThan(uvec2(pixel), push.extent.xy)) && accumulate(pixel)) {
+        atomicOr(groupSettles, 1u);
+    }
+    barrier();
+
+    if (gl_LocalInvocationIndex == 0u && groupSettles != 0u) {
+        uint slot               = atomicAdd(settleTiles.header.x, 1u);
+        settleTiles.tiles[slot] = gl_WorkGroupID.x | (gl_WorkGroupID.y << 16u);
     }
 }
