@@ -194,33 +194,19 @@ enum class debug_view : uint32 {
     light_candidates,
     direct_light,
     direct_raw,
+    point_light,
+    point_rays,
 };
 
-inline constexpr std::array<std::string_view, 21> debug_view_names{
-    "off",
-    "ambient occlusion",
-    "normals",
-    "sky light",
-    "convexity",
-    "blob shadow",
-    "blob complexity",
-    "occupancy",
-    "sun-light",
-    "state",
-    "material",
-    "overdraw",
-    "motion",
-    "sun shadow",
-    "ray occlusion",
-    "source light",
-    "emitter estimate",
-    "emitter exact",
-    "light candidates",
-    "direct light",
-    "direct raw",
+inline constexpr std::array<std::string_view, 23> debug_view_names{
+    "off",          "ambient occlusion", "normals",       "sky light",        "convexity",
+    "blob shadow",  "blob complexity",   "occupancy",     "sun-light",        "state",
+    "material",     "overdraw",          "motion",        "sun shadow",       "ray occlusion",
+    "source light", "emitter estimate",  "emitter exact", "light candidates", "direct light",
+    "direct raw",   "point light",       "point rays",
 };
 
-static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::direct_raw) + 1);
+static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::point_rays) + 1);
 
 inline constexpr float32 overdraw_view_full_scale = 8.0f;
 

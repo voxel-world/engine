@@ -183,7 +183,7 @@ auto model_ray_entry_of(
 
     const auto packed = static_cast<uint32>(source.corners.packed_size + 0.5F);
     const auto offset = static_cast<uint32>(source.corners.word_offset + 0.5F);
-    const vec4<uint32> volume{packed, offset, 0, 0};
+    const vec4<uint32> volume{packed, offset, source.tag, 0};
     const vec3i size = model_volume_size(volume);
     if (size.x <= 0 || size.y <= 0 || size.z <= 0) {
         return std::nullopt;

@@ -197,6 +197,10 @@ public:
     [[nodiscard]] auto get_light_source_stats() const -> light_source_stats;
     [[nodiscard]] auto get_static_emitter_stats() const -> static_emitter_stats;
     [[nodiscard]] auto get_light_candidate_stats() const -> light_candidate_stats;
+    [[nodiscard]] auto get_point_light_settings() -> point_light_settings&;
+    [[nodiscard]] auto get_point_light_stats() const -> point_light_stats;
+    [[nodiscard]] auto get_light_tile_stats() const -> light_tile_stats;
+    [[nodiscard]] auto get_local_light_name() const -> std::string_view;
 
     [[nodiscard]] auto get_mesh_pool() -> mesh_pool& {
         return mesh_pool_;
@@ -285,6 +289,8 @@ private:
     [[nodiscard]] auto trace_rays_() -> uint32;
     auto gather_light_candidates_() -> void;
     auto trace_direct_() -> void;
+    auto trace_point_lights_() -> void;
+    [[nodiscard]] auto tiles_lit_() const -> bool;
     [[nodiscard]] auto taa_active_(const camera& camera) const -> bool;
     [[nodiscard]] auto composite_targets_() const -> target_formats;
     auto cover_swapchain_() -> void;
@@ -399,6 +405,7 @@ private:
     std::array<image_handle, direct_rays::history_count> direct_history_targets_{};
     std::array<image_handle, direct_rays::history_count> direct_depth_targets_{};
     image_handle direct_light_target_;
+    image_handle point_light_target_;
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
     buffer_handle draw_lists_;
@@ -479,6 +486,9 @@ private:
     std::unique_ptr<lighting_pass> lighting_;
     std::unique_ptr<light_candidates> light_candidates_;
     std::unique_ptr<direct_rays> direct_rays_;
+    std::unique_ptr<point_light_set> point_light_set_;
+    std::unique_ptr<light_tiles> light_tiles_;
+    std::unique_ptr<point_lights> point_lights_;
     uint32 direct_frame_       = 0;
     bool direct_fresh_         = true;
     bool direct_verify_wanted_ = false;

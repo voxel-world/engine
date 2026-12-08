@@ -117,6 +117,8 @@ constexpr std::array gpu_stages{
     gpu_stage_desc<gpu_stage::ray_denoise>(),
     gpu_stage_desc<gpu_stage::direct_rays>(),
     gpu_stage_desc<gpu_stage::direct_denoise>(),
+    gpu_stage_desc<gpu_stage::light_tiles>(),
+    gpu_stage_desc<gpu_stage::point_lights>(),
     gpu_stage_desc<gpu_stage::lighting>(),
     gpu_stage_desc<gpu_stage::taa>(),
     gpu_stage_desc<gpu_stage::overlay>(),

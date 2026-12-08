@@ -403,6 +403,7 @@ if(VW_BUILD_GFX)
         gfx/light_tree.test.cpp
         gfx/light_candidates.test.cpp
         gfx/direct_rays.test.cpp
+        gfx/point_light_set.test.cpp
     )
 
     target_link_libraries(gfx_tests PRIVATE

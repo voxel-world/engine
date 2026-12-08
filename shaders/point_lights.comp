@@ -1,0 +1,74 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+layout(set = 1, binding = 0) uniform sampler2D depthMap;
+layout(set = 1, binding = 1) uniform sampler2D normalMap;
+layout(set = 1, binding = 2, rgba16f) uniform writeonly image2D pointLightOut;
+
+#define LIGHT_TILES_SET 2
+#include "light_tiles.glsl"
+
+#define OCCUPANCY_SET 3
+#include "occupancy.glsl"
+
+#define MODEL_RAYS_SET 4
+#include "model_rays.glsl"
+
+#define VOXEL_RAYS_MODELS
+#include "voxel_rays.glsl"
+#include "ray_surface.glsl"
+#include "point_shadow.glsl"
+
+const vec3 POINT_LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+shared uint groupRays;
+
+void main() {
+    if (gl_LocalInvocationIndex == 0u) {
+        groupRays = 0u;
+    }
+    barrier();
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    uint rays   = 0u;
+    if (all(lessThan(uvec2(pixel), push.extent.xy))) {
+        RaySurface surface = raySurfaceAt(pixel);
+        vec3 light         = vec3(0.0);
+        if (surface.present) {
+            vec3 point     = surface.voxels + vec3(ubo.occupancy_base.xyz * 64);
+            uint words     = lightTileWords();
+            uint tile      = lightTileIndex(pixel);
+            uint mostRays  = push.lights.y == 0u ? 0xFFFFFFFFu : push.lights.y;
+            float faintest = push.tune.x;
+            for (uint word = 0u; word < words; ++word) {
+                uint bits = lightTileMasks.words[(tile * words) + word];
+                while (bits != 0u) {
+                    uint bit = uint(findLSB(bits));
+                    bits &= bits - 1u;
+                    PointLight source = pointLights.items[(word << 5u) + bit];
+                    vec3 arriving     = source.radiance * pointLightGeometry(source, point, surface.normal);
+                    if (dot(arriving, POINT_LUMA) <= faintest || rays >= mostRays) {
+                        continue;
+                    }
+                    ++rays;
+                    if (!pointShadowed(surface, source.position, source.skipModel)) {
+                        light += arriving;
+                    }
+                }
+            }
+        }
+        imageStore(pointLightOut, pixel, vec4(light, float(rays)));
+    }
+
+    if (rays > 0u) {
+        atomicAdd(groupRays, rays);
+    }
+    barrier();
+    if (gl_LocalInvocationIndex == 0u && groupRays > 0u) {
+        atomicAdd(lightCounters.values[LIGHT_COUNTER_RAYS], groupRays);
+    }
+}

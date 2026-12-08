@@ -134,6 +134,7 @@ auto lighting_pass::bind_inputs(
     const std::array<vk::DescriptorImageInfo, lighting_pass::ray_inputs> rays{{
         {sampler_, inputs.rays, vk::ImageLayout::eGeneral},
         {sampler_, inputs.direct, vk::ImageLayout::eGeneral},
+        {sampler_, inputs.point, vk::ImageLayout::eGeneral},
     }};
 
     const std::array writes{

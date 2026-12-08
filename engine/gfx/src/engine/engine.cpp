@@ -628,6 +628,24 @@ auto engine::write_bench_report_(
         candidates.overflowed
     );
 
+    const point_light_stats points = renderer_->get_point_light_stats();
+    const light_tile_stats tiles   = renderer_->get_light_tile_stats();
+    std::format_to(
+        std::back_inserter(report_text),
+        "point lights ({}): {} placed, {} in view, {} chosen, {} over, {} reserved; "
+        "{} of {} tiles lit, at most {} a tile, {} rays\n",
+        renderer_->get_local_light_name(),
+        points.considered,
+        points.visible,
+        points.selected,
+        points.overflow,
+        points.reserved,
+        tiles.lit_tiles,
+        tiles.tiles,
+        tiles.most,
+        tiles.rays
+    );
+
     const auto& cull = renderer_->get_stats().combined_buffers.chunk_cull;
     std::format_to(
         std::back_inserter(report_text),
@@ -694,6 +712,7 @@ auto engine::write_bench_report_(
         .value("gbuffer", std::string_view{gbuffer})
         .value("antialiasing", renderer_->get_antialiasing_name())
         .value("rays", renderer_->get_rays_name())
+        .value("local_light", renderer_->get_local_light_name())
         .value("frames_in_flight", static_cast<uint64>(renderer_type::get_frames_in_flight()))
         .value("warmup_frames", static_cast<uint64>(bench_.warmup_frames))
         .value("measured_frames", static_cast<uint64>(recorder_->sample_count()))
@@ -701,6 +720,26 @@ auto engine::write_bench_report_(
         .value("ready_ms", static_cast<float64>(ready_ms_), 1);
 
     recorder_->collect(structured);
+
+    auto& lights = structured.section("lights");
+    lights.value("mode", renderer_->get_local_light_name())
+        .value("capacity", static_cast<uint64>(renderer_->get_point_light_settings().capacity))
+        .value("max_rays", static_cast<uint64>(renderer_->get_point_light_settings().max_rays))
+        .value("placed", static_cast<uint64>(points.considered))
+        .value("in_view", static_cast<uint64>(points.visible))
+        .value("chosen", static_cast<uint64>(points.selected))
+        .value("overflow", static_cast<uint64>(points.overflow))
+        .value("reserved", static_cast<uint64>(points.reserved))
+        .value("tiles", static_cast<uint64>(tiles.tiles))
+        .value("lit_tiles", static_cast<uint64>(tiles.lit_tiles))
+        .value("most_per_tile", static_cast<uint64>(tiles.most))
+        .value("rays", tiles.rays);
+    for (uint32 bucket = 0; bucket < light_bucket_count; ++bucket) {
+        lights.value(
+            std::format("tiles_from_{}", light_bucket_floor(bucket)),
+            static_cast<uint64>(tiles.buckets[bucket])
+        );
+    }
 
     structured.section("meshing")
         .value("chunks", meshing.chunks)

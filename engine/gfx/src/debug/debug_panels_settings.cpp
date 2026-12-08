@@ -284,6 +284,37 @@ auto debug_window::render_lights_panel() -> void {
         ImGui::Text(
             "candidate pages %u, past the limit %u", candidates.pages, candidates.overflowed
         );
+
+        auto& points = renderer.get_point_light_settings();
+        bool tiled   = points.mode == local_light_mode::tiles;
+        if (ImGui::Checkbox("tiled point lights", &tiled)) {
+            points.mode = tiled ? local_light_mode::tiles : local_light_mode::reservoir;
+        }
+        int capacity = static_cast<int>(points.capacity);
+        if (ImGui::SliderInt("capacity", &capacity, 1, static_cast<int>(point_light_capacity))) {
+            points.capacity = static_cast<uint32>(capacity);
+        }
+        int most_rays = static_cast<int>(points.max_rays);
+        if (ImGui::SliderInt("rays a pixel (0 all)", &most_rays, 0, 64)) {
+            points.max_rays = static_cast<uint32>(most_rays);
+        }
+        ImGui::SliderFloat("faintest", &points.min_contribution, 0.0F, 0.05F, "%.4f");
+        const point_light_stats chosen = renderer.get_point_light_stats();
+        const light_tile_stats tiles   = renderer.get_light_tile_stats();
+        ImGui::Text(
+            "placed %u, in view %u, chosen %u, over %u",
+            chosen.considered,
+            chosen.visible,
+            chosen.selected,
+            chosen.overflow
+        );
+        ImGui::Text(
+            "tiles %u of %u lit, at most %u a tile, rays %llu",
+            tiles.lit_tiles,
+            tiles.tiles,
+            tiles.most,
+            static_cast<unsigned long long>(tiles.rays)
+        );
         ImGui::TreePop();
     }
 

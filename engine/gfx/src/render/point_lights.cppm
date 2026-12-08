@@ -1,0 +1,77 @@
+export module vw.gfx:render.point_lights;
+
+import std;
+
+import vw.core;
+import :frames_in_flight;
+import :gpu_buffers;
+import :resource;
+import :render.vulkan_context;
+import :render.gbuffer;
+import :render.light_tiles;
+import vulkan;
+
+export namespace vw::gfx {
+
+struct point_lights_layouts {
+    vk::DescriptorSetLayout uniform;
+    vk::DescriptorSetLayout tiles;
+    vk::DescriptorSetLayout occupancy;
+    vk::DescriptorSetLayout models;
+};
+
+struct point_lights_sets {
+    vk::DescriptorSet uniform;
+    vk::DescriptorSet tiles;
+    vk::DescriptorSet occupancy;
+    vk::DescriptorSet models;
+};
+
+class point_lights final {
+public:
+    static constexpr uint32 group_size       = 8;
+    static constexpr vk::Format light_format = vk::Format::eR16G16B16A16Sfloat;
+    static constexpr uint32 sampled_bindings = 2;
+
+    point_lights(
+        vulkan_context& context,
+        vk::DescriptorPool descriptor_pool,
+        const point_lights_layouts& layouts,
+        vk::Extent2D extent
+    );
+    ~point_lights();
+
+    point_lights(const point_lights&)                    = delete;
+    auto operator=(const point_lights&) -> point_lights& = delete;
+    point_lights(point_lights&&)                         = delete;
+    auto operator=(point_lights&&) -> point_lights&      = delete;
+
+    auto resize(vk::Extent2D extent) -> void;
+    auto bind_inputs(vk::ImageView depth, vk::ImageView normal) -> void;
+    auto record(
+        vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
+    ) const -> void;
+
+    [[nodiscard]] auto light() const -> const render_target& {
+        return light_;
+    }
+
+private:
+    auto write_set_() -> void;
+
+    vulkan_context* context_;
+    vk::DescriptorPool descriptor_pool_;
+    vk::Extent2D extent_;
+    vk::ImageView depth_  = nullptr;
+    vk::ImageView normal_ = nullptr;
+
+    shader shader_;
+    vk::Sampler sampler_                = nullptr;
+    vk::DescriptorSetLayout set_layout_ = nullptr;
+    vk::PipelineLayout layout_          = nullptr;
+    vk::Pipeline pipeline_              = nullptr;
+    vk::DescriptorSet set_              = nullptr;
+    render_target light_{};
+};
+
+}  // namespace vw::gfx

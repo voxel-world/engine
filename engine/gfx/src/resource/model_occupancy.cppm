@@ -32,6 +32,7 @@ struct instance_corners {
 struct model_volume_instance {
     mat4f transform;
     instance_corners corners;
+    uint32 tag = 0;
 };
 
 struct model_occupancy_stats {

@@ -34,6 +34,7 @@ layout(set = 1, binding = 4) uniform sampler2D gDepth;
 layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D scene;
 layout(set = 1, binding = 6) uniform sampler2D rayLight;
 layout(set = 1, binding = 7) uniform sampler2D directLight;
+layout(set = 1, binding = 8) uniform sampler2D pointLight;
 
 layout(push_constant) uniform LightingPush {
     vec4 sky;
@@ -62,6 +63,10 @@ const uint VIEW_EMITTER_EXACT     = 17u;
 const uint VIEW_LIGHT_CANDIDATES  = 18u;
 const uint VIEW_DIRECT_LIGHT      = 19u;
 const uint VIEW_DIRECT_RAW        = 20u;
+const uint VIEW_POINT_LIGHT       = 21u;
+const uint VIEW_POINT_RAYS        = 22u;
+
+const float LOCAL_LIGHT_TILES = 1.0;
 
 const int EMITTER_ESTIMATE_SAMPLES = 16;
 
@@ -146,6 +151,13 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     if (ubo.debug_view == VIEW_DIRECT_LIGHT || ubo.debug_view == VIEW_DIRECT_RAW) {
         vec3 direct = texelFetch(directLight, pixel, 0).rgb;
         return shown(vec3(1.0) - exp(-direct * 4.0));
+    }
+    if (ubo.debug_view == VIEW_POINT_LIGHT) {
+        vec3 point = texelFetch(pointLight, pixel, 0).rgb;
+        return shown(vec3(1.0) - exp(-point * 4.0));
+    }
+    if (ubo.debug_view == VIEW_POINT_RAYS) {
+        return shown(clusterHeat(uint(texelFetch(pointLight, pixel, 0).a + 0.5), 32u));
     }
     if (ubo.debug_view == VIEW_LIGHT_CANDIDATES) {
         return shown(candidateEstimate(lightCandidatePoint(fragPos * ubo.light_grid.w, normal), normal));
@@ -236,10 +248,14 @@ vec4 lightPixel(ivec2 pixel, float depth) {
 
     vec3 points = vec3(0.0);
     if ((skips & SKIPS_POINT_LIGHTS) == 0u) {
-        float near   = directZone(voxelsFromWorld(fragPos) - ubo.occupancy_eye.xyz);
-        vec3 filled  = ubo.lamp_params.rgb * pow(field.y, ubo.lamp_params.w) * aoFactor;
-        vec3 direct  = texelFetch(directLight, pixel, 0).rgb;
-        points       = (direct * near) + (filled * mix(1.0, push.rays.y, near));
+        vec3 filled = ubo.lamp_params.rgb * pow(field.y, ubo.lamp_params.w) * aoFactor;
+        if (push.rays.z >= LOCAL_LIGHT_TILES) {
+            points = filled + texelFetch(pointLight, pixel, 0).rgb;
+        } else {
+            float near  = directZone(voxelsFromWorld(fragPos) - ubo.occupancy_eye.xyz);
+            vec3 direct = texelFetch(directLight, pixel, 0).rgb;
+            points      = (direct * near) + (filled * mix(1.0, push.rays.y, near));
+        }
     }
 
     if (ubo.debug_view == VIEW_SOURCE_LIGHT) {

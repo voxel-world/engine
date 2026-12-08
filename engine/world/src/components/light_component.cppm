@@ -12,6 +12,9 @@ struct light_component final {
     vec3f color{1.0F, 1.0F, 1.0F};
     float32 intensity = 1.0F;
     float32 range     = 10.0F;
+    vec3f offset{0.0F, 0.0F, 0.0F};
+    bool reserved     = false;
+    bool cast_by_self = false;
 };
 
 struct light_seed_component final {

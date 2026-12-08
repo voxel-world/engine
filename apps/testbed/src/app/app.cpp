@@ -128,6 +128,24 @@ testbed_app::testbed_app(
         traced.ambient_rays = *rays == "on" || *rays == "ao";
     }
 
+    if (const auto local = args.text("--local-light")) {
+        const auto found = std::ranges::find(gfx::local_light_mode_names, *local);
+        if (found == gfx::local_light_mode_names.end()) {
+            throw std::runtime_error(
+                std::format("--local-light takes tiles or reservoir, not '{}'", *local)
+            );
+        }
+        renderer.get_point_light_settings().mode =
+            static_cast<gfx::local_light_mode>(found - gfx::local_light_mode_names.begin());
+    }
+    if (args.text("--light-capacity")) {
+        renderer.get_point_light_settings().capacity =
+            gfx::point_light_capacity_of(args.count("--light-capacity", gfx::point_light_capacity));
+    }
+    if (args.text("--max-light-rays")) {
+        renderer.get_point_light_settings().max_rays = args.count("--max-light-rays", 0);
+    }
+
     if (const auto wanted = args.text("--debug-view")) {
         const auto found = std::ranges::find(gfx::debug_view_names, *wanted);
         if (found == gfx::debug_view_names.end()) {

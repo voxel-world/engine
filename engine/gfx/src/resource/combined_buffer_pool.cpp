@@ -838,6 +838,7 @@ auto combined_buffer_pool::collect_model_volumes(
             model_volume_instance{
                 .transform = model_matrix(shown_matrix_of(world, ent), *shown),
                 .corners   = info.corners,
+                .tag       = ent.index + 1,
             }
         );
     }
