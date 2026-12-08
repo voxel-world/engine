@@ -102,7 +102,7 @@ struct builder {
     }
 
     auto build(
-        uint32 node, uint32 first, uint32 count, uint32 level
+        uint32 node, uint32 first, uint32 count, uint32 level, uint32 skip
     ) -> void {
         depth = std::max(depth, level + 1);
 
@@ -125,7 +125,7 @@ struct builder {
 
         if (count <= model_ray_leaf_models) {
             held.first = first;
-            held.count = count;
+            held.count = count | (skip << model_ray_skip_shift);
             return;
         }
 
@@ -143,10 +143,10 @@ struct builder {
         const auto children = static_cast<uint32>(out->nodes.size());
         out->nodes.resize(out->nodes.size() + 2);
         out->nodes[node].first = children;
-        out->nodes[node].count = 0;
+        out->nodes[node].count = skip << model_ray_skip_shift;
 
-        build(children, first, half, level + 1);
-        build(children + 1, first + half, count - half, level + 1);
+        build(children, first, half, level + 1, children + 1);
+        build(children + 1, first + half, count - half, level + 1, skip);
     }
 };
 
@@ -233,7 +233,7 @@ auto build_model_ray_scene(
 
     out.nodes.reserve((entries.size() * 2) + 1);
     out.nodes.resize(1);
-    build.build(0, 0, static_cast<uint32>(entries.size()), 0);
+    build.build(0, 0, static_cast<uint32>(entries.size()), 0, model_ray_skip_end);
 
     out.models.reserve(entries.size());
     for (const uint32 index : build.order) {
@@ -326,22 +326,20 @@ auto trace_model_scene(
     float32 best    = reach;
     bool found      = false;
 
-    std::array<uint32, model_ray_stack> stack{};
-    uint32 top   = 0;
-    stack[top++] = 0;
-    while (top > 0) {
-        const gpu_model_node& node = scene.nodes[stack[--top]];
+    uint32 at = 0;
+    while (at != model_ray_skip_end) {
+        const gpu_model_node& node = scene.nodes[at];
+        const uint32 models        = model_ray_node_models(node);
         if (!box_entry(node.low, node.high, origin, inv, best)) {
+            at = model_ray_node_skip(node);
             continue;
         }
-        if (node.count == 0) {
-            if (top + 2 <= model_ray_stack) {
-                stack[top++] = node.first;
-                stack[top++] = node.first + 1;
-            }
+        if (models == 0) {
+            at = node.first;
             continue;
         }
-        for (uint32 i = node.first; i < node.first + node.count; ++i) {
+        at = model_ray_node_skip(node);
+        for (uint32 i = node.first; i < node.first + models; ++i) {
             if (const auto hit =
                     trace_model_volume(words, scene.models[i], origin, direction, best);
                 hit && *hit < best) {

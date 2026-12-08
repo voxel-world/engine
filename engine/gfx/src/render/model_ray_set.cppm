@@ -56,7 +56,21 @@ struct model_ray_stats {
 };
 
 inline constexpr uint32 model_ray_leaf_models = 2;
-inline constexpr uint32 model_ray_stack       = 32;
+inline constexpr uint32 model_ray_count_mask  = 0xFFU;
+inline constexpr uint32 model_ray_skip_shift  = 8;
+inline constexpr uint32 model_ray_skip_end    = 0xFFFFFFU;
+
+[[nodiscard]] constexpr auto model_ray_node_models(
+    const gpu_model_node& node
+) -> uint32 {
+    return node.count & model_ray_count_mask;
+}
+
+[[nodiscard]] constexpr auto model_ray_node_skip(
+    const gpu_model_node& node
+) -> uint32 {
+    return node.count >> model_ray_skip_shift;
+}
 
 [[nodiscard]] auto pack_model_volume(vec3i size, uint32 word_offset) -> vec4<uint32>;
 [[nodiscard]] auto model_volume_size(const vec4<uint32>& volume) -> vec3i;

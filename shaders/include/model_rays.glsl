@@ -1,6 +1,8 @@
 const float MODEL_RAY_FAR     = 1.0e30;
 const float MODEL_RAY_STILL   = 1.0e-12;
-const uint MODEL_RAY_STACK    = 32u;
+const uint MODEL_RAY_COUNT_MASK = 255u;
+const uint MODEL_RAY_SKIP_SHIFT = 8u;
+const uint MODEL_RAY_SKIP_END   = 0xFFFFFFu;
 
 struct ModelRayNode {
     vec3 low;
@@ -89,22 +91,21 @@ float traceModelRaysUntil(vec3 origin, vec3 direction, float reach, bool anyHit)
     float best = reach;
     bool found = false;
 
-    uint stack[MODEL_RAY_STACK];
-    uint top     = 0u;
-    stack[top++] = 0u;
-    while (top > 0u) {
-        ModelRayNode node = modelRayNodes.nodes[stack[--top]];
+    uint at = 0u;
+    while (at != MODEL_RAY_SKIP_END) {
+        ModelRayNode node = modelRayNodes.nodes[at];
+        uint models       = node.count & MODEL_RAY_COUNT_MASK;
+        uint skip         = node.count >> MODEL_RAY_SKIP_SHIFT;
         if (modelRayBox(node.low, node.high, origin, inv, best) < 0.0) {
+            at = skip;
             continue;
         }
-        if (node.count == 0u) {
-            if (top + 2u <= MODEL_RAY_STACK) {
-                stack[top++] = node.first;
-                stack[top++] = node.first + 1u;
-            }
+        if (models == 0u) {
+            at = node.first;
             continue;
         }
-        for (uint i = node.first; i < node.first + node.count; ++i) {
+        at = skip;
+        for (uint i = node.first; i < node.first + models; ++i) {
             if (modelRaySkip != 0u && modelRays.items[i].volume.z == modelRaySkip) {
                 continue;
             }

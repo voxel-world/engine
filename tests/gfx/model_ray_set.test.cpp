@@ -187,13 +187,13 @@ TEST_CASE(
     gfx::model_ray_scene scene;
     const uint32 depth = gfx::build_model_ray_scene(entries, scene);
     CHECK(scene.models.size() == entries.size());
-    CHECK(depth < gfx::model_ray_stack);
+    CHECK(depth > 0);
 
     std::size_t leaves = 0;
     for (const gfx::gpu_model_node& node : scene.nodes) {
-        if (node.count > 0) {
-            leaves += node.count;
-            CHECK(node.count <= gfx::model_ray_leaf_models);
+        if (const uint32 models = gfx::model_ray_node_models(node); models > 0) {
+            leaves += models;
+            CHECK(models <= gfx::model_ray_leaf_models);
             continue;
         }
         for (const uint32 child : {node.first, node.first + 1}) {
@@ -207,6 +207,16 @@ TEST_CASE(
         }
     }
     CHECK(leaves == entries.size());
+
+    std::vector<uint32> visits(scene.nodes.size(), 0);
+    uint32 at = 0;
+    while (at != gfx::model_ray_skip_end) {
+        REQUIRE(at < scene.nodes.size());
+        ++visits[at];
+        const gfx::gpu_model_node& node = scene.nodes[at];
+        at = gfx::model_ray_node_models(node) == 0 ? node.first : gfx::model_ray_node_skip(node);
+    }
+    CHECK(std::ranges::all_of(visits, [](uint32 seen) { return seen == 1; }));
 
     std::uniform_real_distribution<float32> turn{-1.0F, 1.0F};
     uint32 hits = 0;
