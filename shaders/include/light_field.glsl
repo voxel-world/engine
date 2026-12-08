@@ -1,7 +1,11 @@
-layout(set = 6, binding = 0) uniform usampler3D skyTable;
-layout(set = 6, binding = 1) uniform sampler3D skyAtlas;
-layout(set = 6, binding = 2) uniform usampler3D blockTable;
-layout(set = 6, binding = 3) uniform sampler3D blockAtlas;
+#ifndef LIGHT_FIELD_SET
+#define LIGHT_FIELD_SET 6
+#endif
+
+layout(set = LIGHT_FIELD_SET, binding = 0) uniform usampler3D skyTable;
+layout(set = LIGHT_FIELD_SET, binding = 1) uniform sampler3D skyAtlas;
+layout(set = LIGHT_FIELD_SET, binding = 2) uniform usampler3D blockTable;
+layout(set = LIGHT_FIELD_SET, binding = 3) uniform sampler3D blockAtlas;
 
 const uint LIGHT_UNKNOWN    = 256u;
 const uint LIGHT_FIRST_PAGE = 512u;
@@ -11,6 +15,7 @@ const uint LIGHT_ATLAS_X    = 64u;
 const uint LIGHT_ATLAS_Y    = 32u;
 const float LIGHT_LEVELS    = 255.0;
 const vec2 LIGHT_OPEN       = vec2(1.0, 0.0);
+const float LIGHT_FIELD_SNAP = 0.01;
 
 ivec3 lightAtlasCorner(uint entry) {
     uint page = entry - LIGHT_FIRST_PAGE;
@@ -48,19 +53,24 @@ vec2 lightField(vec3 fromBase, vec3 normal) {
     vec3 at    = face - 0.5;
     ivec3 low  = ivec3(floor(at));
     vec3 blend = at - vec3(low);
+    vec3 whole = round(blend);
+    blend      = mix(blend, whole, lessThan(abs(blend - whole), vec3(LIGHT_FIELD_SNAP)));
 
     vec2 levels = vec2(0.0);
     float mass  = 0.0;
     for (int corner = 0; corner < 8; ++corner) {
-        ivec3 step  = ivec3(corner & 1, (corner >> 1) & 1, corner >> 2);
+        ivec3 step   = ivec3(corner & 1, (corner >> 1) & 1, corner >> 2);
+        vec3 weights = mix(1.0 - blend, blend, vec3(step));
+        float weight = weights.x * weights.y * weights.z;
+        if (weight <= 0.0) {
+            continue;
+        }
         ivec3 voxel = low + step;
 #ifdef LIGHT_FIELD_AIR_ONLY
         if (lightFieldSolid(voxel)) {
             continue;
         }
 #endif
-        vec3 weights = mix(1.0 - blend, blend, vec3(step));
-        float weight = weights.x * weights.y * weights.z;
         levels += lightLevelsAt(voxel) * weight;
         mass   += weight;
     }

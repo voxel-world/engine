@@ -92,6 +92,7 @@ renderer::renderer(
         uniform_descriptor_set_layout_,
         occupancy_->get_descriptor_set_layout(),
         model_rays_->get_layout(),
+        light_map_->get_layout(),
         swapchain_extent_
     );
     create_graphics_pipeline();
@@ -2521,6 +2522,7 @@ auto renderer::trace_rays_() -> uint32 {
         .uniform   = descriptor_sets_[current_frame_],
         .occupancy = occupancy_->get_descriptor_set(current_frame_),
         .models    = model_rays_->get_set(current_frame_),
+        .light_map = light_map_->get_set(),
     };
     auto cmd = command_buffers_[current_frame_];
 
