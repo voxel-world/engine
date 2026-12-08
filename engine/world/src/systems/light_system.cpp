@@ -44,9 +44,9 @@ light_seed_system::light_seed_system(
 auto light_seed_system::update(
     float32
 ) -> void {
-    auto& grids              = world_->system<world_grid_system>();
-    const world_grid* grid   = grids.grid();
-    light_seeds& seeds       = grids.get_light_seeds();
+    auto& grids            = world_->system<world_grid_system>();
+    const world_grid* grid = grids.grid();
+    light_seeds& seeds     = grids.get_light_seeds();
     if (grid == nullptr) {
         return;
     }

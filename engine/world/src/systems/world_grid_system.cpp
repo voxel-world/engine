@@ -989,7 +989,9 @@ auto world_grid_system::light_request_(
         }
     }
 
-    const vec3i origin{coord.x * light_column::side, bottom * light_column::side, coord.y * light_column::side};
+    const vec3i origin{
+        coord.x * light_column::side, bottom * light_column::side, coord.y * light_column::side
+    };
     for (int32 dz = -1; dz <= 1; ++dz) {
         for (int32 dx = -1; dx <= 1; ++dx) {
             light_seeds_.collect({coord.x + dx, coord.y + dz}, origin, job.seeds);

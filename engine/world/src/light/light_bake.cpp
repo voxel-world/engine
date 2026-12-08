@@ -88,10 +88,10 @@ auto light_baker::request(
     std::vector<::vw::content::model_snapshot> held = std::move(job.held);
     if (!jobs_.submit(
             bake_job{
-                .coord      = coord,
-                .bottom     = job.bottom,
-                .stacks     = std::move(job.stacks),
-                .revisions  = std::move(job.revisions),
+                .coord        = coord,
+                .bottom       = job.bottom,
+                .stacks       = std::move(job.stacks),
+                .revisions    = std::move(job.revisions),
                 .neighbours   = std::move(job.neighbours),
                 .seeds        = std::move(job.seeds),
                 .seeds_serial = job.seeds_serial,
@@ -198,10 +198,10 @@ auto light_baker::bake_(
     light_column light{around, space.emitters, std::move(space.flood)};
 
     light_bake_result result;
-    result.coord      = job.coord;
-    result.bottom     = job.bottom;
-    result.revisions  = std::move(job.revisions);
-    result.neighbours = std::move(job.neighbours);
+    result.coord        = job.coord;
+    result.bottom       = job.bottom;
+    result.revisions    = std::move(job.revisions);
+    result.neighbours   = std::move(job.neighbours);
     result.seeds_serial = job.seeds_serial;
 
     const auto& middle = job.stacks[4];

@@ -97,8 +97,7 @@ public:
     explicit light_relight(const material_levels& emission);
 
     auto note_cell(vec3i voxel) -> void;
-    auto run(world_grid& grid, const light_seeds& seeds, const light_settings& settings)
-        -> uint32;
+    auto run(world_grid& grid, const light_seeds& seeds, const light_settings& settings) -> uint32;
     auto clear() -> void;
 
     [[nodiscard]] auto backlog() const -> uint32;
