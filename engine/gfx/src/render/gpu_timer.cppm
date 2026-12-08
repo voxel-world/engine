@@ -23,6 +23,7 @@ enum class gpu_stage : uint32 {
     direct_denoise,
     light_tiles,
     point_lights,
+    point_resolve,
     lighting,
     taa,
     overlay,
@@ -35,25 +36,11 @@ enum class gpu_stage : uint32 {
 inline constexpr uint32 gpu_stage_count = static_cast<uint32>(gpu_stage::count);
 
 inline constexpr std::array<std::string_view, gpu_stage_count> gpu_stage_names{
-    "gpu_frame",
-    "gpu_buffer_upload",
-    "gpu_compute_cull",
-    "gpu_light_cull",
-    "gpu_world_pass",
-    "gpu_world_geometry",
-    "gpu_light_candidates",
-    "gpu_sun_rays",
-    "gpu_ao_rays",
-    "gpu_ray_denoise",
-    "gpu_direct_rays",
-    "gpu_direct_denoise",
-    "gpu_light_tiles",
-    "gpu_point_lights",
-    "gpu_lighting",
-    "gpu_taa",
-    "gpu_overlay",
-    "gpu_world_imgui",
-    "gpu_bloom",
+    "gpu_frame",       "gpu_buffer_upload",  "gpu_compute_cull",     "gpu_light_cull",
+    "gpu_world_pass",  "gpu_world_geometry", "gpu_light_candidates", "gpu_sun_rays",
+    "gpu_ao_rays",     "gpu_ray_denoise",    "gpu_direct_rays",      "gpu_direct_denoise",
+    "gpu_light_tiles", "gpu_point_lights",   "gpu_point_resolve",    "gpu_lighting",
+    "gpu_taa",         "gpu_overlay",        "gpu_world_imgui",      "gpu_bloom",
     "gpu_composite",
 };
 

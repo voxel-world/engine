@@ -1784,7 +1784,8 @@ auto renderer::create_descriptor_pool() -> void {
             lighting_pass::storage_inputs +
                 (temporal_aa::storage_outputs * temporal_aa::history_count) +
                 (voxel_rays::storage_bindings * voxel_rays::history_count) +
-                (direct_rays::image_bindings * direct_rays::history_count) + 1
+                (direct_rays::image_bindings * direct_rays::history_count) +
+                point_lights::storage_bindings
         }
     };
 
@@ -2347,6 +2348,7 @@ auto renderer::trace_point_lights_() -> void {
         point_light_set_->mask_words(),
         point_light_set_->count(),
         settings.max_rays,
+        settings.half_resolution ? point_lights::visibility_scale : 1U,
         settings.min_contribution
     );
 
@@ -2359,6 +2361,11 @@ auto renderer::trace_point_lights_() -> void {
         image_use{
             .image = point_light_target_, .how = accesses::compute_storage_write, .discards = true
         },
+        image_use{
+            .image    = point_visibility_target_,
+            .how      = accesses::compute_storage_write,
+            .discards = true
+        },
     };
 
     gpu_timer_->begin(cmd, gpu_stage::light_tiles);
@@ -2368,20 +2375,20 @@ auto renderer::trace_point_lights_() -> void {
     });
     gpu_timer_->end(cmd, gpu_stage::light_tiles);
 
+    const point_lights_sets sets{
+        .uniform   = descriptor_sets_[current_frame_],
+        .tiles     = light_tiles_->get_data_set(),
+        .occupancy = occupancy_->get_descriptor_set(current_frame_),
+        .models    = model_rays_->get_set(current_frame_),
+    };
     gpu_timer_->begin(cmd, gpu_stage::point_lights);
     graph_.run(cmd, frame_pass{.name = "point lights", .images = shaded}, [&] {
-        point_lights_->record(
-            cmd,
-            point_lights_sets{
-                .uniform   = descriptor_sets_[current_frame_],
-                .tiles     = light_tiles_->get_data_set(),
-                .occupancy = occupancy_->get_descriptor_set(current_frame_),
-                .models    = model_rays_->get_set(current_frame_),
-            },
-            push
-        );
+        point_lights_->record_trace(cmd, sets, push);
     });
     gpu_timer_->end(cmd, gpu_stage::point_lights);
+    gpu_timer_->begin(cmd, gpu_stage::point_resolve);
+    point_lights_->record_resolve(cmd, sets, push);
+    gpu_timer_->end(cmd, gpu_stage::point_resolve);
 
     light_tiles_->record_readback(cmd, current_frame_);
 }
@@ -2767,6 +2774,8 @@ auto renderer::track_frame_resources_() -> void {
     if (point_lights_ != nullptr) {
         point_light_target_ =
             graph_.add_image(point_lights_->light().image, vk::ImageAspectFlagBits::eColor);
+        point_visibility_target_ =
+            graph_.add_image(point_lights_->visibility().image, vk::ImageAspectFlagBits::eColor);
     }
     for (uint32 slot = 0; slot < temporal_aa::history_count; ++slot) {
         history_targets_[slot] =

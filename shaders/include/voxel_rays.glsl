@@ -51,6 +51,23 @@ VoxelHit traceVoxelRay(VoxelRay ray, vec3 direction, float reach) {
     return VoxelHit(hit.found, hit.distance + ray.skip, hit.found ? hit.level : -1);
 }
 
+bool voxelRayBlocked(VoxelRay ray, vec3 direction, float reach) {
+    if (reach <= ray.skip) {
+        return false;
+    }
+
+    vec3 start       = ray.origin + (direction * ray.skip);
+    OccupancyHit hit = marchOccupancy(ubo.occupancy_base.xyz, start, direction, reach - ray.skip, 0);
+    if (hit.found) {
+        return true;
+    }
+#ifdef VOXEL_RAYS_MODELS
+    return traceModelRaysUntil(start, direction, reach - ray.skip, true) >= 0.0;
+#else
+    return false;
+#endif
+}
+
 mat3 voxelRayBasis(vec3 axis) {
     vec3 helper = abs(axis.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
     vec3 across = normalize(cross(helper, axis));

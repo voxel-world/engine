@@ -295,9 +295,12 @@ auto debug_window::render_lights_panel() -> void {
             points.capacity = static_cast<uint32>(capacity);
         }
         int most_rays = static_cast<int>(points.max_rays);
-        if (ImGui::SliderInt("rays a pixel (0 all)", &most_rays, 0, 64)) {
+        if (ImGui::SliderInt(
+                "rays a pixel (0 all)", &most_rays, 0, static_cast<int>(light_most_traced)
+            )) {
             points.max_rays = static_cast<uint32>(most_rays);
         }
+        ImGui::Checkbox("half-resolution shadows", &points.half_resolution);
         ImGui::SliderFloat("faintest", &points.min_contribution, 0.0F, 0.05F, "%.4f");
         const point_light_stats chosen = renderer.get_point_light_stats();
         const light_tile_stats tiles   = renderer.get_light_tile_stats();

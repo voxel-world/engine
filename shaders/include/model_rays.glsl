@@ -80,7 +80,7 @@ float traceModelVolume(ModelRay model, vec3 origin, vec3 direction, float reach)
     return -1.0;
 }
 
-float traceModelRays(vec3 origin, vec3 direction, float reach) {
+float traceModelRaysUntil(vec3 origin, vec3 direction, float reach, bool anyHit) {
     if (modelRayNodes.header.x == 0u) {
         return -1.0;
     }
@@ -112,8 +112,15 @@ float traceModelRays(vec3 origin, vec3 direction, float reach) {
             if (hit >= 0.0 && hit < best) {
                 best  = hit;
                 found = true;
+                if (anyHit) {
+                    return best;
+                }
             }
         }
     }
     return found ? best : -1.0;
+}
+
+float traceModelRays(vec3 origin, vec3 direction, float reach) {
+    return traceModelRaysUntil(origin, direction, reach, false);
 }

@@ -32,6 +32,8 @@ public:
     static constexpr uint32 group_size       = 8;
     static constexpr vk::Format light_format = vk::Format::eR16G16B16A16Sfloat;
     static constexpr uint32 sampled_bindings = 2;
+    static constexpr uint32 storage_bindings = 2;
+    static constexpr uint32 visibility_scale = 2;
 
     point_lights(
         vulkan_context& context,
@@ -48,7 +50,10 @@ public:
 
     auto resize(vk::Extent2D extent) -> void;
     auto bind_inputs(vk::ImageView depth, vk::ImageView normal) -> void;
-    auto record(
+    auto record_trace(
+        vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
+    ) const -> void;
+    auto record_resolve(
         vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
     ) const -> void;
 
@@ -56,7 +61,19 @@ public:
         return light_;
     }
 
+    [[nodiscard]] auto visibility() const -> const render_target& {
+        return visibility_;
+    }
+
 private:
+    auto bind_(
+        vk::CommandBuffer cmd,
+        vk::Pipeline pipeline,
+        const point_lights_sets& sets,
+        const light_tiles_push& push
+    ) const -> void;
+    auto make_targets_() -> void;
+    auto destroy_targets_() -> void;
     auto write_set_() -> void;
 
     vulkan_context* context_;
@@ -66,12 +83,15 @@ private:
     vk::ImageView normal_ = nullptr;
 
     shader shader_;
+    shader resolve_shader_;
     vk::Sampler sampler_                = nullptr;
     vk::DescriptorSetLayout set_layout_ = nullptr;
     vk::PipelineLayout layout_          = nullptr;
     vk::Pipeline pipeline_              = nullptr;
+    vk::Pipeline resolve_pipeline_      = nullptr;
     vk::DescriptorSet set_              = nullptr;
     render_target light_{};
+    render_target visibility_{};
 };
 
 }  // namespace vw::gfx

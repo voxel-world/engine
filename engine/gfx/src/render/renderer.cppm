@@ -406,6 +406,7 @@ private:
     std::array<image_handle, direct_rays::history_count> direct_depth_targets_{};
     image_handle direct_light_target_;
     image_handle point_light_target_;
+    image_handle point_visibility_target_;
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
     buffer_handle draw_lists_;

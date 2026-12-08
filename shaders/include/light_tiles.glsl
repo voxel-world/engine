@@ -62,3 +62,46 @@ float pointLightGeometry(PointLight light, vec3 point, vec3 normal) {
     float fade     = 1.0 - (fraction * fraction);
     return arriving * fade * fade / max(square, 1.0);
 }
+
+const vec3 POINT_LIGHT_LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+#ifdef LIGHT_TILES_SET
+bool lightTileEmpty(uint tile) {
+    uint words = lightTileWords();
+    uint any   = 0u;
+    for (uint word = 0u; word < words; ++word) {
+        any |= lightTileMasks.words[(tile * words) + word];
+    }
+    return any == 0u;
+}
+
+#ifdef LIGHT_TILES_GROUP_LIGHTS
+shared PointLight groupLights[LIGHT_TILE_MOST_WORDS * 32u];
+shared uint groupLightCount;
+
+void gatherTileLights(uint tile, uint slot, uint threads) {
+    uint words = lightTileWords();
+    for (uint bit = slot; bit < words * 32u; bit += threads) {
+        uint word = bit >> 5u;
+        uint mask = lightTileMasks.words[(tile * words) + word];
+        uint own  = 1u << (bit & 31u);
+        if ((mask & own) == 0u) {
+            continue;
+        }
+        uint before = uint(bitCount(mask & (own - 1u)));
+        for (uint earlier = 0u; earlier < word; ++earlier) {
+            before += uint(bitCount(lightTileMasks.words[(tile * words) + earlier]));
+        }
+        groupLights[before] = pointLights.items[bit];
+    }
+    if (slot == 0u) {
+        uint count = 0u;
+        for (uint word = 0u; word < words; ++word) {
+            count += uint(bitCount(lightTileMasks.words[(tile * words) + word]));
+        }
+        groupLightCount = count;
+    }
+    barrier();
+}
+#endif
+#endif

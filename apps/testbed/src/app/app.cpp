@@ -145,6 +145,9 @@ testbed_app::testbed_app(
     if (args.text("--max-light-rays")) {
         renderer.get_point_light_settings().max_rays = args.count("--max-light-rays", 0);
     }
+    if (args.text("--light-half")) {
+        renderer.get_point_light_settings().half_resolution = args.count("--light-half", 1) != 0;
+    }
 
     if (const auto wanted = args.text("--debug-view")) {
         const auto found = std::ranges::find(gfx::debug_view_names, *wanted);

@@ -144,13 +144,16 @@ TEST_CASE(
     CHECK(gfx::light_tiles_of({2560, 1440}) == vec2<uint32>{160, 90});
     CHECK(gfx::light_tiles_of({1281, 721}) == vec2<uint32>{81, 46});
 
-    const auto push = gfx::light_tiles_push_of({2560, 1440}, 8, 200, 4, 0.01F);
+    const auto push = gfx::light_tiles_push_of({2560, 1440}, 8, 200, 4, 2, 0.01F);
     CHECK(push.extent == vec4<uint32>{2560, 1440, 160, 8});
-    CHECK(push.lights == vec4<uint32>{200, 4, 0, 0});
+    CHECK(push.lights == vec4<uint32>{200, 4, 2, 0});
     CHECK(push.tune.x == 0.01F);
-    CHECK(
-        gfx::light_tiles_push_of({64, 64}, 99, 1, 0, 0.0F).extent.w == gfx::light_tile_most_words
-    );
+
+    const auto wide = gfx::light_tiles_push_of({64, 64}, 99, 1, 99, 7, 0.0F);
+    CHECK(wide.extent.w == gfx::light_tile_most_words);
+    CHECK(wide.lights.y == gfx::light_most_traced);
+    CHECK(wide.lights.z == 2);
+    CHECK(gfx::light_tiles_push_of({64, 64}, 1, 1, 0, 0, 0.0F).lights.z == 1);
 }
 
 TEST_CASE(

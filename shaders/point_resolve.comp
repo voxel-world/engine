@@ -1,0 +1,99 @@
+#version 460 core
+
+layout(local_size_x = 16, local_size_y = 16) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+layout(set = 1, binding = 0) uniform sampler2D depthMap;
+layout(set = 1, binding = 1) uniform sampler2D normalMap;
+layout(set = 1, binding = 2, rgba16f) uniform writeonly image2D pointLightOut;
+layout(set = 1, binding = 3, rgba16f) uniform readonly image2D pointVisibility;
+
+#define LIGHT_TILES_SET 2
+#define LIGHT_TILES_GROUP_LIGHTS
+#include "light_tiles.glsl"
+
+#include "voxel_ray_zone.glsl"
+#include "ray_surface.glsl"
+
+const float RESOLVE_DEPTH_SLACK  = 0.1;
+const float RESOLVE_NORMAL_POWER = 8.0;
+const int RESOLVE_SCALE          = 2;
+const int RESOLVE_SPAN           = int(LIGHT_TILE_SIZE) / RESOLVE_SCALE + 1;
+
+shared vec4 cellSeen[RESOLVE_SPAN * RESOLVE_SPAN];
+shared vec3 cellNormal[RESOLVE_SPAN * RESOLVE_SPAN];
+
+void main() {
+    uint tile = lightTileIndex(ivec2(gl_WorkGroupID.xy * LIGHT_TILE_SIZE));
+    if (lightTileEmpty(tile)) {
+        ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+        if (all(lessThan(uvec2(pixel), push.extent.xy))) {
+            imageStore(pointLightOut, pixel, vec4(0.0));
+        }
+        return;
+    }
+
+    ivec2 cells = ivec2((push.extent.xy + uvec2(RESOLVE_SCALE - 1)) / uint(RESOLVE_SCALE));
+    ivec2 first = ivec2(gl_WorkGroupID.xy) * (int(LIGHT_TILE_SIZE) / RESOLVE_SCALE);
+    uint slot   = gl_LocalInvocationIndex;
+    if (slot < uint(RESOLVE_SPAN * RESOLVE_SPAN)) {
+        ivec2 cell       = min(first + ivec2(int(slot) % RESOLVE_SPAN, int(slot) / RESOLVE_SPAN), cells - 1);
+        ivec2 owner      = min(cell * RESOLVE_SCALE, ivec2(push.extent.xy) - 1);
+        cellSeen[slot]   = imageLoad(pointVisibility, cell);
+        cellNormal[slot] = decodeNormal(texelFetch(normalMap, owner, 0).xy);
+    }
+    gatherTileLights(tile, slot, gl_WorkGroupSize.x * gl_WorkGroupSize.y);
+
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
+        return;
+    }
+
+    RaySurface surface = raySurfaceAt(pixel);
+    if (!surface.present) {
+        imageStore(pointLightOut, pixel, vec4(0.0));
+        return;
+    }
+
+    vec3 point = surface.voxels + vec3(ubo.occupancy_base.xyz * 64);
+    vec3 all   = vec3(0.0);
+    for (uint i = 0u; i < groupLightCount; ++i) {
+        PointLight source = groupLights[i];
+        vec3 arriving     = source.radiance * pointLightGeometry(source, point, surface.normal);
+        if (dot(arriving, POINT_LIGHT_LUMA) > push.tune.x) {
+            all += arriving;
+        }
+    }
+    if (dot(all, POINT_LIGHT_LUMA) <= 0.0) {
+        imageStore(pointLightOut, pixel, vec4(0.0));
+        return;
+    }
+
+    ivec2 local  = ivec2(gl_LocalInvocationID.xy);
+    ivec2 base   = local / RESOLVE_SCALE;
+    vec2 within  = vec2(local - (base * RESOLVE_SCALE)) / float(RESOLVE_SCALE);
+    vec3 visible = vec3(0.0);
+    float total  = 0.0;
+    for (int dy = 0; dy < 2; ++dy) {
+        for (int dx = 0; dx < 2; ++dx) {
+            int at    = ((base.y + dy) * RESOLVE_SPAN) + base.x + dx;
+            vec4 seen = cellSeen[at];
+            if (seen.a < 0.0) {
+                continue;
+            }
+            vec2 near       = mix(1.0 - within, within, vec2(dx, dy));
+            float bilinear  = near.x * near.y + 1.0e-3;
+            float depthFit  = max(0.0, 1.0 - abs(seen.a - surface.viewDepth) /
+                                                (RESOLVE_DEPTH_SLACK * surface.viewDepth));
+            float normalFit = pow(max(dot(cellNormal[at], surface.normal), 0.0), RESOLVE_NORMAL_POWER);
+            float weight    = bilinear * ((depthFit * normalFit) + (1.0e-3 * depthFit) + 1.0e-6);
+            visible += seen.rgb * weight;
+            total += weight;
+        }
+    }
+
+    vec3 share = total > 0.0 ? visible / total : vec3(1.0);
+    imageStore(pointLightOut, pixel, vec4(all * share, 0.0));
+}

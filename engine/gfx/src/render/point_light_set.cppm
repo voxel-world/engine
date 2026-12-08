@@ -48,7 +48,8 @@ struct point_light_settings {
     uint32 capacity          = point_light_capacity;
     float32 hysteresis       = 1.25F;
     float32 min_contribution = 0.002F;
-    uint32 max_rays          = 0;
+    uint32 max_rays          = 2;
+    bool half_resolution     = true;
     bool enabled             = true;
 };
 

@@ -633,7 +633,7 @@ auto engine::write_bench_report_(
     std::format_to(
         std::back_inserter(report_text),
         "point lights ({}): {} placed, {} in view, {} chosen, {} over, {} reserved; "
-        "{} of {} tiles lit, at most {} a tile, {} rays\n",
+        "{} of {} tiles lit, at most {} a tile, {} rays, {} a pixel{}\n",
         renderer_->get_local_light_name(),
         points.considered,
         points.visible,
@@ -643,7 +643,9 @@ auto engine::write_bench_report_(
         tiles.lit_tiles,
         tiles.tiles,
         tiles.most,
-        tiles.rays
+        tiles.rays,
+        renderer_->get_point_light_settings().max_rays,
+        renderer_->get_point_light_settings().half_resolution ? " at half resolution" : ""
     );
 
     const auto& cull = renderer_->get_stats().combined_buffers.chunk_cull;
@@ -725,6 +727,7 @@ auto engine::write_bench_report_(
     lights.value("mode", renderer_->get_local_light_name())
         .value("capacity", static_cast<uint64>(renderer_->get_point_light_settings().capacity))
         .value("max_rays", static_cast<uint64>(renderer_->get_point_light_settings().max_rays))
+        .value("half_resolution", renderer_->get_point_light_settings().half_resolution)
         .value("placed", static_cast<uint64>(points.considered))
         .value("in_view", static_cast<uint64>(points.visible))
         .value("chosen", static_cast<uint64>(points.selected))

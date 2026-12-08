@@ -9,8 +9,8 @@ bool pointShadowed(RaySurface surface, vec3 target, uint skipModel) {
     if (apart <= POINT_SHADOW_SHORTEN) {
         return false;
     }
-    modelRaySkip = skipModel;
-    VoxelHit hit = traceVoxelRay(ray, toward / apart, apart - POINT_SHADOW_SHORTEN);
-    modelRaySkip = 0u;
-    return hit.blocked;
+    modelRaySkip  = skipModel;
+    bool blocked  = voxelRayBlocked(ray, toward / apart, apart - POINT_SHADOW_SHORTEN);
+    modelRaySkip  = 0u;
+    return blocked;
 }

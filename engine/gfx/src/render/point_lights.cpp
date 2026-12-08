@@ -17,7 +17,8 @@ point_lights::point_lights(
     : context_(&context)
     , descriptor_pool_(descriptor_pool)
     , extent_(extent)
-    , shader_(context, "shaders/point_lights.comp.spv", shader_type::COMPUTE) {
+    , shader_(context, "shaders/point_lights.comp.spv", shader_type::COMPUTE)
+    , resolve_shader_(context, "shaders/point_resolve.comp.spv", shader_type::COMPUTE) {
     const vk::Device device = context_->get_device();
 
     sampler_ = vk_must(
@@ -32,7 +33,7 @@ point_lights::point_lights(
         "create point lights sampler"
     );
 
-    const std::array<vk::DescriptorSetLayoutBinding, sampled_bindings + 1> bindings{{
+    const std::array<vk::DescriptorSetLayoutBinding, sampled_bindings + storage_bindings> bindings{{
         {
             .binding         = 0,
             .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
@@ -47,6 +48,12 @@ point_lights::point_lights(
         },
         {
             .binding         = 2,
+            .descriptorType  = vk::DescriptorType::eStorageImage,
+            .descriptorCount = 1,
+            .stageFlags      = vk::ShaderStageFlagBits::eCompute,
+        },
+        {
+            .binding         = 3,
             .descriptorType  = vk::DescriptorType::eStorageImage,
             .descriptorCount = 1,
             .stageFlags      = vk::ShaderStageFlagBits::eCompute,
@@ -83,6 +90,12 @@ point_lights::point_lights(
         ),
         "create point lights pipeline"
     );
+    resolve_pipeline_ = vk_must(
+        device.createComputePipeline(
+            nullptr, {.stage = resolve_shader_.get_stage_info(), .layout = layout_}
+        ),
+        "create point resolve pipeline"
+    );
 
     const std::vector<vk::DescriptorSet> allocated = vk_must(
         device.allocateDescriptorSets({
@@ -93,20 +106,14 @@ point_lights::point_lights(
         "allocate point lights descriptor set"
     );
     set_ = allocated.front();
-
-    light_ = make_render_target(
-        *context_,
-        extent_,
-        light_format,
-        vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled,
-        vk::ImageAspectFlagBits::eColor
-    );
+    make_targets_();
 }
 
 point_lights::~point_lights() {
     const vk::Device device = context_->get_device();
-    destroy_render_target(*context_, light_);
+    destroy_targets_();
     std::ignore = device.freeDescriptorSets(descriptor_pool_, set_);
+    device.destroyPipeline(resolve_pipeline_);
     device.destroyPipeline(pipeline_);
     device.destroyPipelineLayout(layout_);
     device.destroyDescriptorSetLayout(set_layout_);
@@ -119,14 +126,31 @@ auto point_lights::resize(
     extent_ = extent;
     depth_  = nullptr;
     normal_ = nullptr;
-    destroy_render_target(*context_, light_);
-    light_ = make_render_target(
+    destroy_targets_();
+    make_targets_();
+}
+
+auto point_lights::make_targets_() -> void {
+    constexpr auto usage = vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled;
+    light_               = make_render_target(
+        *context_, extent_, light_format, usage, vk::ImageAspectFlagBits::eColor
+    );
+    const vk::Extent2D cells{
+        .width  = (extent_.width + visibility_scale - 1) / visibility_scale,
+        .height = (extent_.height + visibility_scale - 1) / visibility_scale,
+    };
+    visibility_ = make_render_target(
         *context_,
-        extent_,
+        cells,
         light_format,
-        vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled,
+        vk::ImageUsageFlagBits::eStorage,
         vk::ImageAspectFlagBits::eColor
     );
+}
+
+auto point_lights::destroy_targets_() -> void {
+    destroy_render_target(*context_, visibility_);
+    destroy_render_target(*context_, light_);
 }
 
 auto point_lights::bind_inputs(
@@ -146,7 +170,10 @@ auto point_lights::write_set_() -> void {
         {sampler_, depth_, read_only},
         {sampler_, normal_, read_only},
     }};
-    const vk::DescriptorImageInfo stored{nullptr, light_.view, vk::ImageLayout::eGeneral};
+    const std::array<vk::DescriptorImageInfo, storage_bindings> stored{{
+        {nullptr, light_.view, vk::ImageLayout::eGeneral},
+        {nullptr, visibility_.view, vk::ImageLayout::eGeneral},
+    }};
     const std::array writes{
         vk::WriteDescriptorSet{
             .dstSet          = set_,
@@ -158,18 +185,21 @@ auto point_lights::write_set_() -> void {
         vk::WriteDescriptorSet{
             .dstSet          = set_,
             .dstBinding      = sampled_bindings,
-            .descriptorCount = 1,
+            .descriptorCount = storage_bindings,
             .descriptorType  = vk::DescriptorType::eStorageImage,
-            .pImageInfo      = &stored,
+            .pImageInfo      = stored.data(),
         },
     };
     context_->get_device().updateDescriptorSets(writes, nullptr);
 }
 
-auto point_lights::record(
-    vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
+auto point_lights::bind_(
+    vk::CommandBuffer cmd,
+    vk::Pipeline pipeline,
+    const point_lights_sets& sets,
+    const light_tiles_push& push
 ) const -> void {
-    cmd.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline_);
+    cmd.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline);
     cmd.bindDescriptorSets(
         vk::PipelineBindPoint::eCompute,
         layout_,
@@ -180,11 +210,39 @@ auto point_lights::record(
     cmd.pushConstants(
         layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(light_tiles_push), &push
     );
+}
+
+auto point_lights::record_trace(
+    vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
+) const -> void {
+    bind_(cmd, pipeline_, sets, push);
+    const uint32 scale   = std::max(push.lights.z, 1U);
+    const uint32 cells_x = (push.extent.x + scale - 1) / scale;
+    const uint32 cells_y = (push.extent.y + scale - 1) / scale;
     cmd.dispatch(
-        (push.extent.x + group_size - 1) / group_size,
-        (push.extent.y + group_size - 1) / group_size,
-        1
+        (cells_x + group_size - 1) / group_size, (cells_y + group_size - 1) / group_size, 1
     );
+}
+
+auto point_lights::record_resolve(
+    vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
+) const -> void {
+    if (push.lights.z <= 1) {
+        return;
+    }
+    cmd.pipelineBarrier(
+        vk::PipelineStageFlagBits::eComputeShader,
+        vk::PipelineStageFlagBits::eComputeShader,
+        {},
+        vk::MemoryBarrier{
+            .srcAccessMask = vk::AccessFlagBits::eShaderWrite,
+            .dstAccessMask = vk::AccessFlagBits::eShaderRead,
+        },
+        nullptr,
+        nullptr
+    );
+    bind_(cmd, resolve_pipeline_, sets, push);
+    cmd.dispatch(push.extent.z, (push.extent.y + light_tile_size - 1) / light_tile_size, 1);
 }
 
 }  // namespace vw::gfx
