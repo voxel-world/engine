@@ -15,6 +15,7 @@ export import :scenes.visual_bounds;
 export import :scenes.corridors;
 export import :scenes.lit_corridor;
 export import :scenes.turning_model;
+export import :scenes.torches;
 
 import std;
 
