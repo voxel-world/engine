@@ -186,17 +186,15 @@ OccupancyHit marchOccupancy(
 
         float box = OCCUPANCY_CHUNK;
         if (finest >= 0) {
-            bool crossed = false;
-            for (int level = OCCUPANCY_LEVELS - 1; level > finest; --level) {
-                if (known[level] && occupancyBrickAt(voxel, level) == 0u) {
-                    box     = float(2 << level);
-                    crossed = true;
-                    break;
-                }
-            }
-
-            if (!crossed) {
-                uint brick = occupancyBrickAt(voxel, finest);
+            uint coarse = known.z ? occupancyBrickAt(voxel, 2) : 1u;
+            uint middle = known.y && finest <= 1 ? occupancyBrickAt(voxel, 1) : 1u;
+            uint fine   = finest == 0 ? occupancyBrickAt(voxel, 0) : 1u;
+            if (finest < 2 && coarse == 0u) {
+                box = float(2 << 2);
+            } else if (finest < 1 && middle == 0u) {
+                box = float(2 << 1);
+            } else {
+                uint brick = finest == 0 ? fine : finest == 1 ? middle : coarse;
                 ivec3 cell = voxel >> finest;
                 if (brick == 0u) {
                     box = float(2 << finest);
