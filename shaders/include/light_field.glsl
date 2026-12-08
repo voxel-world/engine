@@ -34,18 +34,24 @@ float lightChannelAt(uint entry, float unknown, ivec3 inPage, bool sky) {
     return sky ? texelFetch(skyAtlas, at, 0).r : texelFetch(blockAtlas, at, 0).r;
 }
 
-vec2 lightLevelsAt(ivec3 voxel) {
+bool lightFieldInWindow(ivec3 voxel) {
     ivec3 rel = (voxel >> 6) - ubo.sky_window.xyz;
-    if (any(lessThan(rel, ivec3(0))) || any(greaterThanEqual(rel, ivec3(LIGHT_WINDOW)))) {
-        return LIGHT_OPEN;
-    }
+    return all(greaterThanEqual(rel, ivec3(0))) && all(lessThan(rel, ivec3(LIGHT_WINDOW)));
+}
 
-    ivec3 cell   = (voxel >> 3) & LIGHT_TABLE_MASK;
+uvec2 lightEntriesAt(ivec3 voxel) {
+    ivec3 cell = (voxel >> 3) & LIGHT_TABLE_MASK;
+    return uvec2(texelFetch(skyTable, cell, 0).r, texelFetch(blockTable, cell, 0).r);
+}
+
+vec2 lightLevelsOf(uvec2 entries, ivec3 voxel) {
     ivec3 inPage = voxel & 7;
-    return vec2(
-        lightChannelAt(texelFetch(skyTable, cell, 0).r, LIGHT_OPEN.x, inPage, true),
-        lightChannelAt(texelFetch(blockTable, cell, 0).r, LIGHT_OPEN.y, inPage, false)
-    );
+    return vec2(lightChannelAt(entries.x, LIGHT_OPEN.x, inPage, true),
+                lightChannelAt(entries.y, LIGHT_OPEN.y, inPage, false));
+}
+
+vec2 lightLevelsAt(ivec3 voxel) {
+    return lightFieldInWindow(voxel) ? lightLevelsOf(lightEntriesAt(voxel), voxel) : LIGHT_OPEN;
 }
 
 vec2 lightField(vec3 fromBase, vec3 normal) {
@@ -55,6 +61,10 @@ vec2 lightField(vec3 fromBase, vec3 normal) {
     vec3 blend = at - vec3(low);
     vec3 whole = round(blend);
     blend      = mix(blend, whole, lessThan(abs(blend - whole), vec3(LIGHT_FIELD_SNAP)));
+
+    bool inWindow = lightFieldInWindow(low) && lightFieldInWindow(low + 1);
+    bool onePage  = all(equal(low >> 3, (low + 1) >> 3));
+    uvec2 entries = inWindow ? lightEntriesAt(low) : uvec2(0u);
 
 #ifdef LIGHT_FIELD_AIR_ONLY
     ivec3 front    = ivec3(floor(face));
@@ -72,12 +82,14 @@ vec2 lightField(vec3 fromBase, vec3 normal) {
             continue;
         }
         ivec3 voxel = low + step;
+        vec2 found  = !inWindow  ? lightLevelsAt(voxel)
+                    : onePage    ? lightLevelsOf(entries, voxel)
+                                 : lightLevelsOf(lightEntriesAt(voxel), voxel);
 #ifdef LIGHT_FIELD_AIR_ONLY
-        if (voxel != front && (oneChunk ? knowsLow : lightFieldKnows(voxel)) && lightFieldSolid(voxel)) {
-            continue;
-        }
+        bool solid = voxel != front && (oneChunk ? knowsLow : lightFieldKnows(voxel)) && lightFieldSolid(voxel);
+        weight     = solid ? 0.0 : weight;
 #endif
-        levels += lightLevelsAt(voxel) * weight;
+        levels += found * weight;
         mass   += weight;
     }
 
