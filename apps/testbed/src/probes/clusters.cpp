@@ -9,17 +9,15 @@ namespace vw::testbed {
 auto cluster_probe::collect(
     gfx::renderer& renderer, bool measuring
 ) -> void {
-    for (const gfx::cull_list kind : {gfx::cull_list::sources, gfx::cull_list::blobs}) {
-        auto frame = renderer.take_cluster_readback(kind);
+    auto frame = renderer.take_cluster_readback();
 
-        if (frame && measuring) {
-            account_(kind, *frame);
-        }
+    if (frame && measuring) {
+        account_(*frame);
     }
 }
 
 auto cluster_probe::account_(
-    gfx::cull_list kind, const gfx::cluster_readback& frame
+    const gfx::cluster_readback& frame
 ) -> void {
     const uint32 clusters = frame.grid.cluster_count();
 
@@ -27,7 +25,7 @@ auto cluster_probe::account_(
         return;
     }
 
-    tally& counted = tally_[static_cast<std::size_t>(kind)];
+    tally& counted = tally_;
 
     ++counted.frames;
     counted.grid = frame.grid;
@@ -58,15 +56,13 @@ auto cluster_probe::account_(
         return;
     }
 
-    verify_frame_(kind, frame);
+    verify_frame_(frame);
 }
 
 auto cluster_probe::verify_frame_(
-    gfx::cull_list kind, const gfx::cluster_readback& frame
+    const gfx::cluster_readback& frame
 ) -> void {
-    const auto slot = static_cast<std::size_t>(kind);
-
-    auto& reference = reference_[slot];
+    auto& reference = reference_;
 
     if (!reference || reference->get_grid() != frame.grid || reference->get_cap() != frame.cap) {
         reference = std::make_unique<gfx::cluster_lights>(frame.grid, frame.cap);
@@ -81,7 +77,7 @@ auto cluster_probe::verify_frame_(
     const auto check =
         gfx::check_clusters(*reference, frame.cluster_counts, frame.overflow_count, frame.indices);
 
-    tally& counted = tally_[slot];
+    tally& counted = tally_;
 
     ++counted.verified;
     counted.clusters += check.clusters_compared;
@@ -101,9 +97,8 @@ auto cluster_probe::verify_frame_(
     counted.worst = check;
 
     log::warn(
-        "verify-lights ({}): {} counts and {} lists disagree with the reference, "
+        "verify-lights (bodies): {} counts and {} lists disagree with the reference, "
         "overflow tally {}; first at cluster {}, {} on the GPU and {} expected",
-        kind == gfx::cull_list::sources ? "sources" : "bodies",
         check.count_mismatches,
         check.set_mismatches,
         check.overflow_matches ? "matches" : "does not match",
@@ -116,14 +111,7 @@ auto cluster_probe::verify_frame_(
 auto cluster_probe::collect_report(
     gfx::report& out
 ) const -> void {
-    report_list_(out, gfx::cull_list::sources, "sources");
-    report_list_(out, gfx::cull_list::blobs, "bodies");
-}
-
-auto cluster_probe::report_list_(
-    gfx::report& out, gfx::cull_list kind, std::string_view what
-) const -> void {
-    const tally& counted = tally_[static_cast<std::size_t>(kind)];
+    const tally& counted = tally_;
 
     if (counted.frames == 0) {
         return;
@@ -133,7 +121,7 @@ auto cluster_probe::report_list_(
     const auto lit    = static_cast<float64>(counted.lit);
     const auto total  = static_cast<float64>(counted.grid.cluster_count());
 
-    auto& section = out.section(std::format("clusters ({})", what));
+    auto& section = out.section("clusters (bodies)");
 
     section.value("tiles_x", static_cast<uint64>(counted.grid.tiles_x()))
         .value("tiles_y", static_cast<uint64>(counted.grid.tiles_y()))

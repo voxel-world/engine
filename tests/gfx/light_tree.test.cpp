@@ -64,14 +64,14 @@ struct scene {
     }
 
     [[nodiscard]] auto brute(
-        vec3f point, vec3f normal
+        const gfx::light_receiver& receiver
     ) const -> std::pair<float32, uint32> {
         float32 total = 0.0F;
         uint32 lit    = 0;
         for (const auto& [chunk, packed] : chunk_faces) {
             for (const uint32 face : packed) {
                 const float32 light = gfx::emitter_face_light(
-                    gfx::unpack_emitter_face(face), chunk, point, normal, falloff
+                    gfx::unpack_emitter_face(face), chunk, receiver, falloff
                 );
                 total += light;
                 lit += light > 0.0F ? 1U : 0U;
@@ -191,13 +191,30 @@ TEST_CASE(
     };
     const vec3f down{0.0F, -1.0F, 0.0F};
 
-    CHECK(gfx::emitter_face_light(up, {}, {4.5F, 5.0F, 4.5F}, down, falloff) > 0.0F);
-    CHECK(gfx::emitter_face_light(up, {}, {4.5F, 0.5F, 9.5F}, down, falloff) == 0.0F);
-    CHECK(gfx::emitter_face_light(up, {}, {4.5F, 5.0F, 4.5F}, -down, falloff) == 0.0F);
-    CHECK(gfx::emitter_face_light(up, {}, {4.5F, 70.0F, 4.5F}, down, falloff) == 0.0F);
+    CHECK(
+        gfx::emitter_face_light(up, {}, gfx::light_receiver_at({4.5F, 5.0F, 4.5F}, down), falloff) >
+        0.0F
+    );
+    CHECK(
+        gfx::emitter_face_light(
+            up, {}, gfx::light_receiver_at({4.5F, 0.5F, 9.5F}, down), falloff
+        ) == 0.0F
+    );
+    CHECK(
+        gfx::emitter_face_light(
+            up, {}, gfx::light_receiver_at({4.5F, 5.0F, 4.5F}, -down), falloff
+        ) == 0.0F
+    );
+    CHECK(
+        gfx::emitter_face_light(
+            up, {}, gfx::light_receiver_at({4.5F, 70.0F, 4.5F}, down), falloff
+        ) == 0.0F
+    );
 
-    const float32 near = gfx::emitter_face_light(up, {}, {4.5F, 4.0F, 4.5F}, down, falloff);
-    const float32 far  = gfx::emitter_face_light(up, {}, {4.5F, 9.0F, 4.5F}, down, falloff);
+    const float32 near =
+        gfx::emitter_face_light(up, {}, gfx::light_receiver_at({4.5F, 4.0F, 4.5F}, down), falloff);
+    const float32 far =
+        gfx::emitter_face_light(up, {}, gfx::light_receiver_at({4.5F, 9.0F, 4.5F}, down), falloff);
     CHECK(near > far);
 }
 
@@ -215,8 +232,21 @@ TEST_CASE(
         const vec3f normal = math::normalize(
             vec3f{random.next() - 0.5F, random.next() - 0.5F, random.next() - 0.5F}
         );
-        const float32 exact = gfx::light_tree_exact(view, point, normal, falloff);
-        CHECK(exact == Approx(lit.brute(point, normal).first).margin(1.0e-6F));
+        const gfx::light_receiver receiver = gfx::light_receiver_at(point, normal);
+        const float32 exact                = gfx::light_tree_exact(view, receiver, falloff);
+        CHECK(exact == Approx(lit.brute(receiver).first).margin(1.0e-6F));
+
+        const vec3f page =
+            vec3f{
+                std::floor(point.x / 8.0F), std::floor(point.y / 8.0F), std::floor(point.z / 8.0F)
+            } *
+            8.0F;
+        const gfx::light_receiver region =
+            gfx::light_receiver_over(page, page + vec3f{8.0F, 8.0F, 8.0F});
+        CHECK(
+            gfx::light_tree_exact(view, region, falloff) ==
+            Approx(lit.brute(region).first).margin(1.0e-6F)
+        );
     }
 }
 
@@ -226,24 +256,26 @@ TEST_CASE(
     const scene lit                 = lit_room();
     const gfx::light_tree_view view = lit.view();
 
-    const std::array<std::pair<vec3f, vec3f>, 5> receivers{
-        std::pair{vec3f{23.0F, 1.01F, 18.0F}, vec3f{0.0F, 1.0F, 0.0F}},
-        std::pair{vec3f{30.0F, 6.0F, 22.0F}, vec3f{-1.0F, 0.0F, 0.0F}},
-        std::pair{vec3f{39.99F, 5.0F, 28.0F}, vec3f{-1.0F, 0.0F, 0.0F}},
-        std::pair{vec3f{50.0F, 1.01F, 30.0F}, vec3f{0.0F, 1.0F, 0.0F}},
-        std::pair{vec3f{62.0F, 10.0F, 20.0F}, math::normalize(vec3f{1.0F, -1.0F, 0.5F})},
+    const std::array receivers{
+        gfx::light_receiver_at({23.0F, 1.01F, 18.0F}, {0.0F, 1.0F, 0.0F}),
+        gfx::light_receiver_at({30.0F, 6.0F, 22.0F}, {-1.0F, 0.0F, 0.0F}),
+        gfx::light_receiver_at({39.99F, 5.0F, 28.0F}, {-1.0F, 0.0F, 0.0F}),
+        gfx::light_receiver_at({50.0F, 1.01F, 30.0F}, {0.0F, 1.0F, 0.0F}),
+        gfx::light_receiver_at({62.0F, 10.0F, 20.0F}, math::normalize(vec3f{1.0F, -1.0F, 0.5F})),
+        gfx::light_receiver_over({16.0F, 0.0F, 16.0F}, {24.0F, 8.0F, 24.0F}),
+        gfx::light_receiver_over({56.0F, 8.0F, 8.0F}, {64.0F, 16.0F, 16.0F}),
     };
 
     constexpr int32 draws = 200000;
-    for (const auto& [point, normal] : receivers) {
-        const auto [exact, lit_faces] = lit.brute(point, normal);
+    for (const gfx::light_receiver& receiver : receivers) {
+        const auto [exact, lit_faces] = lit.brute(receiver);
         REQUIRE(exact > 0.0F);
 
         gfx::light_random random{.state = gfx::light_random_seed(1, 2, 3)};
         float64 estimate = 0.0;
         float64 count    = 0.0;
         for (int32 draw = 0; draw < draws; ++draw) {
-            const auto picked = gfx::sample_light_tree(view, point, normal, falloff, random);
+            const auto picked = gfx::sample_light_tree(view, receiver, falloff, random);
             if (!picked.has_value()) {
                 continue;
             }
@@ -255,5 +287,92 @@ TEST_CASE(
 
         CHECK(estimate / draws == Approx(exact).epsilon(0.03));
         CHECK(count / draws == Approx(static_cast<float64>(lit_faces)).epsilon(0.03));
+    }
+}
+
+TEST_CASE(
+    "a page receives every face that lights any point inside it", "[lights][tree]"
+) {
+    const scene lit                 = lit_room();
+    const gfx::light_tree_view view = lit.view();
+
+    gfx::light_random random{.state = 11};
+    for (int32 trial = 0; trial < 200; ++trial) {
+        const vec3f page{
+            std::floor(random.next() * 14.0F) * 8.0F,
+            std::floor(random.next() * 3.0F) * 8.0F,
+            std::floor(random.next() * 8.0F) * 8.0F,
+        };
+        const gfx::light_receiver region =
+            gfx::light_receiver_over(page, page + vec3f{8.0F, 8.0F, 8.0F});
+
+        for (int32 probe = 0; probe < 20; ++probe) {
+            const vec3f point  = page + vec3f{random.next(), random.next(), random.next()} * 8.0F;
+            const vec3f normal = math::normalize(
+                vec3f{random.next() - 0.5F, random.next() - 0.5F, random.next() - 0.5F}
+            );
+            const gfx::light_receiver receiver = gfx::light_receiver_at(point, normal);
+
+            for (const auto& [chunk, packed] : lit.chunk_faces) {
+                for (const uint32 face : packed) {
+                    const gfx::emitter_face unpacked = gfx::unpack_emitter_face(face);
+                    if (gfx::emitter_face_light(unpacked, chunk, receiver, falloff) > 0.0F) {
+                        REQUIRE(gfx::emitter_face_light(unpacked, chunk, region, falloff) > 0.0F);
+                    }
+                }
+            }
+            for (const gfx::gpu_emitter_node& node : view.nodes) {
+                if (gfx::emitter_node_importance(node, receiver) > 0.0F) {
+                    REQUIRE(gfx::emitter_node_importance(node, region) > 0.0F);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE(
+    "draws made for a page estimate the light at every point inside it", "[lights][tree]"
+) {
+    const scene lit                 = lit_room();
+    const gfx::light_tree_view view = lit.view();
+
+    const std::array pages{
+        vec3f{16.0F, 0.0F, 16.0F},
+        vec3f{24.0F, 0.0F, 24.0F},
+        vec3f{56.0F, 8.0F, 8.0F},
+    };
+
+    constexpr int32 draws = 200000;
+    gfx::light_random probe{.state = 5};
+    for (const vec3f& page : pages) {
+        const gfx::light_receiver region =
+            gfx::light_receiver_over(page, page + vec3f{8.0F, 8.0F, 8.0F});
+
+        for (int32 trial = 0; trial < 3; ++trial) {
+            const vec3f point = page + vec3f{probe.next(), 0.02F, probe.next()} * 8.0F;
+            const gfx::light_receiver receiver =
+                gfx::light_receiver_at(point, vec3f{0.0F, 1.0F, 0.0F});
+            const float32 exact = lit.brute(receiver).first;
+            if (exact <= 0.0F) {
+                continue;
+            }
+
+            gfx::light_random random{.state = gfx::light_random_seed(7, 8, trial)};
+            float64 estimate = 0.0;
+            for (int32 draw = 0; draw < draws; ++draw) {
+                const auto picked = gfx::sample_light_tree(view, region, falloff, random);
+                if (!picked.has_value()) {
+                    continue;
+                }
+                const float32 light = gfx::emitter_face_light(
+                    gfx::unpack_emitter_face(view.faces[picked->face]),
+                    picked->chunk,
+                    receiver,
+                    falloff
+                );
+                estimate += light / picked->pdf;
+            }
+            CHECK(estimate / draws == Approx(exact).epsilon(0.05));
+        }
     }
 }

@@ -2,8 +2,6 @@
 
 layout(local_size_x = 64, local_size_y = 1) in;
 
-#include "light_pool.glsl"
-
 layout(set = 0, binding = 0) uniform CullParams {
     mat4 view;
 
@@ -25,14 +23,8 @@ layout(set = 0, binding = 0) uniform CullParams {
     uint cap;
     uint shape_count;
     uint cluster_count;
-    uint list;
-
     uint orthographic;
-
-    vec4 voxel_grid;
 } params;
-
-const uint cull_list_sources = 0u;
 
 struct BlobData {
     vec4 position_radius;
@@ -41,27 +33,15 @@ struct BlobData {
     vec4 cull_b;
 };
 
-layout(set = 1, binding = 0, std430) readonly buffer LightSources {
-    LightSource items[];
-} lightSources;
-
-layout(set = 1, binding = 1, std430) buffer ClusterCounts {
-    uint counts[];
-} clusterCounts;
-
-layout(set = 1, binding = 2, std430) writeonly buffer ClusterIndices {
-    uint indices[];
-} clusterIndices;
-
-layout(set = 1, binding = 3, std430) readonly buffer Blobs {
+layout(set = 1, binding = 1, std430) readonly buffer Blobs {
     BlobData items[];
 } blobs;
 
-layout(set = 1, binding = 4, std430) buffer BlobCounts {
+layout(set = 1, binding = 2, std430) buffer BlobCounts {
     uint counts[];
 } blobCounts;
 
-layout(set = 1, binding = 5, std430) writeonly buffer BlobIndices {
+layout(set = 1, binding = 3, std430) writeonly buffer BlobIndices {
     uint indices[];
 } blobIndices;
 
@@ -181,28 +161,10 @@ void main() {
     float slab_near = near_depth * pow(ratio, float(slice) / float(slices));
     float slab_far  = near_depth * pow(ratio, float(slice + 1u) / float(slices));
 
-    vec3 end_a;
-    vec3 end_b;
-    float radius;
-
-    if (params.list == cull_list_sources) {
-        LightSource source = lightSources.items[shape_index];
-        if (source.reach <= 0.0) {
-            return;
-        }
-
-        vec3 centre = lightSourceCentre(source) / params.voxel_grid.w;
-
-        end_a  = to_view_depth(params.view * vec4(centre, 1.0));
-        end_b  = end_a;
-        radius = lightSourceCullRadius(source) / params.voxel_grid.w;
-    } else {
-        BlobData body = blobs.items[shape_index];
-
-        end_a  = to_view_depth(params.view * vec4(body.cull_a.xyz, 1.0));
-        end_b  = to_view_depth(params.view * vec4(body.cull_b.xyz, 1.0));
-        radius = body.cull_a.w;
-    }
+    BlobData body = blobs.items[shape_index];
+    vec3 end_a    = to_view_depth(params.view * vec4(body.cull_a.xyz, 1.0));
+    vec3 end_b    = to_view_depth(params.view * vec4(body.cull_b.xyz, 1.0));
+    float radius  = body.cull_a.w;
 
     ivec4 rect = scatter_capsule(end_a, end_b, radius, slab_near, slab_far);
 
@@ -225,22 +187,12 @@ void main() {
 
         uint cluster = ((slice * tiles_y) + tile_y) * tiles_x + tile_x;
 
-        if (params.list == cull_list_sources) {
-            uint slot = atomicAdd(clusterCounts.counts[cluster], 1u);
+        uint slot = atomicAdd(blobCounts.counts[cluster], 1u);
 
-            if (slot < cap) {
-                clusterIndices.indices[(cluster * cap) + slot] = shape_index;
-            } else {
-                atomicAdd(clusterCounts.counts[overflow_slot], 1u);
-            }
+        if (slot < cap) {
+            blobIndices.indices[(cluster * cap) + slot] = shape_index;
         } else {
-            uint slot = atomicAdd(blobCounts.counts[cluster], 1u);
-
-            if (slot < cap) {
-                blobIndices.indices[(cluster * cap) + slot] = shape_index;
-            } else {
-                atomicAdd(blobCounts.counts[overflow_slot], 1u);
-            }
+            atomicAdd(blobCounts.counts[overflow_slot], 1u);
         }
     }
 }

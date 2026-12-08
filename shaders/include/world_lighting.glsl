@@ -10,15 +10,15 @@ struct BlobData {
 #define LIGHT_POOL_SET 3
 #include "light_pool.glsl"
 
-layout(set = 3, binding = 3, std430) readonly buffer Blobs {
+layout(set = 3, binding = 1, std430) readonly buffer Blobs {
     BlobData items[];
 } blobs;
 
-layout(set = 3, binding = 4, std430) readonly buffer BlobCounts {
+layout(set = 3, binding = 2, std430) readonly buffer BlobCounts {
     uint counts[];
 } blobCounts;
 
-layout(set = 3, binding = 5, std430) readonly buffer BlobIndices {
+layout(set = 3, binding = 3, std430) readonly buffer BlobIndices {
     uint indices[];
 } blobIndices;
 

@@ -184,7 +184,7 @@ public:
     [[nodiscard]] auto get_cluster_settings() -> cluster_settings&;
 
     auto set_cluster_readback(cluster_readback_level level) -> void;
-    [[nodiscard]] auto take_cluster_readback(cull_list kind) -> std::optional<cluster_readback>;
+    [[nodiscard]] auto take_cluster_readback() -> std::optional<cluster_readback>;
 
     [[nodiscard]] auto get_cluster_grid(const camera& camera) const -> gfx::cluster_grid;
 
@@ -193,6 +193,7 @@ public:
 
     [[nodiscard]] auto get_light_source_stats() const -> light_source_stats;
     [[nodiscard]] auto get_static_emitter_stats() const -> static_emitter_stats;
+    [[nodiscard]] auto get_light_candidate_stats() const -> light_candidate_stats;
 
     [[nodiscard]] auto get_mesh_pool() -> mesh_pool& {
         return mesh_pool_;
@@ -279,6 +280,7 @@ private:
     auto bind_lighting_inputs_() -> void;
     auto resolve_taa_(bool active) -> void;
     [[nodiscard]] auto trace_rays_() -> uint32;
+    auto gather_light_candidates_() -> void;
     [[nodiscard]] auto taa_active_(const camera& camera) const -> bool;
     [[nodiscard]] auto composite_targets_() const -> target_formats;
     auto cover_swapchain_() -> void;
@@ -467,6 +469,7 @@ private:
     vec4f previous_wind_{};
     bool motion_primed_ = false;
     std::unique_ptr<lighting_pass> lighting_;
+    std::unique_ptr<light_candidates> light_candidates_;
     std::unique_ptr<temporal_aa> taa_;
     taa_settings taa_settings_;
     render_target lit_;

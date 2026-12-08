@@ -41,13 +41,12 @@ struct cluster_data {
 
     alignas(4) uint32 tiles_x;
     alignas(4) uint32 tiles_y;
-    alignas(4) uint32 cap;
     alignas(4) uint32 enabled;
 };
 
 static_assert(sizeof(corner_shading_data) == 16);
 static_assert(offsetof(cluster_data, tiles_x) == 16);
-static_assert(sizeof(cluster_data) == 32);
+static_assert(sizeof(cluster_data) == 28);
 
 struct uniform_buffer_object {
     alignas(16) float32 view[16]{};

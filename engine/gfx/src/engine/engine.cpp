@@ -620,6 +620,14 @@ auto engine::write_bench_report_(
         renderer_->get_light_source_stats().dynamic_lights
     );
 
+    const light_candidate_stats candidates = renderer_->get_light_candidate_stats();
+    std::format_to(
+        std::back_inserter(report_text),
+        "light candidates: {} pages, {} past the limit\n",
+        candidates.pages,
+        candidates.overflowed
+    );
+
     const auto& cull = renderer_->get_stats().combined_buffers.chunk_cull;
     std::format_to(
         std::back_inserter(report_text),

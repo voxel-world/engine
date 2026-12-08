@@ -48,8 +48,10 @@ site; для него нужен отдельный профилировщик/�
 ## Списки света, occupancy и видимый workload
 
 `--cluster-stats` обходит счётчики всех кластеров; цена растёт с размером сетки.
-`--verify-lights=N` строит CPU эталон и сверяет GPU списки, `N > 0`. Проверяй
-`frames_disagreed == 0` для sources и bodies, затем визуально `--no-clusters`.
+`--verify-lights=N` строит CPU эталон и сверяет GPU списки тел (пятен), `N > 0`.
+Проверяй `frames_disagreed == 0` в `clusters (bodies)`, затем визуально `--no-clusters`.
+Источников в кластерах нет: их выбор для прямого света проверяет вид `light candidates`
+против `emitter exact`.
 Нулевые расхождения списков не проверяют каждое чтение фрагментного шейдера.
 
 Для culling — `--occlusion=check`, для углов — виды ambient occlusion/convexity; ожидания результата

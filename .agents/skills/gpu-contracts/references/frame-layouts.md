@@ -105,7 +105,7 @@
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра (`lighting_sets::occupancy`) | `occupancy.glsl` с `OCCUPANCY_SET 2`; `lightFieldSolid` |
 | 3 | набор источников и пятен | `world_lighting.glsl`, `light_pool.glsl` |
 | 4 | `static_emitter_set::get_set` кадра (`lighting_sets::emitters`) | `light_tree.glsl` с `LIGHT_TREE_SET 4` |
-| 5 | пустая раскладка | не объявлен |
+| 5 | `light_candidates::get_read_set` (`lighting_sets::candidates`): 0 таблица страниц, 1 кандидаты | `light_candidates.glsl` с `LIGHT_CANDIDATES_SET 5` |
 | 6 | `light_map::get_set` | `skyTable`, `skyAtlas`, `blockTable`, `blockAtlas` (`light_field.glsl`) |
 | push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — какие лучи посчитаны в этом кадре (бит 0 солнце, 1 AO; `trace_rays_` ↔ `LIGHT_SUN_RAYS`/`LIGHT_AO_RAYS`), `rays.x` — сила лучевого AO | `LightingPush` |
 

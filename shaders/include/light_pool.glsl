@@ -20,18 +20,26 @@ float lightSourceCullRadius(LightSource source) {
     return source.reach + (length(source.high - source.low) * 0.5);
 }
 
+float lightSourceAt(LightSource source, vec3 point, vec3 normal) {
+    vec3 apart   = lightSourceCentre(source) - point;
+    float square = dot(apart, apart);
+    float far    = sqrt(square);
+    if (far >= source.reach || far <= 0.0) {
+        return 0.0;
+    }
+    float arriving = dot(normal, apart) / far;
+    if (arriving <= 0.0) {
+        return 0.0;
+    }
+    float fraction = far / source.reach;
+    float fade     = 1.0 - (fraction * fraction);
+    return source.power * arriving * fade * fade / max(square, 1.0);
+}
+
 #ifdef LIGHT_POOL_SET
 layout(set = LIGHT_POOL_SET, binding = 0, std430) readonly buffer LightSources {
     LightSource items[];
 } lightSources;
-
-layout(set = LIGHT_POOL_SET, binding = 1, std430) readonly buffer ClusterCounts {
-    uint counts[];
-} clusterCounts;
-
-layout(set = LIGHT_POOL_SET, binding = 2, std430) readonly buffer ClusterIndices {
-    uint indices[];
-} clusterIndices;
 
 uint clusterOf(vec2 pixel, float depth) {
     float raw   = (log(max(depth, 1e-6)) * ubo.clusters.z_scale) + ubo.clusters.z_bias;

@@ -25,10 +25,10 @@ static_assert(sizeof(lighting_push) == 48);
 
 struct lighting_layouts {
     vk::DescriptorSetLayout uniform;
-    vk::DescriptorSetLayout vacant;
     vk::DescriptorSetLayout occupancy;
     vk::DescriptorSetLayout lights;
     vk::DescriptorSetLayout emitters;
+    vk::DescriptorSetLayout candidates;
     vk::DescriptorSetLayout light_map;
 };
 
@@ -37,6 +37,7 @@ struct lighting_sets {
     vk::DescriptorSet occupancy;
     vk::DescriptorSet lights;
     vk::DescriptorSet emitters;
+    vk::DescriptorSet candidates;
     vk::DescriptorSet light_map;
 };
 

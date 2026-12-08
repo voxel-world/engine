@@ -102,7 +102,7 @@ auto blob_buffer::write_binding_(
     context_->get_device().updateDescriptorSets(
         vk::WriteDescriptorSet{
             .dstSet          = sets_[frame_index],
-            .dstBinding      = 3,
+            .dstBinding      = 1,
             .dstArrayElement = 0,
             .descriptorCount = 1,
             .descriptorType  = vk::DescriptorType::eStorageBuffer,

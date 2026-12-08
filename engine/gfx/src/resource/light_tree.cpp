@@ -150,61 +150,118 @@ auto light_random_seed(
     return pcg(a ^ pcg(b ^ pcg(c)));
 }
 
+auto light_receiver_at(
+    vec3f point, vec3f normal
+) -> light_receiver {
+    return {.low = point, .high = point, .normal = normal, .oriented = true};
+}
+
+auto light_receiver_over(
+    vec3f low, vec3f high
+) -> light_receiver {
+    return {.low = low, .high = high, .normal = {}, .oriented = false};
+}
+
+namespace {
+
+auto distance_to_box(
+    vec3f point, vec3f low, vec3f high
+) -> float32 {
+    float32 squared = 0.0F;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        const float32 outside = std::max({low[axis] - point[axis], 0.0F, point[axis] - high[axis]});
+        squared += outside * outside;
+    }
+    return squared;
+}
+
+auto receiver_home(
+    const light_receiver& receiver
+) -> vec3i {
+    return floor_chunk((receiver.low + receiver.high) * 0.5F);
+}
+
+}  // namespace
+
 auto emitter_face_light(
-    const emitter_face& face, vec3i chunk, vec3f point, vec3f normal, float32 falloff
+    const emitter_face& face, vec3i chunk, const light_receiver& receiver, float32 falloff
 ) -> float32 {
     const float32 reach = static_cast<float32>(face.level) / falloff;
     const vec3f facing  = to_float(spatial::cube::normal_offset(face.facing));
     const vec3f centre =
         to_float((chunk * chunk_side) + face.cell) + vec3f{0.5F, 0.5F, 0.5F} + (facing * 0.5F);
+    const float32 strength = static_cast<float32>(face.level) / full_emission;
 
-    const vec3f apart      = point - centre;
-    const float32 squared  = math::dot(apart, apart);
-    const float32 distance = std::sqrt(squared);
-    if (distance >= reach || distance <= 0.0F) {
+    if (receiver.oriented) {
+        const vec3f apart      = receiver.low - centre;
+        const float32 squared  = math::dot(apart, apart);
+        const float32 distance = std::sqrt(squared);
+        if (distance >= reach || distance <= 0.0F) {
+            return 0.0F;
+        }
+
+        const float32 leaving  = math::dot(apart, facing) / distance;
+        const float32 arriving = -math::dot(apart, receiver.normal) / distance;
+        if (leaving <= 0.0F || arriving <= 0.0F) {
+            return 0.0F;
+        }
+
+        const float32 fraction = distance / reach;
+        const float32 fade     = 1.0F - (fraction * fraction);
+        return strength * leaving * arriving * fade * fade / std::max(squared, 1.0F);
+    }
+
+    const float32 nearest = std::sqrt(distance_to_box(centre, receiver.low, receiver.high));
+    if (nearest >= reach) {
+        return 0.0F;
+    }
+    float32 front = 0.0F;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        front += std::max(facing[axis] * receiver.low[axis], facing[axis] * receiver.high[axis]);
+    }
+    if (front - math::dot(facing, centre) <= 0.0F) {
         return 0.0F;
     }
 
-    const float32 leaving  = math::dot(apart, facing) / distance;
-    const float32 arriving = -math::dot(apart, normal) / distance;
-    if (leaving <= 0.0F || arriving <= 0.0F) {
-        return 0.0F;
-    }
-
-    const float32 fraction = distance / reach;
+    const vec3f apart      = ((receiver.low + receiver.high) * 0.5F) - centre;
+    const float32 squared  = std::max(math::dot(apart, apart), 1.0F);
+    const float32 leaving  = std::max(math::dot(apart, facing) / std::sqrt(squared), 0.25F);
+    const float32 fraction = nearest / reach;
     const float32 fade     = 1.0F - (fraction * fraction);
-    return (static_cast<float32>(face.level) / full_emission) * leaving * arriving * fade * fade /
-        std::max(squared, 1.0F);
+    return strength * leaving * fade * fade / squared;
 }
 
 auto emitter_node_importance(
-    const gpu_emitter_node& node, vec3f point, vec3f normal
+    const gpu_emitter_node& node, const light_receiver& receiver
 ) -> float32 {
     float32 nearest = 0.0F;
-    float32 reached = -math::dot(normal, point);
+    float32 reached = -math::dot(receiver.normal, receiver.low);
     for (std::size_t axis = 0; axis < 3; ++axis) {
-        const float32 outside =
-            std::max({node.low[axis] - point[axis], 0.0F, point[axis] - node.high[axis]});
+        const float32 outside = std::max(
+            {node.low[axis] - receiver.high[axis], 0.0F, receiver.low[axis] - node.high[axis]}
+        );
         nearest += outside * outside;
-        reached += std::max(normal[axis] * node.low[axis], normal[axis] * node.high[axis]);
+        reached += std::max(
+            receiver.normal[axis] * node.low[axis], receiver.normal[axis] * node.high[axis]
+        );
     }
-    if (nearest >= node.reach * node.reach || reached <= 0.0F) {
+    if (nearest >= node.reach * node.reach || (receiver.oriented && reached <= 0.0F)) {
         return 0.0F;
     }
 
     float32 facing = 0.0F;
     for (std::size_t axis = 0; axis < 3; ++axis) {
-        if (point[axis] > node.low[axis]) {
+        if (receiver.high[axis] > node.low[axis]) {
             facing += node.power[axis * 2];
         }
-        if (point[axis] < node.high[axis]) {
+        if (receiver.low[axis] < node.high[axis]) {
             facing += node.power[(axis * 2) + 1];
         }
     }
 
     const vec3f middle = (node.low + node.high) * 0.5F;
     const vec3f span   = node.high - node.low;
-    const vec3f apart  = point - middle;
+    const vec3f apart  = ((receiver.low + receiver.high) * 0.5F) - middle;
     const float32 squared =
         std::max({math::dot(apart, apart), math::dot(span, span) * 0.25F, 1.0F});
     return facing / squared;
@@ -223,60 +280,71 @@ auto light_tree_root(
     return entry - 1;
 }
 
-auto sample_light_tree(
-    const light_tree_view& view, vec3f point, vec3f normal, float32 falloff, light_random& random
-) -> std::optional<light_tree_sample> {
+auto light_tree_root_weight(
+    const light_tree_view& view, const light_receiver& receiver
+) -> float32 {
     constexpr int32 span = light_tree_root_span;
-    const vec3i home     = floor_chunk(point);
+    const vec3i home     = receiver_home(receiver);
 
-    std::array<uint32, 27> roots{};
-    std::array<vec3i, 27> chunks{};
-    std::array<float32, 27> weights{};
-    uint32 found  = 0;
     float32 total = 0.0F;
     for (int32 z = -span; z <= span; ++z) {
         for (int32 y = -span; y <= span; ++y) {
             for (int32 x = -span; x <= span; ++x) {
-                const vec3i chunk                = home + vec3i{x, y, z};
-                const std::optional<uint32> root = light_tree_root(view, chunk);
-                if (!root.has_value()) {
-                    continue;
+                const std::optional<uint32> root = light_tree_root(view, home + vec3i{x, y, z});
+                if (root.has_value()) {
+                    total += emitter_node_importance(view.nodes[*root], receiver);
                 }
-                const float32 weight = emitter_node_importance(view.nodes[*root], point, normal);
-                if (weight <= 0.0F) {
-                    continue;
-                }
-                roots[found]   = *root;
-                chunks[found]  = chunk;
-                weights[found] = weight;
-                total += weight;
-                ++found;
             }
         }
     }
+    return total;
+}
+
+auto sample_light_tree(
+    const light_tree_view& view,
+    const light_receiver& receiver,
+    float32 falloff,
+    light_random& random
+) -> std::optional<light_tree_sample> {
+    constexpr int32 span = light_tree_root_span;
+    const vec3i home     = receiver_home(receiver);
+
+    const float32 total = light_tree_root_weight(view, receiver);
     if (total <= 0.0F) {
         return std::nullopt;
     }
 
-    uint32 pick       = found - 1;
     float32 threshold = random.next() * total;
-    for (uint32 index = 0; index < found; ++index) {
-        if (threshold < weights[index]) {
-            pick = index;
-            break;
+    uint32 node_index = 0;
+    float32 weight    = 0.0F;
+    vec3i chunk       = home;
+    for (int32 z = -span; z <= span; ++z) {
+        for (int32 y = -span; y <= span; ++y) {
+            for (int32 x = -span; x <= span; ++x) {
+                const vec3i near                 = home + vec3i{x, y, z};
+                const std::optional<uint32> root = light_tree_root(view, near);
+                if (!root.has_value() || threshold < 0.0F) {
+                    continue;
+                }
+                const float32 here = emitter_node_importance(view.nodes[*root], receiver);
+                if (here <= 0.0F) {
+                    continue;
+                }
+                node_index = *root;
+                weight     = here;
+                chunk      = near;
+                threshold -= here;
+            }
         }
-        threshold -= weights[index];
     }
 
-    float32 pdf       = weights[pick] / total;
-    const vec3i chunk = chunks[pick];
-    uint32 node_index = roots[pick];
+    float32 pdf = weight / total;
     while ((view.nodes[node_index].count & emitter_node_leaf) == 0) {
         const gpu_emitter_node& node = view.nodes[node_index];
         std::array<float32, 8> child{};
         float32 sum = 0.0F;
         for (uint32 index = 0; index < node.count; ++index) {
-            child[index] = emitter_node_importance(view.nodes[node.first + index], point, normal);
+            child[index] = emitter_node_importance(view.nodes[node.first + index], receiver);
             sum += child[index];
         }
         if (sum <= 0.0F) {
@@ -303,14 +371,14 @@ auto sample_light_tree(
     uint32 face                  = 0;
     for (uint32 index = 0; index < count; ++index) {
         const uint32 packed = view.faces[leaf.first + index];
-        const float32 weight =
-            emitter_face_light(unpack_emitter_face(packed), chunk, point, normal, falloff);
-        if (weight <= 0.0F) {
+        const float32 light =
+            emitter_face_light(unpack_emitter_face(packed), chunk, receiver, falloff);
+        if (light <= 0.0F) {
             continue;
         }
-        sum += weight;
-        if (random.next() * sum < weight) {
-            kept = weight;
+        sum += light;
+        if (random.next() * sum < light) {
+            kept = light;
             face = leaf.first + index;
         }
     }
@@ -327,10 +395,10 @@ auto sample_light_tree(
 }
 
 auto light_tree_exact(
-    const light_tree_view& view, vec3f point, vec3f normal, float32 falloff
+    const light_tree_view& view, const light_receiver& receiver, float32 falloff
 ) -> float32 {
     constexpr int32 span = light_tree_root_span;
-    const vec3i home     = floor_chunk(point);
+    const vec3i home     = receiver_home(receiver);
 
     float32 total = 0.0F;
     std::vector<uint32> stack;
@@ -347,7 +415,7 @@ auto light_tree_exact(
                 while (!stack.empty()) {
                     const gpu_emitter_node& node = view.nodes[stack.back()];
                     stack.pop_back();
-                    if (emitter_node_importance(node, point, normal) <= 0.0F) {
+                    if (emitter_node_importance(node, receiver) <= 0.0F) {
                         continue;
                     }
 
@@ -362,8 +430,7 @@ auto light_tree_exact(
                         total += emitter_face_light(
                             unpack_emitter_face(view.faces[node.first + index]),
                             chunk,
-                            point,
-                            normal,
+                            receiver,
                             falloff
                         );
                     }

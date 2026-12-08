@@ -21,6 +21,13 @@ struct EmitterFace {
     uint level;
 };
 
+struct LightReceiver {
+    vec3 low;
+    vec3 high;
+    vec3 normal;
+    bool oriented;
+};
+
 struct LightTreeSample {
     bool found;
     uint face;
@@ -73,50 +80,79 @@ vec3 emitterFacing(uint facing) {
     return normal;
 }
 
-float emitterFaceLight(EmitterFace face, ivec3 chunk, vec3 point, vec3 normal, float falloff) {
-    float reach  = float(face.level) / falloff;
-    vec3 facing  = emitterFacing(face.facing);
-    vec3 centre  = vec3((chunk * LIGHT_TREE_CHUNK) + face.cell) + 0.5 + (facing * 0.5);
-    vec3 apart   = point - centre;
-    float square = dot(apart, apart);
-    float far    = sqrt(square);
-    if (far >= reach || far <= 0.0) {
-        return 0.0;
-    }
-
-    float leaving  = dot(apart, facing) / far;
-    float arriving = -dot(apart, normal) / far;
-    if (leaving <= 0.0 || arriving <= 0.0) {
-        return 0.0;
-    }
-
-    float fraction = far / reach;
-    float fade     = 1.0 - (fraction * fraction);
-    return (float(face.level) / FULL_EMISSION) * leaving * arriving * fade * fade / max(square, 1.0);
+LightReceiver lightReceiverAt(vec3 point, vec3 normal) {
+    return LightReceiver(point, point, normal, true);
 }
 
-float emitterNodeImportance(EmitterNode node, vec3 point, vec3 normal) {
-    vec3 outside  = max(max(node.low - point, vec3(0.0)), point - node.high);
+LightReceiver lightReceiverOver(vec3 low, vec3 high) {
+    return LightReceiver(low, high, vec3(0.0), false);
+}
+
+float emitterFaceLight(EmitterFace face, ivec3 chunk, LightReceiver receiver, float falloff) {
+    float reach    = float(face.level) / falloff;
+    vec3 facing    = emitterFacing(face.facing);
+    vec3 centre    = vec3((chunk * LIGHT_TREE_CHUNK) + face.cell) + 0.5 + (facing * 0.5);
+    float strength = float(face.level) / FULL_EMISSION;
+
+    if (receiver.oriented) {
+        vec3 apart   = receiver.low - centre;
+        float square = dot(apart, apart);
+        float far    = sqrt(square);
+        if (far >= reach || far <= 0.0) {
+            return 0.0;
+        }
+
+        float leaving  = dot(apart, facing) / far;
+        float arriving = -dot(apart, receiver.normal) / far;
+        if (leaving <= 0.0 || arriving <= 0.0) {
+            return 0.0;
+        }
+
+        float fraction = far / reach;
+        float fade     = 1.0 - (fraction * fraction);
+        return strength * leaving * arriving * fade * fade / max(square, 1.0);
+    }
+
+    vec3 outside  = max(max(receiver.low - centre, vec3(0.0)), centre - receiver.high);
+    float nearest = sqrt(dot(outside, outside));
+    if (nearest >= reach) {
+        return 0.0;
+    }
+    vec3 frontBox = max(facing * receiver.low, facing * receiver.high);
+    if ((frontBox.x + frontBox.y + frontBox.z) - dot(facing, centre) <= 0.0) {
+        return 0.0;
+    }
+
+    vec3 apart     = ((receiver.low + receiver.high) * 0.5) - centre;
+    float square   = max(dot(apart, apart), 1.0);
+    float leaving  = max(dot(apart, facing) / sqrt(square), 0.25);
+    float fraction = nearest / reach;
+    float fade     = 1.0 - (fraction * fraction);
+    return strength * leaving * fade * fade / square;
+}
+
+float emitterNodeImportance(EmitterNode node, LightReceiver receiver) {
+    vec3 outside  = max(max(node.low - receiver.high, vec3(0.0)), receiver.low - node.high);
     float nearest = dot(outside, outside);
-    vec3 reachBox = max(normal * node.low, normal * node.high);
-    float reached = (reachBox.x + reachBox.y + reachBox.z) - dot(normal, point);
-    if (nearest >= node.reach * node.reach || reached <= 0.0) {
+    vec3 reachBox = max(receiver.normal * node.low, receiver.normal * node.high);
+    float reached = (reachBox.x + reachBox.y + reachBox.z) - dot(receiver.normal, receiver.low);
+    if (nearest >= node.reach * node.reach || (receiver.oriented && reached <= 0.0)) {
         return 0.0;
     }
 
     float facing = 0.0;
     for (int axis = 0; axis < 3; ++axis) {
-        if (point[axis] > node.low[axis]) {
+        if (receiver.high[axis] > node.low[axis]) {
             facing += node.power[axis * 2];
         }
-        if (point[axis] < node.high[axis]) {
+        if (receiver.low[axis] < node.high[axis]) {
             facing += node.power[(axis * 2) + 1];
         }
     }
 
     vec3 middle  = (node.low + node.high) * 0.5;
     vec3 span    = node.high - node.low;
-    vec3 apart   = point - middle;
+    vec3 apart   = ((receiver.low + receiver.high) * 0.5) - middle;
     float square = max(max(dot(apart, apart), dot(span, span) * 0.25), 1.0);
     return facing / square;
 }
@@ -134,7 +170,27 @@ uint lightTreeRoot(ivec3 chunk) {
     return emitterTable.roots[lightTreeCell(chunk)];
 }
 
-LightTreeSample sampleLightTree(vec3 point, vec3 normal, float falloff, inout uint random) {
+ivec3 lightReceiverHome(LightReceiver receiver) {
+    return ivec3(floor(((receiver.low + receiver.high) * 0.5) / float(LIGHT_TREE_CHUNK)));
+}
+
+ivec3 lightTreeNear(ivec3 home, int index) {
+    return home + ivec3(index % 3, (index / 3) % 3, index / 9) - 1;
+}
+
+float lightTreeRootWeight(LightReceiver receiver) {
+    ivec3 home  = lightReceiverHome(receiver);
+    float total = 0.0;
+    for (int index = 0; index < 27; ++index) {
+        uint entry = lightTreeRoot(lightTreeNear(home, index));
+        if (entry != 0u) {
+            total += emitterNodeImportance(emitterNodes.items[entry - 1u], receiver);
+        }
+    }
+    return total;
+}
+
+LightTreeSample sampleLightTree(LightReceiver receiver, float falloff, inout uint random) {
     LightTreeSample result;
     result.found = false;
     result.face  = 0u;
@@ -142,40 +198,29 @@ LightTreeSample sampleLightTree(vec3 point, vec3 normal, float falloff, inout ui
     result.pdf   = 0.0;
     result.light = 0.0;
 
-    ivec3 home = ivec3(floor(point / float(LIGHT_TREE_CHUNK)));
-
-    float total = 0.0;
-    for (int index = 0; index < 27; ++index) {
-        ivec3 chunk = home + ivec3(index % 3, (index / 3) % 3, index / 9) - 1;
-        uint entry  = lightTreeRoot(chunk);
-        if (entry != 0u) {
-            total += emitterNodeImportance(emitterNodes.items[entry - 1u], point, normal);
-        }
-    }
+    float total = lightTreeRootWeight(receiver);
     if (total <= 0.0) {
         return result;
     }
 
+    ivec3 home      = lightReceiverHome(receiver);
     float threshold = lightRandomNext(random) * total;
     uint nodeIndex  = 0u;
     float weight    = 0.0;
     ivec3 chunk     = home;
     for (int index = 0; index < 27; ++index) {
-        ivec3 near = home + ivec3(index % 3, (index / 3) % 3, index / 9) - 1;
+        ivec3 near = lightTreeNear(home, index);
         uint entry = lightTreeRoot(near);
-        if (entry == 0u) {
+        if (entry == 0u || threshold < 0.0) {
             continue;
         }
-        float here = emitterNodeImportance(emitterNodes.items[entry - 1u], point, normal);
+        float here = emitterNodeImportance(emitterNodes.items[entry - 1u], receiver);
         if (here <= 0.0) {
             continue;
         }
         nodeIndex = entry - 1u;
         weight    = here;
         chunk     = near;
-        if (threshold < here) {
-            break;
-        }
         threshold -= here;
     }
 
@@ -187,7 +232,7 @@ LightTreeSample sampleLightTree(vec3 point, vec3 normal, float falloff, inout ui
         float child[8];
         float sum = 0.0;
         for (uint index = 0u; index < count; ++index) {
-            child[index] = emitterNodeImportance(emitterNodes.items[first + index], point, normal);
+            child[index] = emitterNodeImportance(emitterNodes.items[first + index], receiver);
             sum += child[index];
         }
         if (sum <= 0.0) {
@@ -214,7 +259,7 @@ LightTreeSample sampleLightTree(vec3 point, vec3 normal, float falloff, inout ui
     uint face  = 0u;
     for (uint index = 0u; index < count; ++index) {
         float light = emitterFaceLight(
-            unpackEmitterFace(emitterFaces.items[first + index]), chunk, point, normal, falloff
+            unpackEmitterFace(emitterFaces.items[first + index]), chunk, receiver, falloff
         );
         if (light <= 0.0) {
             continue;
@@ -237,22 +282,22 @@ LightTreeSample sampleLightTree(vec3 point, vec3 normal, float falloff, inout ui
     return result;
 }
 
-float lightTreeExact(vec3 point, vec3 normal, float falloff) {
-    ivec3 home  = ivec3(floor(point / float(LIGHT_TREE_CHUNK)));
+float lightTreeExact(LightReceiver receiver, float falloff) {
+    ivec3 home  = lightReceiverHome(receiver);
     float total = 0.0;
     uint stack[48];
     for (int index = 0; index < 27; ++index) {
-        ivec3 chunk = home + ivec3(index % 3, (index / 3) % 3, index / 9) - 1;
+        ivec3 chunk = lightTreeNear(home, index);
         uint entry  = lightTreeRoot(chunk);
         if (entry == 0u) {
             continue;
         }
 
-        int depth    = 0;
+        int depth      = 0;
         stack[depth++] = entry - 1u;
         while (depth > 0) {
             EmitterNode node = emitterNodes.items[stack[--depth]];
-            if (emitterNodeImportance(node, point, normal) <= 0.0) {
+            if (emitterNodeImportance(node, receiver) <= 0.0) {
                 continue;
             }
             uint count = node.count & EMITTER_COUNT_MASK;
@@ -264,7 +309,7 @@ float lightTreeExact(vec3 point, vec3 normal, float falloff) {
             }
             for (uint face = 0u; face < count; ++face) {
                 total += emitterFaceLight(
-                    unpackEmitterFace(emitterFaces.items[node.first + face]), chunk, point, normal,
+                    unpackEmitterFace(emitterFaces.items[node.first + face]), chunk, receiver,
                     falloff
                 );
             }

@@ -37,13 +37,6 @@ static_assert(offsetof(blob_data, cull_a) == 32);
 static_assert(offsetof(blob_data, cull_b) == 48);
 static_assert(sizeof(blob_data) == 64);
 
-enum class cull_list : uint32 {
-    sources = 0,
-    blobs   = 1,
-};
-
-inline constexpr uint32 cull_list_count = 2;
-
 struct light_cull_ubo {
     alignas(16) float32 view[16]{};
 
@@ -65,21 +58,15 @@ struct light_cull_ubo {
     alignas(4) uint32 cap           = 0;
     alignas(4) uint32 shape_count   = 0;
     alignas(4) uint32 cluster_count = 0;
-    alignas(4) cull_list list       = cull_list::sources;
-
-    alignas(4) uint32 orthographic = 0;
-
-    alignas(16) vec4f voxel_grid{};
+    alignas(4) uint32 orthographic  = 0;
 };
 
 static_assert(offsetof(light_cull_ubo, z_scale) == 64);
 static_assert(offsetof(light_cull_ubo, near_depth) == 80);
 static_assert(offsetof(light_cull_ubo, screen_width) == 96);
 static_assert(offsetof(light_cull_ubo, cap) == 112);
-static_assert(offsetof(light_cull_ubo, list) == 124);
-static_assert(offsetof(light_cull_ubo, orthographic) == 128);
-static_assert(offsetof(light_cull_ubo, voxel_grid) == 144);
-static_assert(sizeof(light_cull_ubo) == 160);
+static_assert(offsetof(light_cull_ubo, orthographic) == 124);
+static_assert(sizeof(light_cull_ubo) == 128);
 
 class blob_buffer {
 public:

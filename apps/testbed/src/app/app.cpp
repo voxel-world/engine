@@ -106,7 +106,7 @@ testbed_app::testbed_app(
         renderer.get_cluster_settings().slices = slices;
     }
     if (const auto cap = args.count("--cluster-cap", 0); cap > 0) {
-        renderer.get_cluster_settings().cap = cap;
+        renderer.get_cluster_settings().blob_cap = cap;
     }
 
     if (const auto taa = args.text("--taa")) {

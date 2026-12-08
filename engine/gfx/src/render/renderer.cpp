@@ -195,16 +195,26 @@ renderer::renderer(
         *context_, scene_targets_(), occupancy_->get_descriptor_set_layout()
     );
 
+    light_candidates_ = std::make_unique<light_candidates>(
+        *context_,
+        descriptor_pool_,
+        light_candidates_layouts{
+            .uniform  = uniform_descriptor_set_layout_,
+            .vacant   = vacant_descriptor_set_layout_,
+            .lights   = point_lights_descriptor_set_layout_,
+            .emitters = static_emitters_->get_layout(),
+        }
+    );
     lighting_ = std::make_unique<lighting_pass>(
         *context_,
         descriptor_pool_,
         lighting_layouts{
-            .uniform   = uniform_descriptor_set_layout_,
-            .vacant    = vacant_descriptor_set_layout_,
-            .occupancy = occupancy_->get_descriptor_set_layout(),
-            .lights    = point_lights_descriptor_set_layout_,
-            .emitters  = static_emitters_->get_layout(),
-            .light_map = light_map_->get_layout(),
+            .uniform    = uniform_descriptor_set_layout_,
+            .occupancy  = occupancy_->get_descriptor_set_layout(),
+            .lights     = point_lights_descriptor_set_layout_,
+            .emitters   = static_emitters_->get_layout(),
+            .candidates = light_candidates_->get_read_layout(),
+            .light_map  = light_map_->get_layout(),
         }
     );
     bind_lighting_inputs_();
@@ -221,6 +231,9 @@ auto renderer::bind_lighting_inputs_() -> void {
             .lit     = lit_.view,
             .rays    = rays_->light().view,
         }
+    );
+    light_candidates_->bind_inputs(
+        light_candidates_inputs{.depth = depth_image_view_, .normal = gbuffer_->normal().view}
     );
     rays_->bind_inputs(
         voxel_rays_inputs{
@@ -248,6 +261,7 @@ renderer::~renderer() {
 
     occupancy_view_.reset();
     lighting_.reset();
+    light_candidates_.reset();
     rays_.reset();
     model_rays_.reset();
     taa_.reset();
@@ -496,10 +510,8 @@ auto renderer::set_cluster_readback(
     light_grid_->set_readback(level);
 }
 
-auto renderer::take_cluster_readback(
-    cull_list kind
-) -> std::optional<cluster_readback> {
-    return light_grid_->take_readback(kind);
+auto renderer::take_cluster_readback() -> std::optional<cluster_readback> {
+    return light_grid_->take_readback();
 }
 
 auto renderer::get_cluster_grid(
@@ -524,6 +536,10 @@ auto renderer::get_cluster_grid(
 
 auto renderer::get_light_source_stats() const -> light_source_stats {
     return light_sources_ ? light_sources_->get_stats() : light_source_stats{};
+}
+
+auto renderer::get_light_candidate_stats() const -> light_candidate_stats {
+    return light_candidates_ ? light_candidates_->get_stats() : light_candidate_stats{};
 }
 
 auto renderer::get_static_emitter_stats() const -> static_emitter_stats {
@@ -776,15 +792,11 @@ auto renderer::render(
     stats_.timing.light_cull_ms = measure_ms([&] {
         gpu_timer_->begin(cmd, gpu_stage::light_cull);
 
-        light_grid_->set_grid(
-            get_cluster_grid(camera), cluster_settings_.cap, cluster_settings_.blob_cap
-        );
+        light_grid_->set_grid(get_cluster_grid(camera), cluster_settings_.blob_cap);
         light_grid_->dispatch(
             cmd,
             light_sources_->get_descriptor_set(current_frame_),
             camera.get_view_matrix(),
-            light_sources_->mirror(),
-            grid_push_(),
             blob_buffer_->get_blobs(),
             current_frame_
         );
@@ -2143,6 +2155,7 @@ auto renderer::render_deferred_(
         cmd.endRendering();
     });
 
+    gather_light_candidates_();
     const uint32 traced = trace_rays_();
 
     const std::array lit{
@@ -2159,11 +2172,12 @@ auto renderer::render_deferred_(
         lighting_->dispatch(
             cmd,
             lighting_sets{
-                .uniform   = descriptor_sets_[current_frame_],
-                .occupancy = occupancy_->get_descriptor_set(current_frame_),
-                .lights    = light_sources_->get_descriptor_set(current_frame_),
-                .emitters  = static_emitters_->get_set(current_frame_),
-                .light_map = light_map_->get_set(),
+                .uniform    = descriptor_sets_[current_frame_],
+                .occupancy  = occupancy_->get_descriptor_set(current_frame_),
+                .lights     = light_sources_->get_descriptor_set(current_frame_),
+                .emitters   = static_emitters_->get_set(current_frame_),
+                .candidates = light_candidates_->get_read_set(),
+                .light_map  = light_map_->get_set(),
             },
             lighting_push{
                 .sky = sky,
@@ -2173,6 +2187,35 @@ auto renderer::render_deferred_(
             }
         );
         gpu_timer_->end(cmd, gpu_stage::lighting);
+    });
+}
+
+auto renderer::gather_light_candidates_() -> void {
+    const std::array read{
+        image_use{.image = depth_target_, .how = accesses::compute_sampled},
+        image_use{.image = normal_target_, .how = accesses::compute_sampled},
+    };
+    auto cmd = command_buffers_[current_frame_];
+    graph_.run(cmd, frame_pass{.name = "light candidates", .images = read}, [&] {
+        gpu_timer_->begin(cmd, gpu_stage::light_candidates);
+        light_candidates_->record(
+            cmd,
+            light_candidates_sets{
+                .uniform  = descriptor_sets_[current_frame_],
+                .lights   = light_sources_->get_descriptor_set(current_frame_),
+                .emitters = static_emitters_->get_set(current_frame_),
+            },
+            light_candidates_push{
+                .frame = vec4<uint32>{
+                    swapchain_extent_.width,
+                    swapchain_extent_.height,
+                    static_cast<uint32>(frame_counter_),
+                    0
+                },
+            },
+            current_frame_
+        );
+        gpu_timer_->end(cmd, gpu_stage::light_candidates);
     });
 }
 
@@ -2730,7 +2773,6 @@ auto renderer::update_uniform_buffer(
         .slices    = static_cast<float32>(grid.slices),
         .tiles_x   = grid.tiles_x(),
         .tiles_y   = grid.tiles_y(),
-        .cap       = cluster_settings_.cap,
         .enabled   = cluster_settings_.enabled ? 1u : 0u,
     };
 
@@ -3046,7 +3088,7 @@ auto renderer::cleanup_palette_resources() -> void {
 namespace vw::gfx {
 
 auto renderer::create_point_lights_descriptor_set_layout() -> void {
-    std::array<vk::DescriptorSetLayoutBinding, 6> bindings{};
+    std::array<vk::DescriptorSetLayoutBinding, 4> bindings{};
 
     for (uint32 i = 0; i < bindings.size(); ++i) {
         bindings[i] = {

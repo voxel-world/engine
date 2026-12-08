@@ -28,7 +28,8 @@ Comparator берёт медиану трёх p50 и отдельно медиа
 
 CPU-стадии — запись команд и собственная работа, GPU — исполнение. Их времена
 не складываются. `gpu_world_pass` охватывает сцену: внутри него
-`gpu_world_geometry` (G-buffer), `gpu_sun_rays` и `gpu_ao_rays` (трассировка тени
+`gpu_world_geometry` (G-buffer), `gpu_light_candidates` (страницы и кандидаты
+прямого света), `gpu_sun_rays` и `gpu_ao_rays` (трассировка тени
 и AO), `gpu_ray_denoise` (накопление и фильтр лучей), `gpu_lighting` (освещение),
 `gpu_taa` (сглаживание) и `gpu_overlay` (отладочные примитивы). При `run.rays = off`
 строки лучей нулевые. Метки стадий лучей не охватывают барьеры между ними, поэтому

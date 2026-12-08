@@ -81,22 +81,40 @@ struct light_tree_sample {
     float32 light = 0.0F;
 };
 
+struct light_receiver {
+    vec3f low{};
+    vec3f high{};
+    vec3f normal{};
+    bool oriented = true;
+};
+
+[[nodiscard]] auto light_receiver_at(vec3f point, vec3f normal) -> light_receiver;
+[[nodiscard]] auto light_receiver_over(vec3f low, vec3f high) -> light_receiver;
+
 [[nodiscard]] auto emitter_face_light(
-    const emitter_face& face, vec3i chunk, vec3f point, vec3f normal, float32 falloff
+    const emitter_face& face, vec3i chunk, const light_receiver& receiver, float32 falloff
 ) -> float32;
 
-[[nodiscard]] auto emitter_node_importance(const gpu_emitter_node& node, vec3f point, vec3f normal)
-    -> float32;
+[[nodiscard]] auto emitter_node_importance(
+    const gpu_emitter_node& node, const light_receiver& receiver
+) -> float32;
 
 [[nodiscard]] auto light_tree_root(const light_tree_view& view, vec3i chunk)
     -> std::optional<uint32>;
 
+[[nodiscard]] auto light_tree_root_weight(
+    const light_tree_view& view, const light_receiver& receiver
+) -> float32;
+
 [[nodiscard]] auto sample_light_tree(
-    const light_tree_view& view, vec3f point, vec3f normal, float32 falloff, light_random& random
+    const light_tree_view& view,
+    const light_receiver& receiver,
+    float32 falloff,
+    light_random& random
 ) -> std::optional<light_tree_sample>;
 
 [[nodiscard]] auto light_tree_exact(
-    const light_tree_view& view, vec3f point, vec3f normal, float32 falloff
+    const light_tree_view& view, const light_receiver& receiver, float32 falloff
 ) -> float32;
 
 }  // namespace vw::gfx

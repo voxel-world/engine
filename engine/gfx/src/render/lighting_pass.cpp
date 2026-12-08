@@ -74,7 +74,7 @@ lighting_pass::lighting_pass(
         layouts.occupancy,
         layouts.lights,
         layouts.emitters,
-        layouts.vacant,
+        layouts.candidates,
         layouts.light_map,
     };
     const vk::PushConstantRange push_range{
@@ -169,10 +169,15 @@ auto lighting_pass::dispatch(
         vk::PipelineBindPoint::eCompute,
         layout_,
         0,
-        {sets.uniform, set_, sets.occupancy, sets.lights, sets.emitters},
+        {sets.uniform,
+         set_,
+         sets.occupancy,
+         sets.lights,
+         sets.emitters,
+         sets.candidates,
+         sets.light_map},
         nullptr
     );
-    cmd.bindDescriptorSets(vk::PipelineBindPoint::eCompute, layout_, 6, sets.light_map, nullptr);
     cmd.pushConstants(layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(lighting_push), &push);
 
     const uint32 groups_x = (push.extent.x + group_size - 1) / group_size;

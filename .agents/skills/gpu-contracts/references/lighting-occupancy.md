@@ -1,16 +1,20 @@
 ## Набор источников и пятен
 
-Одна раскладка на шесть привязок
-(`renderer::create_point_lights_descriptor_set_layout`): в `lighting.comp` это `set = 3` (объявления источников — `shaders/include/light_pool.glsl`
+Одна раскладка на четыре привязки
+(`renderer::create_point_lights_descriptor_set_layout`): в `lighting.comp` и
+`light_candidates.comp` это `set = 3` (объявления источников — `shaders/include/light_pool.glsl`
 под `LIGHT_POOL_SET`, пятен — `world_lighting.glsl`), в `light_cull.comp` — `set = 1`.
 Наборы на кадр в полёте выделяет `light_source_pool`.
 
 | Привязка | GLSL | Пишет C++ |
 |---|---|---|
 | 0 | `LightSources` | `light_source_pool::record_uploads` (буфер постоянный, дескриптор пишется при создании) |
-| 1, 2 | `ClusterCounts`, `ClusterIndices` | `light_grid::rebuild_list_` через `counts_binding_of` / `indices_binding_of` для `cull_list::sources` |
-| 3 | `Blobs` | `blob_buffer::write_binding_` |
-| 4, 5 | `BlobCounts`, `BlobIndices` | то же для `cull_list::blobs` |
+| 1 | `Blobs` | `blob_buffer::write_binding_` |
+| 2, 3 | `BlobCounts`, `BlobIndices` | `light_grid::rebuild_frame_` (`blob_counts_binding`, `blob_indices_binding`) |
+
+Списков источников по кластерам нет: точечные источники попадают в прямой свет
+через кандидатов страниц (раздел «Кандидаты страниц»), а кластерный отсев остался
+только для пятен.
 
 - `gpu_light_source` (`resource/light_source_pool.cppm`) ↔ `LightSource` в
   `light_pool.glsl`: std430, 64 байта, все координаты — абсолютные воксели мира.
@@ -19,34 +23,33 @@
   излучателей»).
   - `low`, `high` — коробка; у точки оба равны точке.
   - `kind` — `light_source_kind::point` (1) ↔ `LIGHT_KIND_POINT`; `cluster` (0) ↔
-    `LIGHT_KIND_CLUSTER` пока остаётся в отсеве и шейдерах.
+    `LIGHT_KIND_CLUSTER` пока остаётся в перечислении и шейдерах.
   - `reach` — `range` сущности в вокселях; `reach <= 0` — пустая запись.
   - `centre` — сама точка; `power` — `intensity`; `radiance` — цвет на яркость.
-- Отсев берёт сферу вокруг середины коробки радиусом `reach` плюс половина диагонали
+- Радиус влияния — `reach` плюс половина диагонали коробки вокруг её середины
   (`light_source_centre`, `light_source_reach` ↔ `lightSourceCentre`,
-  `lightSourceCullRadius`).
-- Шейдеры переводят абсолютные воксели в отсчёт от базового чанка: `light_cull.comp`
-  делит центр на `voxel_grid.w`. `ubo.point_lights_count` — число записей
-  (`light_source_pool::span`).
+  `lightSourceCullRadius`); вес источника для страницы кандидатов нулевой, только если
+  страница дальше этого радиуса. Вклад в точку — `lightSourceAt`:
+  `power · cos · (1 − (d/reach)²)² / max(d², 1)`, ноль при `d ≥ reach`.
+  `ubo.point_lights_count` — число записей (`light_source_pool::span`).
 - `blob_data` ↔ `BlobData` в `world_lighting.glsl`: `position_radius` (xyz ноги,
   w радиус пятна), `params` (x fall, y strength, z height, w reach), `cull_a` (xyz верх
   колонки, w радиус капсулы), `cull_b` (xyz низ). Пишет `blob_buffer::update`;
   `cull_a`/`cull_b` читают `light_cull.comp` и эталон в `light_grid::dispatch`,
   остальное — `blobShadow`.
 - `light_cull_ubo` (`light_buffer.cppm`, пишет `light_grid::write_params_`) ↔
-  `CullParams` в `light_cull.comp`, поля с теми же именами; `list` — значение
-  `cull_list` (0 источники, 1 тела), шейдер сравнивает его с `cull_list_sources`;
-  `voxel_grid` (144) — тот же `grid_push_`, что `light_grid` кадрового uniform.
+  `CullParams` в `light_cull.comp`, поля с теми же именами; отсев только для тел
+  (`shape_count` — число пятен).
 - **Сторож:** `static_assert` на смещения и размер: `gpu_light_source` (`low` 0,
   `kind` 12, `high` 16, `reach` 28, `centre` 32, `power` 44, `radiance` 48, `voxels` 60,
   `sizeof == 64`), `light_cull_ubo`
-  (`z_scale` 64, `near_depth` 80, `screen_width` 96, `cap` 112, `list` 124,
-  `orthographic` 128, `voxel_grid` 144, `sizeof == 160`) и `blob_data`
+  (`z_scale` 64, `near_depth` 80, `screen_width` 96, `cap` 112, `orthographic` 124,
+  `sizeof == 128`) и `blob_data`
   (`position_radius` 0, `params` 16, `cull_a` 32, `cull_b` 48, `sizeof == 64`).
   Центр и радиус отсева точки проверяют тесты `[lights][pool]`;
-  чтение в шейдере — `--verify-lights=N` (отсев) и вид `source light`.
+  отсев пятен — `--verify-lights=N`, чтение источников — вид `light candidates`.
 - **Если разошлись:** свет не там или его нет, тени от источника падают не туда,
-  пятна не под телами; сдвинутый `reach` даёт пустые или переполненные списки кластеров.
+  пятна не под телами; сдвинутый `reach` теряет источник у края страницы.
 - Записи выгружает `mirrored_array` (`resource/mirrored_array.cppm`): зеркало на CPU,
   копируются только изменённые элементы, рост — копией старого буфера на GPU.
 
@@ -105,6 +108,56 @@
 - **Если разошлись:** свет не от тех граней (упаковка, направления), пятна и полосы в
   `emitter estimate` при гладком `emitter exact` (веса, `pdf`), пустые чанки (таблица).
 
+## Кандидаты страниц
+
+Прямой свет выбирает источники не на пиксель, а на страницу 8³ вокселей вокруг
+приёмника: `light_candidates` (`render/light_candidates.cppm/.cpp`) каждый кадр
+отмечает страницы, которые видны на экране, и тянет для каждой 16 кандидатов.
+
+- **Приёмник** — `light_candidate_point` ↔ `lightCandidatePoint`: абсолютный воксель
+  поверхности плюс нормаль · 0,01 (`candidate_receiver_lift`), тот же, что в
+  `lighting.comp`. Страница — `floor(точка / 8)` (`light_candidate_page` ↔
+  `lightCandidatePage`), угол страницы — `light_candidate_anchor` ↔ `lightCandidateAnchor`.
+- **Таблица** — тороидальная 64³ `uint` (`candidate_table_side`,
+  `light_candidate_cell` ↔ `lightCandidateCell`), очищается `fillBuffer` каждый кадр.
+  Значения: 0 — страница не отмечена; `slot + 1` — номер в списке страниц;
+  `0xFFFFFFFE` — переполнение (`candidate_page_limit` = 16384 страниц), её пиксели
+  берут свет без кандидатов; `0xFFFFFFFF` — страницу занимает другой поток.
+  Отмечаются только страницы не дальше `direct_radius_chunks` (3) чанков по
+  Чебышёву от глаза `EmitterTable.window` (`light_candidate_in_reach` ↔
+  `lightCandidateInReach`); 7 чанков × 8 страниц ≤ 64, поэтому в радиусе ячейки не
+  делятся — это проверяет `static_assert` и тест `[lights][candidates]`.
+- **Отметка** — `light_candidates_mark.comp`, один поток на блок 2×2 пикселей
+  (`dispatch` по половинному разрешению): `atomicCompSwap` ячейки, `atomicAdd` на
+  `gpu_candidate_args::pages`, который служит и `x` для `dispatchIndirect`
+  (`one_y = one_z = 1`).
+- **Заполнение** — `light_candidates.comp`, рабочая группа из 16 потоков на страницу.
+  Приёмник — коробка страницы (`light_receiver_over` ↔ `lightReceiverOver`):
+  важность узла и вклад грани для коробки нулевые, только если нулевые для любой
+  точки и нормали внутри неё; тест «a page receives every face…» это проверяет, а
+  «draws made for a page…» — что выборки страницы несмещённо оценивают свет в её точках.
+  Статика выбирается с долей `S/(S+D)`, где `S` — `lightTreeRootWeight`, `D` — сумма
+  весов точечных источников (`dynamicWeight`), иначе источник с долей `w/(S+D)`.
+- **Кандидат** `gpu_light_candidate` ↔ `LightCandidate`: 12 байт, std430.
+  Грань: `where` — x | y << 16 смещений клетки от угла страницы плюс 32768,
+  `what` — z | грань << 16 | уровень << 19; источник: `where` — номер записи в
+  `LightSources`, `what` — `candidate_dynamic` (бит 31). `pdf` — полная вероятность
+  выбора; 0 — пустой кандидат (вклада нет). Упаковку проверяет
+  `tests/gfx/light_candidates.test.cpp`.
+- **Наборы:** запись — `set = 1` проходов (0 глубина, 1 нормаль, 2 таблица, 3
+  `gpu_candidate_args`, 4 страницы `ivec4`, 5 кандидаты), `set = 0` кадровый uniform,
+  3 источники, 4 дерево излучателей. Чтение — `light_candidates::get_read_set`
+  (0 таблица, 1 кандидаты) под `LIGHT_CANDIDATES_SET`, в `lighting.comp` это `set = 5`.
+- **Синхронизация:** проход сам ставит барьеры: чтение прошлого кадра → очистка,
+  отметка → `dispatchIndirect`, заполнение → чтение в compute/fragment и копия
+  счётчика в readback (`light_candidate_stats`: страницы и сверх предела).
+- **Сторож:** тесты `[lights][candidates]`, `[lights][tree]`; вид `light candidates`
+  показывает оценку прямого света по 16 кандидатам без теней (синим — страница без
+  кандидатов). Среднее по кадрам должно совпадать с `emitter exact` в радиусе.
+- **Если разошлись:** свет пятнами со страницу и ярче или темнее точного вида
+  (`pdf`, веса коробки), чёрные страницы у края радиуса (адрес, таблица), свет
+  точечных источников теряется у края страницы (`dynamicWeight`).
+
 ## Кластерная сетка
 
 Эталон — `gfx::cluster_grid`, `scatter_slice` и `cluster_lights` в
@@ -125,9 +178,9 @@
   `--verify-lights=N --orthographic=ВЫСОТА`.
 - **Глубина вида положительна перед камерой:** `viewDepth = -(view * p).z` в
   `voxel.vert`, `to_view_depth` в `light_cull.comp` и в `light_grid::dispatch`.
-- **Список кластера** — `indices[cluster * cap + n]`. `cap` пишется дважды:
-  `clusters.cap`/`blob_dims.x` кадрового uniform и `cap` параметров отсева — оба
-  из `cluster_settings` одного кадра. Разойдутся — фрагмент читает чужие ячейки.
+- **Список кластера** — `indices[cluster * cap + n]`, только тела. `cap` пишется
+  дважды: `blob_dims.x` кадрового uniform и `cap` параметров отсева — оба из
+  `cluster_settings::blob_cap` одного кадра. Разойдутся — фрагмент читает чужие ячейки.
 - **Счётчиков `cluster_count + 1`** (`light_grid::counts_size_`): последний —
   счёт переполнений. `light_cull.comp` пишет его в `counts[overflow_slot]`, где
   `overflow_slot` = `params.cluster_count`, а `light_grid::harvest_` при вычитке
@@ -136,14 +189,14 @@
   `cluster_probe::account_` в testbed получают две части порознь. Счётчик за
   пределом не зажимается, поэтому фрагмент берёт `min(count, cap)` — не убирай.
 - **Диспетчеризация:** `dispatch(shape_count, slices, 1)` в
-  `light_grid::record_` ↔ `gl_WorkGroupID.x` — фигура, `.y` — срез.
+  `light_grid::dispatch` ↔ `gl_WorkGroupID.x` — тело, `.y` — срез.
 - **`clusters.enabled`** (`cluster_settings::enabled`): 0 — фрагмент без сетки
-  обходит все `point_lights_count` источников и `blob_dims.y` тел. Оба пути
+  обходит все `blob_dims.y` тел. Оба пути
   держатся, чтобы картинку можно было сверить (`--no-clusters`).
 - **Сторож:** тесты `[cluster]` в `tests/gfx/cluster_grid.test.cpp` — только
   эталон; `--verify-lights=N` сверяет списки GPU с эталоном. Чтение во фрагменте
-  не сверяет никто: режимы отладки `light_complexity` и `blob_complexity`
-  показывают занятость, белым — переполнение.
+  не сверяет никто: режим отладки `blob_complexity` показывает занятость, белым —
+  переполнение.
 - **Если разошлись:** свет обрезан по границам тайлов или срезов, пятна
   пропадают с расстоянием, чтение за концом буфера индексов.
 

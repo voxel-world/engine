@@ -401,6 +401,7 @@ if(VW_BUILD_GFX)
         gfx/emitter_tree.test.cpp
         gfx/light_source_pool.test.cpp
         gfx/light_tree.test.cpp
+        gfx/light_candidates.test.cpp
     )
 
     target_link_libraries(gfx_tests PRIVATE

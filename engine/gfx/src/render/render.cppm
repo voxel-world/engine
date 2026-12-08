@@ -5,6 +5,7 @@ export import :render.gpu_timer;
 export import :render.frame_graph;
 export import :render.gbuffer;
 export import :render.lighting_pass;
+export import :render.light_candidates;
 export import :render.temporal_aa;
 export import :render.voxel_rays;
 export import :render.model_ray_set;

@@ -179,7 +179,6 @@ enum class debug_view : uint32 {
     sky_light,
     convexity,
     blob_shadow,
-    light_complexity,
     blob_complexity,
     occupancy,
     sun_light,
@@ -192,6 +191,7 @@ enum class debug_view : uint32 {
     source_light,
     emitter_estimate,
     emitter_exact,
+    light_candidates,
 };
 
 inline constexpr std::array<std::string_view, 19> debug_view_names{
@@ -201,7 +201,6 @@ inline constexpr std::array<std::string_view, 19> debug_view_names{
     "sky light",
     "convexity",
     "blob shadow",
-    "light complexity",
     "blob complexity",
     "occupancy",
     "sun-light",
@@ -214,9 +213,10 @@ inline constexpr std::array<std::string_view, 19> debug_view_names{
     "source light",
     "emitter estimate",
     "emitter exact",
+    "light candidates",
 };
 
-static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::emitter_exact) + 1);
+static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::light_candidates) + 1);
 
 inline constexpr float32 overdraw_view_full_scale = 8.0f;
 
@@ -263,7 +263,6 @@ struct block_light_settings {
 struct cluster_settings {
     uint32 tile_size = 32;
     uint32 slices    = 24;
-    uint32 cap       = 32;
 
     uint32 blob_cap = 16;
     bool enabled    = true;

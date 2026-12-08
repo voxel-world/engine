@@ -246,7 +246,6 @@ auto debug_window::render_lights_panel() -> void {
 
     drag_uint("tile size", clusters.tile_size, 8, 128);
     drag_uint("slices", clusters.slices, 1, 64);
-    drag_uint("light cap", clusters.cap, 1, 256);
     drag_uint("blob cap", clusters.blob_cap, 1, 64);
 
     const auto grid = renderer.get_cluster_grid(engine_->get_camera());
@@ -281,6 +280,10 @@ auto debug_window::render_lights_panel() -> void {
             static_cast<unsigned long long>(emitters.pages_scanned)
         );
         ImGui::Text("entity lights %u", renderer.get_light_source_stats().dynamic_lights);
+        const light_candidate_stats candidates = renderer.get_light_candidate_stats();
+        ImGui::Text(
+            "candidate pages %u, past the limit %u", candidates.pages, candidates.overflowed
+        );
         ImGui::TreePop();
     }
 

@@ -28,7 +28,6 @@ struct ClusterData {
 
     uint tiles_x;
     uint tiles_y;
-    uint cap;
     uint enabled;
 };
 

@@ -23,6 +23,9 @@ bool lightFieldSolid(ivec3 voxel) {
 #define LIGHT_TREE_SET 4
 #include "light_tree.glsl"
 
+#define LIGHT_CANDIDATES_SET 5
+#include "light_candidates.glsl"
+
 layout(set = 1, binding = 0) uniform sampler2D gAlbedo;
 layout(set = 1, binding = 1) uniform sampler2D gNormal;
 layout(set = 1, binding = 2) uniform sampler2D gShading;
@@ -45,17 +48,17 @@ const uint VIEW_NORMALS           = 2u;
 const uint VIEW_SKY_LIGHT         = 3u;
 const uint VIEW_CONVEXITY         = 4u;
 const uint VIEW_BLOB_SHADOW       = 5u;
-const uint VIEW_LIGHT_COMPLEXITY  = 6u;
-const uint VIEW_BLOB_COMPLEXITY   = 7u;
-const uint VIEW_SUN_LIGHT         = 9u;
-const uint VIEW_STATE             = 10u;
-const uint VIEW_MATERIAL          = 11u;
-const uint VIEW_MOTION            = 13u;
-const uint VIEW_SUN_SHADOW        = 14u;
-const uint VIEW_RAY_OCCLUSION     = 15u;
-const uint VIEW_SOURCE_LIGHT      = 16u;
-const uint VIEW_EMITTER_ESTIMATE  = 17u;
-const uint VIEW_EMITTER_EXACT     = 18u;
+const uint VIEW_BLOB_COMPLEXITY   = 6u;
+const uint VIEW_SUN_LIGHT         = 8u;
+const uint VIEW_STATE             = 9u;
+const uint VIEW_MATERIAL          = 10u;
+const uint VIEW_MOTION            = 12u;
+const uint VIEW_SUN_SHADOW        = 13u;
+const uint VIEW_RAY_OCCLUSION     = 14u;
+const uint VIEW_SOURCE_LIGHT      = 15u;
+const uint VIEW_EMITTER_ESTIMATE  = 16u;
+const uint VIEW_EMITTER_EXACT     = 17u;
+const uint VIEW_LIGHT_CANDIDATES  = 18u;
 
 const int EMITTER_ESTIMATE_SAMPLES = 16;
 
@@ -75,13 +78,47 @@ vec3 emitterShown(float light) {
     return vec3(1.0 - exp(-light * 4.0));
 }
 
+const vec3 CANDIDATES_MISSING = vec3(0.05, 0.05, 0.25);
+
+vec3 candidateEstimate(vec3 point, vec3 normal) {
+    ivec3 page = lightCandidatePage(point);
+    uint slot  = lightCandidateSlot(page);
+    if (slot == 0xFFFFFFFFu) {
+        return CANDIDATES_MISSING;
+    }
+
+    LightReceiver receiver = lightReceiverAt(point, normal);
+    ivec3 anchor           = lightCandidateAnchor(page);
+    float sum              = 0.0;
+    for (uint index = 0u; index < CANDIDATES_PER_PAGE; ++index) {
+        LightCandidate candidate = candidates.items[(slot * CANDIDATES_PER_PAGE) + index];
+        if (candidate.pdf <= 0.0) {
+            continue;
+        }
+        if (candidateIsDynamic(candidate)) {
+            sum += lightSourceAt(lightSources.items[candidate.where], point, normal) / candidate.pdf;
+            continue;
+        }
+
+        ivec3 cell    = candidateCell(candidate, anchor);
+        ivec3 chunk   = cell >> 6;
+        EmitterFace face;
+        face.cell   = cell - (chunk * LIGHT_TREE_CHUNK);
+        face.facing = candidateFacing(candidate);
+        face.level  = candidateLevel(candidate);
+        sum += emitterFaceLight(face, chunk, receiver, LIGHT_TREE_FALLOFF) / candidate.pdf;
+    }
+    return emitterShown(sum / float(CANDIDATES_PER_PAGE));
+}
+
 float emitterEstimate(vec3 point, vec3 normal, ivec2 pixel) {
     uint random = lightRandomSeed(
         uint(pixel.x), uint(pixel.y), floatBitsToUint(ubo.jitter.x) ^ floatBitsToUint(ubo.jitter.y)
     );
     float sum = 0.0;
     for (int draw = 0; draw < EMITTER_ESTIMATE_SAMPLES; ++draw) {
-        LightTreeSample picked = sampleLightTree(point, normal, LIGHT_TREE_FALLOFF, random);
+        LightTreeSample picked =
+            sampleLightTree(lightReceiverAt(point, normal), LIGHT_TREE_FALLOFF, random);
         if (picked.found) {
             sum += picked.light / picked.pdf;
         }
@@ -103,10 +140,13 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     vec3 fragPos   = ubo.viewPos + (mat3(ubo.inverse_view) * eyeTo);
     float viewDepth = -eyeTo.z;
 
+    if (ubo.debug_view == VIEW_LIGHT_CANDIDATES) {
+        return shown(candidateEstimate(lightCandidatePoint(fragPos * ubo.light_grid.w, normal), normal));
+    }
     if (ubo.debug_view == VIEW_EMITTER_ESTIMATE || ubo.debug_view == VIEW_EMITTER_EXACT) {
         vec3 receiver = (fragPos * ubo.light_grid.w) + (normal * 0.01);
         float light   = ubo.debug_view == VIEW_EMITTER_EXACT
-                            ? lightTreeExact(receiver, normal, LIGHT_TREE_FALLOFF)
+                            ? lightTreeExact(lightReceiverAt(receiver, normal), LIGHT_TREE_FALLOFF)
                             : emitterEstimate(receiver, normal, pixel);
         return shown(emitterShown(light));
     }
@@ -173,10 +213,6 @@ vec4 lightPixel(ivec2 pixel, float depth) {
 
     if (ubo.debug_view == VIEW_BLOB_SHADOW) {
         return shown(vec3(blobShadow(fragPos, normal, centre, viewDepth)));
-    }
-    if (ubo.debug_view == VIEW_LIGHT_COMPLEXITY) {
-        uint cluster = clusterOf(centre, viewDepth);
-        return shown(clusterHeat(clusterCounts.counts[cluster], ubo.clusters.cap));
     }
     if (ubo.debug_view == VIEW_BLOB_COMPLEXITY) {
         uint cluster = clusterOf(centre, viewDepth);
