@@ -36,15 +36,6 @@ bool historyHolds(float stored, float marked, float expects, float slack) {
     return sameKind(marked, stored) && abs(abs(stored) - expects) <= (slack * expects);
 }
 
-vec3 eyeAtDepth(ivec2 pixel, float viewDepth) {
-    vec2 ndc = (((vec2(pixel) + 0.5) / vec2(push.extent.xy)) * 2.0 - 1.0) - ubo.jitter.xy;
-    vec4 ray = ubo.inverse_projection * vec4(ndc, 0.0, 1.0);
-    if (ubo.proj[3][3] > 0.5) {
-        return vec3(ray.xy / ray.w, -viewDepth);
-    }
-    return vec3(ray.xy / -ray.z, -1.0) * viewDepth;
-}
-
 float voxelFootprint(float viewDepth) {
     float span = ubo.proj[3][3] > 0.5 ? 1.0 : viewDepth;
     return span * ubo.light_grid.w * 2.0 / (abs(ubo.proj[1][1]) * float(push.extent.y));
@@ -55,19 +46,41 @@ struct Plane {
     vec3 normal;
     float slack;
     float marked;
+    ivec2 pixel;
+    vec3 across;
+    float lift;
+    float facing;
 };
 
 Plane planeOf(ivec2 pixel, float marked, vec3 worldNormal) {
     float viewDepth = abs(marked);
     float footprint = voxelFootprint(viewDepth);
     float slack     = ((footprint * PLANE_SLACK) + PLANE_FLOOR) / ubo.light_grid.w;
-    return Plane(eyeAtDepth(pixel, viewDepth), mat3(ubo.view) * worldNormal, slack, marked);
+    vec3 normal     = mat3(ubo.view) * worldNormal;
+
+    vec2 ndc   = (((vec2(pixel) + 0.5) / vec2(push.extent.xy)) * 2.0 - 1.0) - ubo.jitter.xy;
+    vec4 ray   = ubo.inverse_projection * vec4(ndc, 0.0, 1.0);
+    bool ortho = ubo.proj[3][3] > 0.5;
+    float unit = ortho ? 1.0 / ray.w : 1.0 / -ray.z;
+    vec2 base  = ray.xy * unit;
+    vec2 stepX = ubo.inverse_projection[0].xy * (2.0 * unit / float(push.extent.x));
+    vec2 stepY = ubo.inverse_projection[1].xy * (2.0 * unit / float(push.extent.y));
+
+    vec3 eye      = ortho ? vec3(base, -viewDepth) : vec3(base, -1.0) * viewDepth;
+    float centre  = ortho ? dot(normal.xy, base) : dot(normal, vec3(base, -1.0));
+    vec3 across   = vec3(centre, dot(normal.xy, stepX), dot(normal.xy, stepY));
+    float lift    = ortho ? -normal.z : 0.0;
+    return Plane(eye, normal, slack, marked, pixel, across, lift, dot(normal, eye));
 }
 
 float planeWeight(Plane plane, ivec2 pixel, float marked) {
     if (!sameKind(plane.marked, marked)) {
         return 0.0;
     }
-    float apart = abs(dot(plane.normal, eyeAtDepth(pixel, abs(marked)) - plane.eye));
+    vec2 shift  = vec2(pixel - plane.pixel);
+    float depth = abs(marked);
+    float side  = plane.across.x + dot(shift, plane.across.yz);
+    float reach = ubo.proj[3][3] > 0.5 ? side + (plane.lift * depth) : side * depth;
+    float apart = abs(reach - plane.facing);
     return clamp(1.0 - (apart / plane.slack), 0.0, 1.0);
 }

@@ -32,6 +32,7 @@ bool flagged(uint flag) {
 
 vec2 traceAmbient(ivec2 pixel, Plane plane) {
     ivec2 first = (pixel - 1) >> 1;
+    ivec2 order = aoPixelOf(ivec2(0), rayFrame());
     float sum   = 0.0;
     float mass  = 0.0;
 
@@ -42,7 +43,7 @@ vec2 traceAmbient(ivec2 pixel, Plane plane) {
         }
 
         vec2 traced  = texelFetch(aoTraced, near, 0).rg;
-        ivec2 source = aoPixelOf(near, rayFrame());
+        ivec2 source = min((near * 2) + order, ivec2(push.extent.xy) - 1);
         vec2 apart   = vec2(source - pixel);
         float weight = exp(-dot(apart, apart) / (2.0 * AO_SIGMA * AO_SIGMA)) *
                        planeWeight(plane, source, traced.y);
