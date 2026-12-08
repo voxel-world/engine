@@ -246,7 +246,7 @@ auto voxel_rays::advance() -> void {
 }
 
 auto voxel_rays::write_sets_() -> void {
-    if (inputs_.depth == nullptr || inputs_.local == nullptr) {
+    if (inputs_.depth == nullptr || inputs_.local == nullptr || inputs_.samples == nullptr) {
         return;
     }
 
@@ -268,6 +268,7 @@ auto voxel_rays::write_sets_() -> void {
             {sampler_, inputs_.local, general},
             {sampler_, local_histories_[other].view, general},
             {sampler_, local_histories_[slot].view, general},
+            {sampler_, inputs_.samples, general},
         }};
         const std::array<vk::DescriptorImageInfo, storage_bindings> stored{{
             {nullptr, traced_sun_.view, general},

@@ -299,7 +299,8 @@ auto renderer::bind_lighting_inputs_() -> void {
             .depth  = depth_image_view_,
             .normal = gbuffer_->normal().view,
             .motion = gbuffer_->motion().view,
-            .local  = point_lights_->light().view,
+            .local   = point_lights_->light().view,
+            .samples = point_lights_->samples().view,
         }
     );
     taa_->bind_inputs(
@@ -2289,9 +2290,10 @@ auto renderer::render_deferred_(
         gather_light_candidates_();
     }
     const bool points_live = tiled && trace_point_lights_();
-    const bool sampled     = points_live &&
-        point_light_set_->get_settings().shadows.mode == light_shadow_mode::sampled;
-    const uint32 traced = trace_rays_(sampled);
+    const light_shadow_settings& shadows = point_light_set_->get_settings().shadows;
+    const bool sampled = points_live && shadows.mode == light_shadow_mode::sampled;
+    const uint32 traced =
+        trace_rays_(sampled ? std::clamp<uint32>(std::bit_floor(std::max(shadows.sampled_every, 1U)), 1U, 4U) : 0U);
     if (!tiled) {
         trace_direct_();
     }
@@ -2472,6 +2474,9 @@ auto renderer::trace_point_lights_() -> bool {
             .how      = accesses::compute_storage_write,
             .discards = true
         },
+        image_use{
+            .image = point_samples_target_, .how = accesses::compute_storage_write, .discards = true
+        },
     };
 
     gpu_timer_->begin(cmd, gpu_stage::light_tiles);
@@ -2591,8 +2596,9 @@ auto renderer::trace_direct_() -> void {
 }
 
 auto renderer::trace_rays_(
-    bool local
+    uint32 local_every
 ) -> uint32 {
+    const bool local = local_every != 0;
     const vec3f radiance = directional_radiance(directional_light_settings_);
     const vec3f toward   = -directional_light_settings_.direction;
 
@@ -2608,7 +2614,8 @@ auto renderer::trace_rays_(
     };
     voxel_rays_push push = voxel_rays_push_of(ray_settings_, frame, extent_of(swapchain_extent_));
     if (local) {
-        push.extent.w |= ray_flags::local;
+        push.extent.w |= ray_flags::local |
+            (static_cast<uint32>(std::countr_zero(local_every)) << ray_flags::every_shift);
     }
 
     const uint32 flags = push.extent.w;
@@ -2669,6 +2676,7 @@ auto renderer::trace_rays_(
         image_use{.image = ray_history_targets_[written], .how = accesses::compute_storage_write},
         image_use{.image = ray_depth_targets_[written], .how = accesses::compute_storage_write},
         image_use{.image = point_light_target_, .how = accesses::compute_storage_read},
+        image_use{.image = point_samples_target_, .how = accesses::compute_storage_read},
         image_use{.image = ray_local_targets_[read], .how = accesses::compute_storage_read},
         image_use{.image = ray_local_targets_[written], .how = accesses::compute_storage_write},
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_write},
@@ -2684,6 +2692,7 @@ auto renderer::trace_rays_(
         image_use{.image = ray_history_targets_[written], .how = accesses::compute_storage_read},
         image_use{.image = ray_depth_targets_[written], .how = accesses::compute_storage_read},
         image_use{.image = point_light_target_, .how = accesses::compute_storage_read},
+        image_use{.image = point_samples_target_, .how = accesses::compute_storage_read},
         image_use{.image = ray_local_targets_[read], .how = accesses::compute_storage_read},
         image_use{.image = ray_local_targets_[written], .how = accesses::compute_storage_read},
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_write},
@@ -2900,6 +2909,8 @@ auto renderer::track_frame_resources_() -> void {
             graph_.add_image(point_lights_->light().image, vk::ImageAspectFlagBits::eColor);
         point_visibility_target_ =
             graph_.add_image(point_lights_->visibility().image, vk::ImageAspectFlagBits::eColor);
+        point_samples_target_ =
+            graph_.add_image(point_lights_->samples().image, vk::ImageAspectFlagBits::eColor);
     }
     for (uint32 slot = 0; slot < temporal_aa::history_count; ++slot) {
         history_targets_[slot] =

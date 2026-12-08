@@ -58,6 +58,12 @@ point_lights::point_lights(
             .descriptorCount = 1,
             .stageFlags      = vk::ShaderStageFlagBits::eCompute,
         },
+        {
+            .binding         = 4,
+            .descriptorType  = vk::DescriptorType::eStorageImage,
+            .descriptorCount = 1,
+            .stageFlags      = vk::ShaderStageFlagBits::eCompute,
+        },
     }};
     set_layout_ = vk_must(
         device.createDescriptorSetLayout({
@@ -146,9 +152,13 @@ auto point_lights::make_targets_() -> void {
         vk::ImageUsageFlagBits::eStorage,
         vk::ImageAspectFlagBits::eColor
     );
+    samples_ = make_render_target(
+        *context_, extent_, samples_format, usage, vk::ImageAspectFlagBits::eColor
+    );
 }
 
 auto point_lights::destroy_targets_() -> void {
+    destroy_render_target(*context_, samples_);
     destroy_render_target(*context_, visibility_);
     destroy_render_target(*context_, light_);
 }
@@ -173,6 +183,7 @@ auto point_lights::write_set_() -> void {
     const std::array<vk::DescriptorImageInfo, storage_bindings> stored{{
         {nullptr, light_.view, vk::ImageLayout::eGeneral},
         {nullptr, visibility_.view, vk::ImageLayout::eGeneral},
+        {nullptr, samples_.view, vk::ImageLayout::eGeneral},
     }};
     const std::array writes{
         vk::WriteDescriptorSet{

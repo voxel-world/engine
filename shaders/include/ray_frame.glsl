@@ -10,13 +10,14 @@ layout(set = 1, binding = 8) uniform sampler2D depthNow;
 layout(set = 1, binding = 9) uniform sampler2D localTraced;
 layout(set = 1, binding = 10) uniform sampler2D localBefore;
 layout(set = 1, binding = 11) uniform sampler2D localNow;
-layout(set = 1, binding = 12, rg16f) uniform writeonly image2D sunTracedOut;
-layout(set = 1, binding = 13, rg16f) uniform writeonly image2D aoTracedOut;
-layout(set = 1, binding = 14, rgba16f) uniform writeonly image2D historyOut;
-layout(set = 1, binding = 15, r16f) uniform writeonly image2D depthOut;
-layout(set = 1, binding = 16, rgba8) uniform writeonly image2D denoisedOut;
-layout(set = 1, binding = 17, rgba16f) uniform writeonly image2D localOut;
-layout(set = 1, binding = 18, std430) buffer SettleTiles {
+layout(set = 1, binding = 12) uniform sampler2D localSamples;
+layout(set = 1, binding = 13, rg16f) uniform writeonly image2D sunTracedOut;
+layout(set = 1, binding = 14, rg16f) uniform writeonly image2D aoTracedOut;
+layout(set = 1, binding = 15, rgba16f) uniform writeonly image2D historyOut;
+layout(set = 1, binding = 16, r16f) uniform writeonly image2D depthOut;
+layout(set = 1, binding = 17, rgba8) uniform writeonly image2D denoisedOut;
+layout(set = 1, binding = 18, rgba16f) uniform writeonly image2D localOut;
+layout(set = 1, binding = 19, std430) buffer SettleTiles {
     uvec4 header;
     uint tiles[];
 } settleTiles;
@@ -45,6 +46,10 @@ uint rayFrame() {
 
 uint rayFlagsSet() {
     return push.extent.w;
+}
+
+uint localEvery() {
+    return 1u << ((push.extent.w >> 8u) & 3u);
 }
 
 uint sunTracedSide(int row, uint frame) {

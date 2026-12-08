@@ -294,7 +294,7 @@ private:
     auto render_overlay_() -> void;
     auto bind_lighting_inputs_() -> void;
     auto resolve_taa_(bool active) -> void;
-    [[nodiscard]] auto trace_rays_(bool local) -> uint32;
+    [[nodiscard]] auto trace_rays_(uint32 local_every) -> uint32;
     auto gather_light_candidates_() -> void;
     auto trace_direct_() -> void;
     auto build_light_shadows_(vk::CommandBuffer cmd) -> void;
@@ -410,6 +410,7 @@ private:
     std::array<image_handle, voxel_rays::history_count> ray_history_targets_{};
     std::array<image_handle, voxel_rays::history_count> ray_depth_targets_{};
     std::array<image_handle, voxel_rays::history_count> ray_local_targets_{};
+    image_handle point_samples_target_{};
     image_handle ray_light_target_;
     image_handle direct_raw_target_;
     std::array<image_handle, direct_rays::history_count> direct_history_targets_{};

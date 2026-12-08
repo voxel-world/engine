@@ -9,6 +9,7 @@ layout(set = 1, binding = 0) uniform sampler2D depthMap;
 layout(set = 1, binding = 1) uniform sampler2D normalMap;
 layout(set = 1, binding = 2, rgba16f) uniform writeonly image2D pointLightOut;
 layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D pointVisibilityOut;
+layout(set = 1, binding = 4, rgba16f) uniform writeonly image2D localSamplesOut;
 
 #define LIGHT_TILES_SET 2
 #include "light_tiles.glsl"
@@ -35,8 +36,6 @@ const uint POINT_SHADOWS_CHECK = 2u;
 const uint POINT_SHADOWS_SAMPLED = 3u;
 const float POINT_PICK_MOST     = 0.99999;
 const uint POINT_NONE           = 0xFFFFFFFFu;
-const float POINT_SAME_FACE      = 0.9;
-const float POINT_SAME_PLANE     = 0.5;
 const int POINT_PICK_SPAN        = 4;
 
 uint pointMapRays  = 0u;
@@ -124,11 +123,6 @@ PointShade shadeSampled(RaySurface surface, vec3 point, uint tile, float pick, o
     return shade;
 }
 
-bool samePlane(RaySurface a, RaySurface b) {
-    return dot(a.normal, b.normal) > POINT_SAME_FACE &&
-           abs(dot(a.normal, b.voxels - a.voxels)) < POINT_SAME_PLANE;
-}
-
 float pointPick(ivec2 pixel) {
     ivec2 shift = ivec2(rayNoise(ivec2(0), push.shadow.z, 5u) * float(POINT_PICK_SPAN));
     ivec2 area  = (pixel + shift) / POINT_PICK_SPAN;
@@ -143,49 +137,44 @@ RaySurface sampledSurface(ivec2 pixel, bool empty) {
 
 uint sampleBlock(uint tile, bool empty) {
     uint every  = max(push.shadow.w, 1u);
-    ivec2 block = ivec2(every >= 2u ? 2 : 1, every >= 4u ? 2 : 1);
-    ivec2 first = ivec2(gl_GlobalInvocationID.xy) * block;
-    int count   = block.x * block.y;
-
-    int traced = 0;
-    for (int i = 0; i < count; ++i) {
-        if (localSampledAt(first + ivec2(i % block.x, i / block.x), push.shadow.z, every)) {
-            traced = i;
-        }
+    ivec2 size  = localBlockOf(every);
+    ivec2 home  = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 first = home * size;
+    if (any(greaterThanEqual(uvec2(first), push.extent.xy))) {
+        return 0u;
     }
 
-    ivec2 tracedPixel  = first + ivec2(traced % block.x, traced / block.x);
-    float pick         = pointPick(tracedPixel);
-    RaySurface surface = sampledSurface(tracedPixel, empty);
+    ivec2 traced       = first + localTracedIn(home, size, push.shadow.z, every);
+    RaySurface surface = sampledSurface(traced, empty);
     uint chosen        = POINT_NONE;
     vec3 arriving      = vec3(0.0);
     if (surface.present) {
         vec3 point = surface.voxels + vec3(ubo.occupancy_base.xyz * 64);
-        arriving   = shadeSampled(surface, point, tile, pick, chosen).all;
+        arriving   = shadeSampled(surface, point, tile, pointPick(traced), chosen).all;
     }
     bool sampled  = chosen != POINT_NONE;
-    float visible = sampled ? pointVisible(surface, pointLights.items[chosen], chosen) : 1.0;
-    if (all(lessThan(uvec2(tracedPixel), push.extent.xy))) {
-        bool lit = surface.present && dot(arriving, POINT_LIGHT_LUMA) > 0.0;
-        imageStore(pointLightOut, tracedPixel, vec4(arriving, lit ? visible : LOCAL_SAMPLE_NONE));
-    }
+    uint models   = pointRaysModel;
+    float visible = sampled ? pointVisible(surface, pointLights.items[chosen], chosen) : LOCAL_SAMPLE_NONE;
+    float moving  = pointRaysModel != models ? 1.0 : 0.0;
+    imageStore(localSamplesOut, home, vec4(visible, sampled ? markedDepth(surface) : 0.0, moving, 0.0));
 
-    for (int i = 0; i < count; ++i) {
-        ivec2 pixel = first + ivec2(i % block.x, i / block.x);
-        if (i == traced || any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
+    for (int i = 0; i < size.x * size.y; ++i) {
+        ivec2 pixel = first + ivec2(i % size.x, i / size.x);
+        if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
             continue;
         }
-        RaySurface other = sampledSurface(pixel, empty);
-        vec3 lit         = vec3(0.0);
-        if (other.present) {
-            uint unused = POINT_NONE;
-            vec3 point  = other.voxels + vec3(ubo.occupancy_base.xyz * 64);
-            lit         = shadeSampled(other, point, tile, 0.5, unused).all;
+        vec3 lit = arriving;
+        if (pixel != traced) {
+            RaySurface other = sampledSurface(pixel, empty);
+            lit              = vec3(0.0);
+            if (other.present) {
+                uint unused = POINT_NONE;
+                vec3 point  = other.voxels + vec3(ubo.occupancy_base.xyz * 64);
+                lit         = shadeSampled(other, point, tile, 0.5, unused).all;
+            }
         }
-        bool shown  = other.present && dot(lit, POINT_LIGHT_LUMA) > 0.0;
-        bool shares = sampled && samePlane(surface, other);
-        imageStore(pointLightOut, pixel,
-                   vec4(lit, !shown ? LOCAL_SAMPLE_NONE : shares ? visible : LOCAL_SAMPLE_SKIPPED));
+        bool shown = dot(lit, POINT_LIGHT_LUMA) > 0.0;
+        imageStore(pointLightOut, pixel, vec4(lit, shown ? LOCAL_SAMPLE_SKIPPED : LOCAL_SAMPLE_NONE));
     }
     return sampled ? 1u : 0u;
 }

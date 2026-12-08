@@ -35,6 +35,7 @@ inline constexpr uint32 spatial   = 1U << 4U;
 inline constexpr uint32 sun_idle  = 1U << 5U;
 inline constexpr uint32 sun_fresh = 1U << 6U;
 inline constexpr uint32 local     = 1U << 7U;
+inline constexpr uint32 every_shift = 8U;
 
 }  // namespace ray_flags
 
@@ -78,6 +79,7 @@ struct voxel_rays_inputs {
     vk::ImageView normal;
     vk::ImageView motion;
     vk::ImageView local;
+    vk::ImageView samples;
 };
 
 struct voxel_rays_sets {
@@ -91,7 +93,7 @@ class voxel_rays final {
 public:
     static constexpr uint32 group_size       = 8;
     static constexpr uint32 history_count    = 2;
-    static constexpr uint32 sampled_bindings = 12;
+    static constexpr uint32 sampled_bindings = 13;
     static constexpr uint32 storage_bindings = 6;
     static constexpr uint32 tiles_binding    = sampled_bindings + storage_bindings;
     static constexpr uint32 tile_header      = 4;

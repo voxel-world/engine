@@ -37,8 +37,9 @@ public:
     static constexpr uint32 group_size       = 8;
     static constexpr vk::Format light_format = vk::Format::eR16G16B16A16Sfloat;
     static constexpr uint32 sampled_bindings = 2;
-    static constexpr uint32 storage_bindings = 2;
+    static constexpr uint32 storage_bindings = 3;
     static constexpr uint32 visibility_scale = 2;
+    static constexpr vk::Format samples_format = vk::Format::eR16G16B16A16Sfloat;
 
     point_lights(
         vulkan_context& context,
@@ -70,6 +71,10 @@ public:
         return visibility_;
     }
 
+    [[nodiscard]] auto samples() const -> const render_target& {
+        return samples_;
+    }
+
 private:
     auto bind_(
         vk::CommandBuffer cmd,
@@ -97,6 +102,7 @@ private:
     vk::DescriptorSet set_              = nullptr;
     render_target light_{};
     render_target visibility_{};
+    render_target samples_{};
 };
 
 }  // namespace vw::gfx
