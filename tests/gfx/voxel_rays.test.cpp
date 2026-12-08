@@ -306,6 +306,15 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "default rays trace the sun and leave ambient occlusion to voxel corners", "[rays]"
+) {
+    const gfx::ray_settings settings;
+    const gfx::ray_frame steady{.key_light_lit = true};
+    CHECK((gfx::voxel_rays_flags(settings, steady) & gfx::ray_flags::sun) != 0);
+    CHECK((gfx::voxel_rays_flags(settings, steady) & gfx::ray_flags::ambient) == 0);
+}
+
+TEST_CASE(
     "a dark key light idles the sun and a turned one restarts its history", "[rays]"
 ) {
     gfx::ray_settings settings;
@@ -346,6 +355,7 @@ TEST_CASE(
     "the ray push carries the frame, flags, light and reaches", "[rays]"
 ) {
     gfx::ray_settings settings;
+    settings.ambient_rays   = true;
     settings.history_frames = 1000;
 
     const gfx::ray_frame frame{

@@ -16,7 +16,7 @@ export namespace vw::gfx {
 
 struct ray_settings {
     bool sun_shadows        = true;
-    bool ambient_rays       = true;
+    bool ambient_rays       = false;
     bool show_raw           = false;
     float32 sun_disc_radius = 0.0175F;
     float32 sun_reach       = 384.0F;
