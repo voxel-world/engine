@@ -647,6 +647,19 @@ auto engine::write_bench_report_(
         renderer_->get_point_light_settings().max_rays,
         renderer_->get_point_light_settings().half_resolution ? " at half resolution" : ""
     );
+    std::format_to(
+        std::back_inserter(report_text),
+        "  point rays: {} lit, {} by rock, {} by models; {} occupancy steps ({} on lit rays); "
+        "{} model nodes, {} volumes tested, {} entered\n",
+        tiles.lit_rays,
+        tiles.rock_rays,
+        tiles.model_rays,
+        tiles.steps,
+        tiles.lit_steps,
+        tiles.model_nodes,
+        tiles.model_tests,
+        tiles.model_entries
+    );
 
     const auto& cull = renderer_->get_stats().combined_buffers.chunk_cull;
     std::format_to(
@@ -736,7 +749,15 @@ auto engine::write_bench_report_(
         .value("tiles", static_cast<uint64>(tiles.tiles))
         .value("lit_tiles", static_cast<uint64>(tiles.lit_tiles))
         .value("most_per_tile", static_cast<uint64>(tiles.most))
-        .value("rays", tiles.rays);
+        .value("rays", tiles.rays)
+        .value("lit_rays", tiles.lit_rays)
+        .value("rock_rays", tiles.rock_rays)
+        .value("model_rays", tiles.model_rays)
+        .value("steps", tiles.steps)
+        .value("lit_steps", tiles.lit_steps)
+        .value("model_nodes", tiles.model_nodes)
+        .value("model_tests", tiles.model_tests)
+        .value("model_entries", tiles.model_entries);
     for (uint32 bucket = 0; bucket < light_bucket_count; ++bucket) {
         lights.value(
             std::format("tiles_from_{}", light_bucket_floor(bucket)),

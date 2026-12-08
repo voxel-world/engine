@@ -27,6 +27,12 @@ layout(std430, set = MODEL_RAYS_SET, binding = 1) readonly buffer ModelRays {
 
 uint modelRaySkip = 0u;
 
+#ifdef MODEL_RAYS_COUNT
+uint modelRayNodesVisited   = 0u;
+uint modelRayVolumesTested  = 0u;
+uint modelRayVolumesEntered = 0u;
+#endif
+
 vec3 modelRayInverse(vec3 d) {
     vec3 far = mix(vec3(MODEL_RAY_FAR), vec3(-MODEL_RAY_FAR), lessThan(d, vec3(0.0)));
     return mix(1.0 / d, far, lessThan(abs(d), vec3(MODEL_RAY_STILL)));
@@ -52,6 +58,10 @@ float traceModelVolume(ModelRay model, vec3 origin, vec3 direction, float reach)
     vec3 inv = modelRayInverse(d);
 
     float t = modelRayBox(vec3(0.0), vec3(size), o, inv, reach);
+#ifdef MODEL_RAYS_COUNT
+    ++modelRayVolumesTested;
+    modelRayVolumesEntered += t < 0.0 ? 0u : 1u;
+#endif
     if (t < 0.0) {
         return -1.0;
     }
@@ -94,6 +104,9 @@ float traceModelRaysUntil(vec3 origin, vec3 direction, float reach, bool anyHit)
     uint at = 0u;
     while (at != MODEL_RAY_SKIP_END) {
         ModelRayNode node = modelRayNodes.nodes[at];
+#ifdef MODEL_RAYS_COUNT
+        ++modelRayNodesVisited;
+#endif
         uint models       = node.count & MODEL_RAY_COUNT_MASK;
         uint skip         = node.count >> MODEL_RAY_SKIP_SHIFT;
         if (modelRayBox(node.low, node.high, origin, inv, best) < 0.0) {

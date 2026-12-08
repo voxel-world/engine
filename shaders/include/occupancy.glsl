@@ -168,7 +168,8 @@ OccupancyHit marchOccupancy(
     bvec3 known      = bvec3(false);
     int finest       = -1;
 
-    for (int taken = 0; taken < OCCUPANCY_STEP_LIMIT; ++taken) {
+    int taken = 0;
+    for (; taken < OCCUPANCY_STEP_LIMIT; ++taken) {
         vec3 at     = origin + (direction * travelled);
         ivec3 voxel = baseVoxel + ivec3(floor(at));
 
@@ -230,5 +231,5 @@ OccupancyHit marchOccupancy(
         }
     }
 
-    return OccupancyHit(false, ivec3(0), 0, -1, maxDistance, OCCUPANCY_STEP_LIMIT);
+    return OccupancyHit(false, ivec3(0), 0, -1, maxDistance, taken);
 }

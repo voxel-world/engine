@@ -7,6 +7,8 @@ const uint LIGHT_COUNTER_MOST      = 2u;
 const uint LIGHT_COUNTER_TILES     = 3u;
 const uint LIGHT_COUNTER_BUCKETS   = 4u;
 const uint LIGHT_BUCKET_COUNT      = 8u;
+const uint LIGHT_COUNTER_FIRST_STAT = LIGHT_COUNTER_BUCKETS + LIGHT_BUCKET_COUNT;
+const uint LIGHT_COUNTER_STATS      = 8u;
 
 struct PointLight {
     vec3 position;

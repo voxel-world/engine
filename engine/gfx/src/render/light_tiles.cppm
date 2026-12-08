@@ -28,7 +28,9 @@ inline constexpr uint32 lit_tiles = 1;
 inline constexpr uint32 most      = 2;
 inline constexpr uint32 tiles     = 3;
 inline constexpr uint32 buckets   = 4;
-inline constexpr uint32 count     = buckets + light_bucket_count;
+inline constexpr uint32 first_ray = buckets + light_bucket_count;
+inline constexpr uint32 ray_stats = 8;
+inline constexpr uint32 count     = first_ray + ray_stats;
 
 }  // namespace light_counter
 
@@ -48,6 +50,14 @@ struct light_tile_stats {
     uint32 most      = 0;
     uint64 rays      = 0;
     std::array<uint32, light_bucket_count> buckets{};
+    uint64 lit_rays      = 0;
+    uint64 rock_rays     = 0;
+    uint64 model_rays    = 0;
+    uint64 steps         = 0;
+    uint64 lit_steps     = 0;
+    uint64 model_nodes   = 0;
+    uint64 model_tests   = 0;
+    uint64 model_entries = 0;
 };
 
 [[nodiscard]] auto light_tiles_of(vec2<uint32> extent) -> vec2<uint32>;

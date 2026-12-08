@@ -182,3 +182,12 @@ TEST_CASE(
     CHECK_FALSE(gfx::light_tile_touches(low, high, {3.0F, 3.0F, -15.0F}, 2.8F));
     CHECK(gfx::light_tile_touches(low, high, {3.0F, 3.0F, -15.0F}, 2.9F));
 }
+
+TEST_CASE(
+    "the ray counters follow the histogram like the shader", "[lights][tiles]"
+) {
+    CHECK(gfx::light_counter::first_ray == gfx::light_counter::buckets + gfx::light_bucket_count);
+    CHECK(gfx::light_counter::first_ray == 12);
+    CHECK(gfx::light_counter::ray_stats == 8);
+    CHECK(gfx::light_counter::count == 20);
+}

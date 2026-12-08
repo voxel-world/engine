@@ -17,6 +17,7 @@ layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D pointVisibilityO
 #include "occupancy.glsl"
 
 #define MODEL_RAYS_SET 4
+#define MODEL_RAYS_COUNT
 #include "model_rays.glsl"
 
 #define VOXEL_RAYS_MODELS
@@ -27,6 +28,7 @@ layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D pointVisibilityO
 const uint POINT_MOST_TRACED = 4u;
 
 shared uint groupRays;
+shared uint groupStats[LIGHT_COUNTER_STATS];
 
 struct PointShade {
     vec3 lit;
@@ -112,6 +114,9 @@ void main() {
     if (gl_LocalInvocationIndex == 0u) {
         groupRays = 0u;
     }
+    if (gl_LocalInvocationIndex < LIGHT_COUNTER_STATS) {
+        groupStats[gl_LocalInvocationIndex] = 0u;
+    }
     barrier();
 
     uint scale  = max(push.lights.z, 1u);
@@ -145,9 +150,23 @@ void main() {
 
     if (rays > 0u) {
         atomicAdd(groupRays, rays);
+        uint stats[LIGHT_COUNTER_STATS] = uint[](pointRaysLit, pointRaysRock, pointRaysModel, pointRaySteps,
+                                                 pointRayLitSteps, modelRayNodesVisited,
+                                                 modelRayVolumesTested, modelRayVolumesEntered);
+        for (uint i = 0u; i < LIGHT_COUNTER_STATS; ++i) {
+            if (stats[i] != 0u) {
+                atomicAdd(groupStats[i], stats[i]);
+            }
+        }
     }
     barrier();
     if (gl_LocalInvocationIndex == 0u && groupRays > 0u) {
         atomicAdd(lightCounters.values[LIGHT_COUNTER_RAYS], groupRays);
+    }
+    if (gl_LocalInvocationIndex < LIGHT_COUNTER_STATS && groupRays > 0u) {
+        uint value = groupStats[gl_LocalInvocationIndex];
+        if (value != 0u) {
+            atomicAdd(lightCounters.values[LIGHT_COUNTER_FIRST_STAT + gl_LocalInvocationIndex], value);
+        }
     }
 }

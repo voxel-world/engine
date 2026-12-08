@@ -367,6 +367,15 @@ auto light_tiles::collect_stats(
     for (uint32 bucket = 0; bucket < light_bucket_count; ++bucket) {
         stats_.buckets[bucket] = values[light_counter::buckets + bucket];
     }
+    const auto* ray      = values.data() + light_counter::first_ray;
+    stats_.lit_rays      = ray[0];
+    stats_.rock_rays     = ray[1];
+    stats_.model_rays    = ray[2];
+    stats_.steps         = ray[3];
+    stats_.lit_steps     = ray[4];
+    stats_.model_nodes   = ray[5];
+    stats_.model_tests   = ray[6];
+    stats_.model_entries = ray[7];
 }
 
 auto light_tiles::mark_idle() -> void {
