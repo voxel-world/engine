@@ -29,6 +29,8 @@ struct mesh_backlog {
     std::span<const entity> writing;
 };
 
+inline constexpr float32 least_render_scale = 0.5F;
+
 struct frame_capture_request {
     bool with_interface = false;
     bool with_overlays  = false;
@@ -158,6 +160,10 @@ public:
         return {swapchain_extent_.width, swapchain_extent_.height};
     }
     [[nodiscard]] auto get_gbuffer_extent() const -> vec2<uint32>;
+    [[nodiscard]] auto get_render_scale() const -> float32 {
+        return render_scale_;
+    }
+    auto set_render_scale(float32 scale) -> void;
 
     [[nodiscard]] auto get_shading_parts() -> shading_parts& {
         return shading_parts_;
@@ -291,7 +297,7 @@ private:
     [[nodiscard]] auto draws_forward_(const camera& camera) const -> bool;
     auto render_forward_(world_type& world, const camera& camera, vec4f scene_clear) -> void;
     auto render_deferred_(world_type& world, const camera& camera, vec4f sky) -> void;
-    auto render_overlay_() -> void;
+    auto render_overlay_(bool onto_scene) -> void;
     auto bind_lighting_inputs_() -> void;
     auto resolve_taa_(bool active) -> void;
     [[nodiscard]] auto trace_rays_() -> uint32;
@@ -302,7 +308,8 @@ private:
     [[nodiscard]] auto tiles_lit_() const -> bool;
     [[nodiscard]] auto taa_active_(const camera& camera) const -> bool;
     [[nodiscard]] auto composite_targets_() const -> target_formats;
-    auto cover_swapchain_() -> void;
+    auto cover_(vk::Extent2D extent) -> void;
+    [[nodiscard]] auto upscales_() const -> bool;
     [[nodiscard]] auto tonemap_push_() const -> vec4f;
     [[nodiscard]] auto grid_push_() const -> vec4f;
     auto render_world(world_type& world, const camera& camera) -> void;
@@ -369,6 +376,8 @@ private:
     std::vector<vk::Image> swapchain_images_;
     vk::Format swapchain_image_format_ = vk::Format::eUndefined;
     vk::Extent2D swapchain_extent_{};
+    vk::Extent2D render_extent_{};
+    float32 render_scale_ = 1.0F;
     vk::PresentModeKHR present_mode_ = vk::PresentModeKHR::eFifo;
     present_settings present_;
     std::vector<vk::ImageView> swapchain_image_views_;

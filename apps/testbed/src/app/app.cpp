@@ -116,6 +116,15 @@ testbed_app::testbed_app(
         }
         renderer.get_taa_settings().enabled = *taa == "on";
     }
+    if (args.text("--render-scale")) {
+        const float32 scale = args.real("--render-scale", 1.0F);
+        if (scale < gfx::least_render_scale || scale > 1.0F) {
+            throw std::runtime_error(
+                std::format("--render-scale takes {} to 1, not {}", gfx::least_render_scale, scale)
+            );
+        }
+        renderer.set_render_scale(scale);
+    }
 
     if (const auto rays = args.text("--rays")) {
         if (*rays != "on" && *rays != "off" && *rays != "sun" && *rays != "ao") {

@@ -37,11 +37,13 @@ temporal_aa::temporal_aa(
     vulkan_context& context,
     vk::DescriptorPool descriptor_pool,
     vk::DescriptorSetLayout uniform_layout,
-    vk::Extent2D extent
+    vk::Extent2D extent,
+    vk::Extent2D source
 )
     : context_(&context)
     , descriptor_pool_(descriptor_pool)
     , extent_(extent)
+    , source_(source)
     , compute_(context, "shaders/taa.comp.spv", shader_type::COMPUTE) {
     const vk::Device device = context_->get_device();
 
@@ -124,9 +126,10 @@ temporal_aa::~temporal_aa() {
 }
 
 auto temporal_aa::resize(
-    vk::Extent2D extent
+    vk::Extent2D extent, vk::Extent2D source
 ) -> void {
     extent_ = extent;
+    source_ = source;
     destroy_histories_();
     create_histories_();
 }
@@ -177,6 +180,7 @@ auto temporal_aa::dispatch(
     const taa_push push{
         .extent = vec4<uint32>{extent_.width, extent_.height, fresh ? 1U : 0U, 0U},
         .params = vec4f{std::clamp(settings.history_weight, 0.0F, 0.99F), 0.0F, 0.0F, 0.0F},
+        .source = vec4<uint32>{source_.width, source_.height, source_ != extent_ ? 1U : 0U, 0U},
     };
 
     cmd.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline_);
