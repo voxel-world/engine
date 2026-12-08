@@ -90,13 +90,23 @@ renderer::renderer(
     occupancy_  = std::make_unique<occupancy_clipmap>(*context_, descriptor_pool_, *model_volumes_);
     light_map_  = std::make_unique<light_map>(*context_, descriptor_pool_);
     model_rays_ = std::make_unique<model_ray_set>(*context_, deletion_queue_, descriptor_pool_);
-    rays_       = std::make_unique<voxel_rays>(
+    sun_map_    = std::make_unique<sun_shadow_map>(
+        *context_,
+        descriptor_pool_,
+        sun_map_layouts{
+            .uniform   = uniform_descriptor_set_layout_,
+            .occupancy = occupancy_->get_descriptor_set_layout(),
+            .models    = model_rays_->get_layout(),
+        }
+    );
+    rays_ = std::make_unique<voxel_rays>(
         *context_,
         descriptor_pool_,
         uniform_descriptor_set_layout_,
         occupancy_->get_descriptor_set_layout(),
         model_rays_->get_layout(),
         light_map_->get_layout(),
+        sun_map_->get_layout(),
         render_extent_
     );
     create_graphics_pipeline();
@@ -1813,7 +1823,7 @@ auto renderer::create_descriptor_pool() -> void {
 
     std::array pool_sizes = {
         vk::DescriptorPoolSize{
-            vk::DescriptorType::eUniformBuffer, static_cast<uint32>(frames_in_flight * 10)
+            vk::DescriptorType::eUniformBuffer, static_cast<uint32>(frames_in_flight * 11)
         },
         vk::DescriptorPoolSize{vk::DescriptorType::eStorageBuffer, STORAGE_BUFFER_COUNT},
         vk::DescriptorPoolSize{
@@ -1826,7 +1836,7 @@ auto renderer::create_descriptor_pool() -> void {
                 (voxel_rays::sampled_bindings * voxel_rays::history_count) +
                 light_candidates::sampled_inputs +
                 (direct_rays::sampled_bindings * direct_rays::history_count) + 1 +
-                point_lights::sampled_bindings
+                point_lights::sampled_bindings + static_cast<uint32>(frames_in_flight)
         },
         vk::DescriptorPoolSize{
             vk::DescriptorType::eStorageImage,
@@ -1834,7 +1844,7 @@ auto renderer::create_descriptor_pool() -> void {
                 (temporal_aa::storage_outputs * temporal_aa::history_count) +
                 (voxel_rays::storage_bindings * voxel_rays::history_count) +
                 (direct_rays::image_bindings * direct_rays::history_count) +
-                point_lights::storage_bindings
+                point_lights::storage_bindings + static_cast<uint32>(frames_in_flight)
         }
     };
 
@@ -2642,7 +2652,11 @@ auto renderer::trace_rays_() -> uint32 {
     } else if (lit) {
         sun_traced_toward_ = toward_light;
     }
-    if (!sun && !ambient) {
+    const bool mapped = sun && !ambient && ray_settings_.sun_map;
+    if (!mapped) {
+        sun_map_->forget();
+    }
+    if ((!sun && !ambient) || (mapped && !lit)) {
         rays_fresh_ = true;
         return 0;
     }
@@ -2653,8 +2667,55 @@ auto renderer::trace_rays_() -> uint32 {
         .occupancy = occupancy_->get_descriptor_set(current_frame_),
         .models    = model_rays_->get_set(current_frame_),
         .light_map = light_map_->get_set(),
+        .sun_map   = sun_map_->get_set(current_frame_),
     };
     auto cmd = command_buffers_[current_frame_];
+
+    constexpr uint32 light_sun_rays = 1U << 0U;
+    constexpr uint32 light_ao_rays  = 1U << 1U;
+
+    if (mapped) {
+        constexpr int32 chunk_voxels = occupancy_clipmap_layout::chunk_voxels;
+        const vec3i base_chunk       = occupancy_->centre_chunk();
+        sun_map_->plan(
+            sun_map_view{
+                .eye    = sun_map_eye_,
+                .base   = base_chunk * chunk_voxels,
+                .toward = toward_light,
+                .fresh  = rays_fresh_ || frame.sun_turned,
+                .models = model_rays_->get_entries(),
+            },
+            sun_map_settings_,
+            penumbra_spread(ray_settings_.sun_disc_radius),
+            current_frame_
+        );
+        gpu_timer_->begin(cmd, gpu_stage::sun_map);
+        sun_map_->record(
+            cmd,
+            sun_map_sets{
+                .uniform   = sets.uniform,
+                .occupancy = sets.occupancy,
+                .models    = sets.models,
+            },
+            current_frame_
+        );
+        gpu_timer_->end(cmd, gpu_stage::sun_map);
+
+        const std::array shaded{
+            image_use{.image = depth_target_, .how = accesses::compute_sampled},
+            image_use{.image = normal_target_, .how = accesses::compute_sampled},
+            image_use{.image = ray_light_target_, .how = accesses::compute_storage_write},
+        };
+        graph_.run(cmd, frame_pass{.name = "sun_map_shade", .images = shaded}, [&] {
+            gpu_timer_->begin(cmd, gpu_stage::sun_shade);
+            rays_->shade_sun_map(cmd, sets, push);
+            gpu_timer_->end(cmd, gpu_stage::sun_shade);
+        });
+
+        ++ray_frame_;
+        rays_fresh_ = false;
+        return light_sun_rays;
+    }
 
     const uint32 written = rays_->written_slot();
     const uint32 read    = rays_->read_slot();
@@ -2719,8 +2780,6 @@ auto renderer::trace_rays_() -> uint32 {
     ++ray_frame_;
     rays_fresh_ = false;
 
-    constexpr uint32 light_sun_rays = 1U << 0U;
-    constexpr uint32 light_ao_rays  = 1U << 1U;
     return (sun ? light_sun_rays : 0U) | (ambient ? light_ao_rays : 0U);
 }
 
@@ -3214,6 +3273,12 @@ auto renderer::update_uniform_buffer(
         0.0f,
     };
     ubo.occupancy_base = vec4<int32>{base_chunk.x, base_chunk.y, base_chunk.z, 0};
+    constexpr int32 chunk_voxels = occupancy_clipmap_layout::chunk_voxels;
+    sun_map_eye_                 = vec3i{
+        (base_chunk.x * chunk_voxels) + static_cast<int32>(std::floor(ubo.occupancy_eye.x)),
+        (base_chunk.y * chunk_voxels) + static_cast<int32>(std::floor(ubo.occupancy_eye.y)),
+        (base_chunk.z * chunk_voxels) + static_cast<int32>(std::floor(ubo.occupancy_eye.z)),
+    };
 
     ubo.light_grid         = voxel_grid;
     const vec3i sky_window = light_map_->window_origin();

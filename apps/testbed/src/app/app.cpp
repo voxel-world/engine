@@ -136,6 +136,12 @@ testbed_app::testbed_app(
         traced.sun_shadows  = *rays == "on" || *rays == "sun";
         traced.ambient_rays = *rays == "on" || *rays == "ao";
     }
+    if (const auto map = args.text("--sun-map")) {
+        if (*map != "on" && *map != "off") {
+            throw std::runtime_error(std::format("--sun-map takes on or off, not '{}'", *map));
+        }
+        renderer.get_ray_settings().sun_map = *map == "on";
+    }
     if (args.text("--sun-reach")) {
         renderer.get_ray_settings().sun_reach = args.real("--sun-reach", 384.0F);
     }

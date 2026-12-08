@@ -114,6 +114,8 @@ constexpr std::array gpu_stages{
     gpu_stage_desc<gpu_stage::light_candidates>(),
     gpu_stage_desc<gpu_stage::sun_rays>(),
     gpu_stage_desc<gpu_stage::ao_rays>(),
+    gpu_stage_desc<gpu_stage::sun_map>(),
+    gpu_stage_desc<gpu_stage::sun_shade>(),
     gpu_stage_desc<gpu_stage::ray_denoise>(),
     gpu_stage_desc<gpu_stage::ray_settle>(),
     gpu_stage_desc<gpu_stage::direct_rays>(),

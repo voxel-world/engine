@@ -83,6 +83,7 @@ target_sources(vw_gfx
             src/render/light_candidates.cppm
             src/render/temporal_aa.cppm
             src/render/voxel_rays.cppm
+            src/render/sun_shadow_map.cppm
             src/render/direct_rays.cppm
             src/render/model_ray_set.cppm
             src/render/point_light_set.cppm
@@ -154,6 +155,7 @@ target_sources(vw_gfx
         src/render/light_candidates.cpp
         src/render/temporal_aa.cpp
         src/render/voxel_rays.cpp
+        src/render/sun_shadow_map.cpp
         src/render/direct_rays.cpp
         src/render/model_ray_set.cpp
         src/render/point_light_set.cpp

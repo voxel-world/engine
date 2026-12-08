@@ -1,0 +1,63 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+
+#define SUN_MAP_SET 1
+#define SUN_MAP_WRITES
+#include "sun_map.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+
+#define MODEL_RAYS_SET 3
+#include "model_rays.glsl"
+
+layout(push_constant) uniform SunMapJob {
+    uvec4 job;
+    ivec4 rect;
+} push;
+
+const uint SUN_MAP_JOB_MODELS = 1u;
+
+float entryAlong(OccupancyHit hit, vec3 origin, vec3 direction) {
+    ivec3 baseVoxel = ubo.occupancy_base.xyz << OCCUPANCY_CHUNK_SHIFT;
+    vec3 low        = vec3(((hit.voxel >> hit.level) << hit.level) - baseVoxel);
+    vec3 high       = low + float(1 << hit.level);
+    vec3 inverse    = modelRayInverse(direction);
+    vec3 near       = min((low - origin) * inverse, (high - origin) * inverse);
+    return max(max(near.x, near.y), max(near.z, 0.0));
+}
+
+void main() {
+    if (any(greaterThanEqual(gl_GlobalInvocationID.xy, uvec2(push.rect.zw)))) {
+        return;
+    }
+    ivec2 texel   = push.rect.xy + ivec2(gl_GlobalInvocationID.xy);
+    bool models   = push.job.x == SUN_MAP_JOB_MODELS;
+    int cascade   = int(push.job.y);
+    SunMapVersion version = models ? sunMap.models : sunMap.building;
+
+    vec4 grid      = version.cascades[cascade];
+    vec2 across    = grid.xy + ((vec2(texel) + 0.5) * grid.z);
+    vec3 light     = version.toward.xyz;
+    float start    = version.toward.w;
+    float length   = version.across.w;
+    vec3 at        = (version.across.xyz * across.x) + (version.up.xyz * across.y) + (light * start);
+    vec3 origin    = at - sunMapShift(version);
+
+    float stored = SUN_MAP_EMPTY;
+    if (models) {
+        float hit = traceModelRays(origin, -light, length);
+        if (hit >= 0.0) {
+            stored = start - hit;
+        }
+    } else {
+        OccupancyHit hit = marchOccupancy(ubo.occupancy_base.xyz, origin, -light, length, 0);
+        if (hit.found) {
+            stored = start - entryAlong(hit, origin, -light);
+        }
+    }
+    imageStore(sunMapOut, ivec3(texel, version.anchor.w + cascade), vec4(stored));
+}

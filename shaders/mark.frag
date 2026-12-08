@@ -43,6 +43,7 @@ void main() {
     surface.flash     = 1.0;
     surface.normal    = normalize(fragNormal);
     surface.state     = 0u;
+    surface.walls     = 0u;
     surface.rayFlags  = RAY_OFF_GRID;
     surface.occlusion = 0.0;
     surface.exposure  = 0.0;

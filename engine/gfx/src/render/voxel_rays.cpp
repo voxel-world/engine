@@ -122,6 +122,7 @@ voxel_rays::voxel_rays(
     vk::DescriptorSetLayout occupancy_layout,
     vk::DescriptorSetLayout models_layout,
     vk::DescriptorSetLayout light_map_layout,
+    vk::DescriptorSetLayout sun_map_layout,
     vk::Extent2D extent
 )
     : context_(&context)
@@ -129,7 +130,8 @@ voxel_rays::voxel_rays(
     , extent_(extent)
     , sun_shader_(context, "shaders/sun_rays.comp.spv", shader_type::COMPUTE)
     , ambient_shader_(context, "shaders/ao_rays.comp.spv", shader_type::COMPUTE)
-    , denoise_shader_(context, "shaders/ray_denoise.comp.spv", shader_type::COMPUTE) {
+    , denoise_shader_(context, "shaders/ray_denoise.comp.spv", shader_type::COMPUTE)
+    , sun_map_shader_(context, "shaders/sun_map_shade.comp.spv", shader_type::COMPUTE) {
     const vk::Device device = context_->get_device();
 
     sampler_ = vk_must(
@@ -170,7 +172,7 @@ voxel_rays::voxel_rays(
     );
 
     const std::array set_layouts{
-        uniform_layout, set_layout_, occupancy_layout, models_layout, light_map_layout
+        uniform_layout, set_layout_, occupancy_layout, models_layout, light_map_layout, sun_map_layout
     };
     const vk::PushConstantRange push_range{
         .stageFlags = vk::ShaderStageFlagBits::eCompute,
@@ -198,6 +200,7 @@ voxel_rays::voxel_rays(
     sun_pipeline_     = pipeline_of(sun_shader_, "create sun rays pipeline");
     ambient_pipeline_ = pipeline_of(ambient_shader_, "create ambient rays pipeline");
     denoise_pipeline_ = pipeline_of(denoise_shader_, "create ray denoise pipeline");
+    sun_map_pipeline_ = pipeline_of(sun_map_shader_, "create sun map shade pipeline");
 
     const std::array<vk::DescriptorSetLayout, history_count> layouts{set_layout_, set_layout_};
     const std::vector<vk::DescriptorSet> allocated = vk_must(
@@ -217,6 +220,7 @@ voxel_rays::~voxel_rays() {
     const vk::Device device = context_->get_device();
     destroy_targets_();
     std::ignore = device.freeDescriptorSets(descriptor_pool_, sets_);
+    device.destroyPipeline(sun_map_pipeline_);
     device.destroyPipeline(denoise_pipeline_);
     device.destroyPipeline(ambient_pipeline_);
     device.destroyPipeline(sun_pipeline_);
@@ -314,7 +318,7 @@ auto voxel_rays::run_(
         vk::PipelineBindPoint::eCompute,
         layout_,
         0,
-        {sets.uniform, sets_[written_], sets.occupancy, sets.models, sets.light_map},
+        {sets.uniform, sets_[written_], sets.occupancy, sets.models, sets.light_map, sets.sun_map},
         nullptr
     );
     cmd.pushConstants(
@@ -335,6 +339,12 @@ auto voxel_rays::trace_ambient(
 ) const -> void {
     const vec2<uint32> cells = ambient_extent_of(extent_of(extent_));
     run_(cmd, ambient_pipeline_, sets, push, vk::Extent2D{cells.x, cells.y});
+}
+
+auto voxel_rays::shade_sun_map(
+    vk::CommandBuffer cmd, const voxel_rays_sets& sets, const voxel_rays_push& push
+) const -> void {
+    run_(cmd, sun_map_pipeline_, sets, push, extent_);
 }
 
 auto voxel_rays::accumulate(
@@ -378,7 +388,7 @@ auto voxel_rays::settle(
         vk::PipelineBindPoint::eCompute,
         layout_,
         0,
-        {sets.uniform, sets_[written_], sets.occupancy, sets.models, sets.light_map},
+        {sets.uniform, sets_[written_], sets.occupancy, sets.models, sets.light_map, sets.sun_map},
         nullptr
     );
     cmd.pushConstants(

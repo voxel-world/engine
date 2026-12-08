@@ -98,7 +98,10 @@ public:
     }
     [[nodiscard]] auto get_rays_name() const -> std::string_view {
         if (ray_settings_.sun_shadows) {
-            return ray_settings_.ambient_rays ? "sun+ao" : "sun";
+            if (ray_settings_.ambient_rays) {
+                return "sun+ao";
+            }
+            return ray_settings_.sun_map ? "sun-map" : "sun";
         }
         return ray_settings_.ambient_rays ? "ao" : "none";
     }
@@ -526,6 +529,9 @@ private:
     uint64 jitter_frame_ = 0;
     bool taa_fresh_      = true;
     std::unique_ptr<voxel_rays> rays_;
+    std::unique_ptr<sun_shadow_map> sun_map_;
+    sun_map_settings sun_map_settings_;
+    mutable vec3i sun_map_eye_{};
     std::unique_ptr<model_ray_set> model_rays_;
     std::vector<model_volume_instance> model_volume_instances_;
     ray_settings ray_settings_;

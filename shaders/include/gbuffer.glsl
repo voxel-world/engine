@@ -3,6 +3,8 @@ const float GBUFFER_NORMAL_ZERO  = 512.0;
 const float GBUFFER_NORMAL_REACH = 511.0;
 const float GBUFFER_BYTE         = 255.0;
 const float GBUFFER_RAY_STEPS    = 3.0;
+const uint GBUFFER_STATE_BITS    = 6u;
+const uint GBUFFER_STATE_MASK    = 63u;
 
 const uint RAY_SWAYS    = 1u;
 const uint RAY_OFF_GRID = 2u;
@@ -30,6 +32,7 @@ struct GSurface {
     float flash;
     vec3 normal;
     uint state;
+    uint walls;
     uint rayFlags;
     float occlusion;
     float exposure;
@@ -47,7 +50,7 @@ GTexels encodeSurface(GSurface s) {
     GTexels t;
     t.albedo  = vec4(s.albedo, s.flash);
     t.normal  = vec4(
-        encodeNormal(s.normal), float(s.state) / GBUFFER_NORMAL_STEPS,
+        encodeNormal(s.normal), float(s.state | (s.walls << GBUFFER_STATE_BITS)) / GBUFFER_NORMAL_STEPS,
         float(s.rayFlags) / GBUFFER_RAY_STEPS
     );
     t.shading = vec4(s.occlusion, s.exposure, s.glow, float(s.material) / GBUFFER_BYTE);
@@ -59,7 +62,9 @@ GSurface decodeSurface(GTexels t) {
     s.albedo    = t.albedo.rgb;
     s.flash     = t.albedo.a;
     s.normal    = decodeNormal(t.normal.xy);
-    s.state     = uint(round(t.normal.z * GBUFFER_NORMAL_STEPS));
+    uint packed = uint(round(t.normal.z * GBUFFER_NORMAL_STEPS));
+    s.state     = packed & GBUFFER_STATE_MASK;
+    s.walls     = packed >> GBUFFER_STATE_BITS;
     s.rayFlags  = uint(round(t.normal.w * GBUFFER_RAY_STEPS));
     s.occlusion = t.shading.r;
     s.exposure  = t.shading.g;

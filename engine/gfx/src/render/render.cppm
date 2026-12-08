@@ -8,6 +8,7 @@ export import :render.lighting_pass;
 export import :render.light_candidates;
 export import :render.temporal_aa;
 export import :render.voxel_rays;
+export import :render.sun_shadow_map;
 export import :render.direct_rays;
 export import :render.model_ray_set;
 export import :render.point_light_set;
