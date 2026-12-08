@@ -140,7 +140,8 @@ uint pointInterleaved(RaySurface surface, vec3 point, uint tile, uint turn, out 
 }
 
 uint pointTurn(ivec2 home, uint count) {
-    uvec2 cell = uvec2(home) % uvec2(POINT_PATTERN_SIDE);
+    uvec2 shift = uvec2(push.shadow.z % POINT_PATTERN_SIDE, (push.shadow.z / POINT_PATTERN_SIDE) % POINT_PATTERN_SIDE);
+    uvec2 cell  = (uvec2(home) + shift) % uvec2(POINT_PATTERN_SIDE);
     uint slot  = cell.x + (cell.y * POINT_PATTERN_SIDE);
     return (slot + (push.shadow.z * POINT_PATTERN_SIDE * POINT_PATTERN_SIDE)) % count;
 }

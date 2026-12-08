@@ -34,6 +34,7 @@ const float LOCAL_CHANGED_FRAMES = 2.0;
 const float LOCAL_CHANGE        = 0.1;
 const float LOCAL_SETTLED       = 1.5;
 const float LOCAL_SEEN          = 1.0e-4;
+const int LOCAL_WINDOW_BLOCKS   = 3;
 const float LOCAL_CLIP          = 1.0;
 const float LOCAL_CLIP_SLACK    = 0.1;
 const float LOCAL_MOVING        = 0.05;
@@ -202,15 +203,21 @@ vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
     return vec2(sum / mass, blocked > HISTORY_SEEN ? reach / blocked : 0.0);
 }
 
+ivec2 localFirstBlock(ivec2 pixel, ivec2 size, ivec2 within) {
+    ivec2 spread = (size * LOCAL_WINDOW_BLOCKS) / 2;
+    vec2 low     = floor(vec2(pixel - spread - within + size - 1) / vec2(size));
+    return ivec2(low);
+}
+
 vec4 localGather(ivec2 pixel, Plane plane) {
-    uint every   = localEvery();
-    ivec2 size   = localBlockOf(every);
-    ivec2 home   = pixel / size;
-    ivec2 blocks = (ivec2(push.extent.xy) + size - 1) / size;
-    ivec2 within = localTracedIn(ivec2(0), size, rayFrame(), every);
+    uint every    = localEvery();
+    ivec2 size    = localBlockOf(every);
+    ivec2 blocks  = (ivec2(push.extent.xy) + size - 1) / size;
+    ivec2 within  = localTracedIn(ivec2(0), size, rayFrame(), every);
+    ivec2 first   = localFirstBlock(pixel, size, within);
     vec4 gathered = vec4(0.0);
-    for (int index = 0; index < 9; ++index) {
-        ivec2 near = home + ivec2((index % 3) - 1, (index / 3) - 1);
+    for (int index = 0; index < LOCAL_WINDOW_BLOCKS * LOCAL_WINDOW_BLOCKS; ++index) {
+        ivec2 near = first + ivec2(index % LOCAL_WINDOW_BLOCKS, index / LOCAL_WINDOW_BLOCKS);
         if (any(lessThan(near, ivec2(0))) || any(greaterThanEqual(near, blocks))) {
             continue;
         }
