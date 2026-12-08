@@ -34,8 +34,6 @@ inline constexpr uint32 fresh     = 1U << 3U;
 inline constexpr uint32 spatial   = 1U << 4U;
 inline constexpr uint32 sun_idle  = 1U << 5U;
 inline constexpr uint32 sun_fresh = 1U << 6U;
-inline constexpr uint32 local     = 1U << 7U;
-inline constexpr uint32 every_shift = 8U;
 
 }  // namespace ray_flags
 
@@ -78,8 +76,6 @@ struct voxel_rays_inputs {
     vk::ImageView depth;
     vk::ImageView normal;
     vk::ImageView motion;
-    vk::ImageView local;
-    vk::ImageView samples;
 };
 
 struct voxel_rays_sets {
@@ -93,16 +89,16 @@ class voxel_rays final {
 public:
     static constexpr uint32 group_size       = 8;
     static constexpr uint32 history_count    = 2;
-    static constexpr uint32 sampled_bindings = 13;
-    static constexpr uint32 storage_bindings = 6;
+    static constexpr uint32 sampled_bindings = 9;
+    static constexpr uint32 storage_bindings = 5;
     static constexpr uint32 tiles_binding    = sampled_bindings + storage_bindings;
     static constexpr uint32 tile_header      = 4;
 
-    static constexpr vk::Format sun_format     = vk::Format::eR16G16B16A16Sfloat;
+    static constexpr vk::Format sun_format     = vk::Format::eR16G16Sfloat;
     static constexpr vk::Format ambient_format = vk::Format::eR16G16Sfloat;
     static constexpr vk::Format history_format = vk::Format::eR16G16B16A16Sfloat;
     static constexpr vk::Format depth_format   = vk::Format::eR16Sfloat;
-    static constexpr vk::Format light_format   = vk::Format::eR8G8B8A8Unorm;
+    static constexpr vk::Format light_format   = vk::Format::eR8G8Unorm;
 
     voxel_rays(
         vulkan_context& context,
@@ -151,11 +147,6 @@ public:
     ) const -> const render_target& {
         return history_depths_[slot];
     }
-    [[nodiscard]] auto local_history(
-        uint32 slot
-    ) const -> const render_target& {
-        return local_histories_[slot];
-    }
     [[nodiscard]] auto light() const -> const render_target& {
         return light_;
     }
@@ -196,7 +187,6 @@ private:
     render_target traced_ambient_{};
     std::array<render_target, history_count> histories_{};
     std::array<render_target, history_count> history_depths_{};
-    std::array<render_target, history_count> local_histories_{};
     render_target light_{};
     std::unique_ptr<device_storage_buffer> settle_tiles_;
     uint32 written_ = 0;

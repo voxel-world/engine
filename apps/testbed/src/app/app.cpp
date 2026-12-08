@@ -155,10 +155,6 @@ testbed_app::testbed_app(
                 static_cast<gfx::light_shadow_mode>(found - gfx::light_shadow_mode_names.begin());
         }
     }
-    if (args.text("--shadow-every")) {
-        renderer.get_point_light_settings().shadows.sampled_every =
-            args.count("--shadow-every", 2);
-    }
     if (args.text("--shadow-texel")) {
         renderer.get_point_light_settings().shadows.texel = args.real("--shadow-texel", 0.25F);
     }

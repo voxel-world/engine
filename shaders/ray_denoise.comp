@@ -29,24 +29,55 @@ const float SUN_MOVING_FRAMES   = 3.0;
 const float SUN_CLIP_SLACK      = 0.1;
 const float SUN_CLIP_TAPS       = 2.0;
 const float BLOCKER_LEAST       = 0.01;
-const float LOCAL_FRAMES_MOST   = 3.0;
-const float LOCAL_CHANGED_FRAMES = 2.0;
-const float LOCAL_CHANGE        = 0.1;
-const float LOCAL_SETTLED       = 1.5;
-const float LOCAL_SEEN          = 1.0e-4;
-const int LOCAL_WINDOW_BLOCKS   = 3;
-const float LOCAL_CLIP          = 1.0;
-const float LOCAL_CLIP_SLACK    = 0.1;
-const float LOCAL_MOVING        = 0.05;
-const float LOCAL_MOVING_FADE   = 0.85;
-const float LOCAL_MOVING_FRAMES = 2.0;
-const float LOCAL_RADIUS_FRESH  = 3.0;
-const int LOCAL_TAPS            = 6;
-const vec3 LOCAL_LUMA           = vec3(0.2126, 0.7152, 0.0722);
-const vec4 LOCAL_EMPTY          = vec4(1.0, 0.0, 0.0, 0.0);
+
+const int SUN_TILE_SPAN = 10;
+const int AO_TILE_SPAN  = 6;
+const vec3 SUN_OUTSIDE  = vec3(1.0, RAY_SUN_SKIPPED, 0.0);
+
+shared vec3 sunTile[SUN_TILE_SPAN * SUN_TILE_SPAN];
+shared vec2 aoTile[AO_TILE_SPAN * AO_TILE_SPAN];
 
 bool flagged(uint flag) {
     return (rayFlagsSet() & flag) != 0u;
+}
+
+ivec2 groupOrigin() {
+    return ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy);
+}
+
+ivec2 aoTileOrigin() {
+    return (groupOrigin() >> 1) - 1;
+}
+
+void loadTiles() {
+    uint index = gl_LocalInvocationIndex;
+    uint count = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
+    if (flagged(RAYS_SUN) && !flagged(RAYS_SUN_IDLE)) {
+        for (uint slot = index; slot < uint(SUN_TILE_SPAN * SUN_TILE_SPAN); slot += count) {
+            ivec2 tap = groupOrigin() - 1 + ivec2(int(slot) % SUN_TILE_SPAN, int(slot) / SUN_TILE_SPAN);
+            bool inside = all(greaterThanEqual(tap, ivec2(0))) && all(lessThan(uvec2(tap), push.extent.xy));
+            vec2 traced  = inside ? texelFetch(sunTraced, tap, 0).rg : SUN_OUTSIDE.xy;
+            sunTile[slot] = vec3(max(traced.x, 0.0), traced.y, traced.x < 0.0 ? 1.0 : 0.0);
+        }
+    }
+    if (flagged(RAYS_AO)) {
+        for (uint slot = index; slot < uint(AO_TILE_SPAN * AO_TILE_SPAN); slot += count) {
+            ivec2 cell = aoTileOrigin() + ivec2(int(slot) % AO_TILE_SPAN, int(slot) / AO_TILE_SPAN);
+            bool inside = all(greaterThanEqual(cell, ivec2(0))) && all(lessThan(cell, aoExtent()));
+            aoTile[slot] = inside ? texelFetch(aoTraced, cell, 0).rg : vec2(1.0, 0.0);
+        }
+    }
+    barrier();
+}
+
+vec3 sunAt(ivec2 pixel) {
+    ivec2 at = pixel - groupOrigin() + 1;
+    return sunTile[(at.y * SUN_TILE_SPAN) + at.x];
+}
+
+vec2 aoAt(ivec2 cell) {
+    ivec2 at = cell - aoTileOrigin();
+    return aoTile[(at.y * AO_TILE_SPAN) + at.x];
 }
 
 vec2 traceAmbient(ivec2 pixel, Plane plane) {
@@ -57,11 +88,10 @@ vec2 traceAmbient(ivec2 pixel, Plane plane) {
 
     for (int corner = 0; corner < 4; ++corner) {
         ivec2 near = first + ivec2(corner & 1, corner >> 1);
-        if (any(lessThan(near, ivec2(0))) || any(greaterThanEqual(near, aoExtent()))) {
+        vec2 traced  = aoAt(near);
+        if (traced.y == 0.0) {
             continue;
         }
-
-        vec2 traced  = texelFetch(aoTraced, near, 0).rg;
         ivec2 source = min((near * 2) + order, ivec2(push.extent.xy) - 1);
         vec2 apart   = vec2(source - pixel);
         float weight = exp(-dot(apart, apart) / (2.0 * AO_SIGMA * AO_SIGMA)) *
@@ -73,42 +103,51 @@ vec2 traceAmbient(ivec2 pixel, Plane plane) {
     return vec2(mass > HISTORY_SEEN ? sum / mass : 1.0, mass);
 }
 
-vec4 reprojected(ivec2 pixel, RaySurface centre, out bool seen, out vec4 local) {
-    vec2 motion = texelFetch(motionMap, pixel, 0).xy;
+struct PixelReads {
+    vec2 motion;
+    float storedDepth;
+    vec4 stored;
+};
+
+PixelReads pixelReads(ivec2 pixel) {
+    ivec2 inside = min(pixel, ivec2(push.extent.xy) - 1);
+    return PixelReads(texelFetch(motionMap, inside, 0).xy, texelFetch(depthBefore, inside, 0).r,
+                      texelFetch(historyBefore, inside, 0));
+}
+
+vec4 reprojected(ivec2 pixel, RaySurface centre, PixelReads reads, out bool seen) {
+    vec2 motion = reads.motion;
     vec3 world  = (centre.voxels / ubo.light_grid.w) + ubo.light_grid.xyz;
     float expects = ubo.proj[3][3] > 0.5 ? centre.viewDepth
                                          : (ubo.previous_view_projection * vec4(world, 1.0)).w;
+    float marked  = markedDepth(centre);
 
-    vec2 at   = ((((vec2(pixel) + 0.5) / vec2(push.extent.xy)) - motion) * vec2(push.extent.xy)) - 0.5;
-    bool still = all(lessThan(abs(motion * vec2(push.extent.xy)), vec2(HISTORY_STILL)));
-    ivec2 low = still ? pixel : ivec2(floor(at));
-    vec2 part = still ? vec2(0.0) : at - vec2(low);
-    int taps  = still ? 1 : 4;
-
-    vec4 sum      = vec4(0.0);
-    vec4 localSum = vec4(0.0);
-    float mass    = 0.0;
-    for (int corner = 0; corner < taps; ++corner) {
-        ivec2 toward = ivec2(corner & 1, corner >> 1);
-        ivec2 tap    = low + toward;
-        if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
-            continue;
-        }
-
-        float stored = texelFetch(depthBefore, tap, 0).r;
-        if (!historyHolds(stored, markedDepth(centre), expects, HISTORY_DEPTH_SLACK)) {
-            continue;
-        }
-
-        vec2 share   = mix(1.0 - part, part, vec2(toward));
-        float weight = share.x * share.y;
-        sum      += texelFetch(historyBefore, tap, 0) * weight;
-        localSum += texelFetch(localBefore, tap, 0) * weight;
-        mass     += weight;
+    if (all(lessThan(abs(motion * vec2(push.extent.xy)), vec2(HISTORY_STILL)))) {
+        seen = historyHolds(reads.storedDepth, marked, expects, HISTORY_DEPTH_SLACK);
+        return seen ? reads.stored : vec4(1.0, 1.0, 0.0, 0.0);
     }
 
-    seen  = mass > HISTORY_SEEN;
-    local = seen ? localSum / mass : LOCAL_EMPTY;
+    vec2 at   = ((((vec2(pixel) + 0.5) / vec2(push.extent.xy)) - motion) * vec2(push.extent.xy)) - 0.5;
+    ivec2 low = ivec2(floor(at));
+    vec2 part = at - vec2(low);
+
+    vec4 sum   = vec4(0.0);
+    float mass = 0.0;
+    for (int corner = 0; corner < 4; ++corner) {
+        ivec2 toward = ivec2(corner & 1, corner >> 1);
+        ivec2 tap    = clamp(low + toward, ivec2(0), ivec2(push.extent.xy) - 1);
+        float stored = texelFetch(depthBefore, tap, 0).r;
+        vec4 kept    = texelFetch(historyBefore, tap, 0);
+        vec2 share   = mix(1.0 - part, part, vec2(toward));
+        bool inside  = tap == low + toward;
+        float weight = inside && historyHolds(stored, marked, expects, HISTORY_DEPTH_SLACK)
+                           ? share.x * share.y
+                           : 0.0;
+        sum  += kept * weight;
+        mass += weight;
+    }
+
+    seen = mass > HISTORY_SEEN;
     return seen ? sum / mass : vec4(1.0, 1.0, 0.0, 0.0);
 }
 
@@ -118,10 +157,7 @@ vec2 sunAround(ivec2 pixel, float before) {
     int agree = 0;
     for (int index = 0; index < 9; ++index) {
         ivec2 tap = pixel + ivec2((index % 3) - 1, (index / 3) - 1);
-        if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
-            continue;
-        }
-        vec2 traced = texelFetch(sunTraced, tap, 0).rg;
+        vec2 traced = sunAt(tap).rg;
         if (traced.y == RAY_SUN_SKIPPED) {
             continue;
         }
@@ -136,11 +172,7 @@ vec2 sunAround(ivec2 pixel, float before) {
 vec4 sunNearby(ivec2 pixel) {
     vec4 near = vec4(1.0, 0.0, 0.0, 0.0);
     for (int index = 0; index < 9; ++index) {
-        ivec2 tap = pixel + ivec2((index % 3) - 1, (index / 3) - 1);
-        if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
-            continue;
-        }
-        vec3 traced = texelFetch(sunTraced, tap, 0).rgb;
+        vec3 traced = sunAt(pixel + ivec2((index % 3) - 1, (index / 3) - 1));
         if (traced.y < 0.0) {
             continue;
         }
@@ -156,8 +188,7 @@ vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
     float low  = 1.0;
     float high = 0.0;
     for (int index = 0; index < 4; ++index) {
-        ivec2 tap    = clamp(pixel + CROSS[index], ivec2(0), ivec2(push.extent.xy) - 1);
-        taken[index] = texelFetch(sunTraced, tap, 0).rg;
+        taken[index] = sunAt(pixel + CROSS[index]).rg;
         if (taken[index].y != RAY_SUN_SKIPPED) {
             count += 1;
             low  = min(low, taken[index].x);
@@ -203,73 +234,6 @@ vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
     return vec2(sum / mass, blocked > HISTORY_SEEN ? reach / blocked : 0.0);
 }
 
-ivec2 localFirstBlock(ivec2 pixel, ivec2 size, ivec2 within) {
-    ivec2 spread = (size * LOCAL_WINDOW_BLOCKS) / 2;
-    vec2 low     = floor(vec2(pixel - spread - within + size - 1) / vec2(size));
-    return ivec2(low);
-}
-
-vec4 localGather(ivec2 pixel, Plane plane) {
-    uint every    = localEvery();
-    ivec2 size    = localBlockOf(every);
-    ivec2 blocks  = (ivec2(push.extent.xy) + size - 1) / size;
-    ivec2 within  = localTracedIn(ivec2(0), size, rayFrame(), every);
-    ivec2 first   = localFirstBlock(pixel, size, within);
-    vec4 gathered = vec4(0.0);
-    for (int index = 0; index < LOCAL_WINDOW_BLOCKS * LOCAL_WINDOW_BLOCKS; ++index) {
-        ivec2 near = first + ivec2(index % LOCAL_WINDOW_BLOCKS, index / LOCAL_WINDOW_BLOCKS);
-        if (any(lessThan(near, ivec2(0))) || any(greaterThanEqual(near, blocks))) {
-            continue;
-        }
-        vec4 taken = texelFetch(localSamples, near, 0);
-        if (taken.x < 0.0) {
-            continue;
-        }
-        ivec2 source = (near * size) + within;
-        float weight = planeWeight(plane, source, taken.y) * taken.w;
-        gathered += vec4(taken.x, taken.x * taken.x, taken.z, 1.0) * weight;
-    }
-    return gathered;
-}
-
-vec4 localAccumulated(ivec2 pixel, Plane plane, bool seen, vec4 before) {
-    vec4 traced = texelFetch(localTraced, pixel, 0);
-    if (traced.a == LOCAL_SAMPLE_NONE) {
-        return LOCAL_EMPTY;
-    }
-    float luma    = dot(traced.rgb, LOCAL_LUMA);
-    bool held     = seen && before.g > 0.0 && !flagged(RAYS_RAW);
-    vec4 gathered = localGather(pixel, plane);
-    bool fresh    = gathered.w > LOCAL_SEEN;
-    float mean    = fresh ? gathered.x / gathered.w : 1.0;
-    float spread  = fresh ? sqrt(max((gathered.y / gathered.w) - (mean * mean), 0.0)) : 1.0;
-    float moved   = fresh ? gathered.z / gathered.w : 0.0;
-    if (flagged(RAYS_RAW)) {
-        return vec4(mean, 1.0, luma, moved);
-    }
-
-    float moving = max(moved, held ? before.a * LOCAL_MOVING_FADE : 0.0);
-    bool dynamic = moving > LOCAL_MOVING;
-    bool changed = held && abs(luma - before.b) > LOCAL_CHANGE * max(luma, before.b);
-    float most   = changed ? LOCAL_CHANGED_FRAMES : dynamic ? LOCAL_MOVING_FRAMES : LOCAL_FRAMES_MOST;
-    if (!fresh) {
-        return held ? vec4(before.r, min(before.g, most), changed ? luma : before.b, moving)
-                    : vec4(1.0, 0.0, luma, 0.0);
-    }
-    float frames  = held ? min(before.g + 1.0, most) : 1.0;
-    float share   = 1.0 / frames;
-    float reach   = (LOCAL_CLIP * spread) + LOCAL_CLIP_SLACK;
-    float kept    = held && dynamic ? clamp(before.r, mean - reach, mean + reach) : before.r;
-    float visible = held ? mix(kept, mean, share) : mean;
-    float known   = held && !changed ? mix(before.b, luma, share) : luma;
-    return vec4(visible, frames, known, moving);
-}
-
-float localRadiusOf(vec4 local) {
-    bool unsettled = local.g > 0.0 && local.g < LOCAL_SETTLED;
-    return flagged(RAYS_LOCAL) && !flagged(RAYS_RAW) && unsettled ? LOCAL_RADIUS_FRESH : 0.0;
-}
-
 bool settles(float sun, float blocker, float frames, float viewDepth) {
     if (flagged(RAYS_RAW)) {
         return false;
@@ -282,20 +246,18 @@ bool settles(float sun, float blocker, float frames, float viewDepth) {
     return (flagged(RAYS_SUN) && sunRadius >= 0.5) || (flagged(RAYS_AO) && aoRadius >= 0.5);
 }
 
-bool accumulate(ivec2 pixel) {
-    RaySurface centre = raySurfaceAt(pixel);
+bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     if (!centre.present) {
         imageStore(historyOut, pixel, vec4(1.0, 1.0, 0.0, 0.0));
         imageStore(depthOut, pixel, vec4(0.0));
-        imageStore(denoisedOut, pixel, vec4(1.0, 1.0, 1.0, 1.0));
-        imageStore(localOut, pixel, LOCAL_EMPTY);
+        imageStore(denoisedOut, pixel, vec4(1.0, 1.0, 0.0, 1.0));
         return false;
     }
 
     Plane plane   = planeOf(pixel, markedDepth(centre), centre.normal);
     bool sunIdle  = flagged(RAYS_SUN_IDLE);
     bool sunFresh = flagged(RAYS_SUN_FRESH);
-    vec2 sunRead  = flagged(RAYS_SUN) && !sunIdle ? texelFetch(sunTraced, pixel, 0).rg : vec2(1.0, 0.0);
+    vec2 sunRead  = flagged(RAYS_SUN) && !sunIdle ? sunAt(pixel).rg : vec2(1.0, 0.0);
     vec2 sunNow   = !flagged(RAYS_SUN)             ? vec2(1.0, 0.0)
                   : sunIdle                        ? vec2(1.0, RAY_SUN_KEPT)
                   : sunRead.y == RAY_SUN_SKIPPED   ? sunFilled(pixel, plane, centre.normal)
@@ -303,14 +265,9 @@ bool accumulate(ivec2 pixel) {
     vec2 aoNow  = flagged(RAYS_AO) ? traceAmbient(pixel, plane) : vec2(1.0, 1.0);
     bool aoSeen = aoNow.y > HISTORY_SEEN;
 
-    bool seen         = false;
-    vec4 localHistory = LOCAL_EMPTY;
+    bool seen    = false;
     vec4 history = flagged(RAYS_FRESH) || flagged(RAYS_RAW) ? vec4(1.0, 1.0, 0.0, 0.0)
-                                                            : reprojected(pixel, centre, seen, localHistory);
-    vec4 local = flagged(RAYS_LOCAL) ? localAccumulated(pixel, plane, seen, localHistory)
-                                     : LOCAL_EMPTY;
-    imageStore(localOut, pixel, local);
-    float localHeld = unpackHalf2x16(packHalf2x16(local.rg)).x;
+                                                            : reprojected(pixel, centre, reads, seen);
 
     bool sunKept    = sunNow.y < 0.0;
     vec4 near       = flagged(RAYS_SUN) && !sunIdle ? sunNearby(pixel) : vec4(1.0, 0.0, 0.0, 0.0);
@@ -344,12 +301,12 @@ bool accumulate(ivec2 pixel) {
 
     vec4 held = vec4(unpackHalf2x16(packHalf2x16(stored.rg)), unpackHalf2x16(packHalf2x16(stored.ba)));
     float heldDepth = abs(unpackHalf2x16(packHalf2x16(vec2(markedDepth(centre), 0.0))).x);
-    if (settles(held.r, held.b, held.a, heldDepth) || localRadiusOf(local) >= 0.5) {
+    if (settles(held.r, held.b, held.a, heldDepth)) {
         return true;
     }
     vec2 kept = flagged(RAYS_RAW) ? held.rg
                                   : vec2(flagged(RAYS_SUN) ? held.r : 1.0, flagged(RAYS_AO) ? held.g : 1.0);
-    imageStore(denoisedOut, pixel, vec4(kept, localHeld, 1.0));
+    imageStore(denoisedOut, pixel, vec4(kept, 0.0, 1.0));
     return false;
 }
 
@@ -376,8 +333,7 @@ float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn, in
 
         float weight = planeWeight(plane, tap, texelFetch(depthNow, tap, 0).r) *
                        (1.0 - (0.5 * length(offset)));
-        vec4 stored = channel < 4 ? texelFetch(historyNow, tap, 0) : texelFetch(localNow, tap, 0);
-        sum  += stored[channel & 3] * weight;
+        sum  += texelFetch(historyNow, tap, 0)[channel] * weight;
         mass += weight;
     }
     return sum / mass;
@@ -387,9 +343,8 @@ void settle(ivec2 pixel) {
     vec4 own        = texelFetch(historyNow, pixel, 0);
     float marked    = texelFetch(depthNow, pixel, 0).r;
     float viewDepth = abs(marked);
-    vec4 local      = texelFetch(localNow, pixel, 0);
     if (marked == 0.0 || flagged(RAYS_RAW)) {
-        imageStore(denoisedOut, pixel, vec4(own.rg, local.r, 1.0));
+        imageStore(denoisedOut, pixel, vec4(own.rg, 0.0, 1.0));
         return;
     }
 
@@ -409,9 +364,7 @@ void settle(ivec2 pixel) {
     float sun = flagged(RAYS_SUN) ? filtered(pixel, plane, own.r, sunRadius, turn, 0, SUN_TAPS) : 1.0;
     float ao  = flagged(RAYS_AO) ? filtered(pixel, plane, own.g, aoRadius, turn, 1, AO_TAPS) : 1.0;
 
-    float lit = filtered(pixel, plane, local.r, localRadiusOf(local), turn, 4, LOCAL_TAPS);
-
-    imageStore(denoisedOut, pixel, vec4(sun, ao, lit, 1.0));
+    imageStore(denoisedOut, pixel, vec4(sun, ao, 0.0, 1.0));
 }
 
 shared uint groupSettles;
@@ -430,10 +383,13 @@ void main() {
     if (gl_LocalInvocationIndex == 0u) {
         groupSettles = 0u;
     }
-    barrier();
+    ivec2 pixel       = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 inside      = min(pixel, ivec2(push.extent.xy) - 1);
+    RaySurface centre = raySurfaceAt(inside);
+    PixelReads reads  = pixelReads(pixel);
+    loadTiles();
 
-    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    if (all(lessThan(uvec2(pixel), push.extent.xy)) && accumulate(pixel)) {
+    if (all(lessThan(uvec2(pixel), push.extent.xy)) && accumulate(pixel, centre, reads)) {
         atomicOr(groupSettles, 1u);
     }
     barrier();

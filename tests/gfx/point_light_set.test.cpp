@@ -314,30 +314,3 @@ TEST_CASE("moved, added and removed models mark their boxes for shadow rebuilds"
     gfx::light_shadow_moved_models(before, before, {}, boxes);
     CHECK(boxes.empty());
 }
-
-TEST_CASE("a sampled block traces one pixel a frame and every pixel within its turn", "[lights][sampled]") {
-    for (const uint32 every : {1U, 2U, 4U}) {
-        const vec2<uint32> block = gfx::point_sampled_block(every);
-        CHECK(block.x * block.y == every);
-        for (const vec2i first : {vec2i{0, 0}, vec2i{6, 10}}) {
-            std::array<uint32, 4> turns{};
-            for (uint32 frame = 0; frame < every * 3; ++frame) {
-                uint32 traced = 0;
-                for (uint32 i = 0; i < every; ++i) {
-                    const vec2i pixel{
-                        first.x + static_cast<int32>(i % block.x),
-                        first.y + static_cast<int32>(i / block.x)
-                    };
-                    if (gfx::point_sampled_at(pixel, frame, every)) {
-                        ++traced;
-                        ++turns[i];
-                    }
-                }
-                CHECK(traced == 1);
-            }
-            for (uint32 i = 0; i < every; ++i) {
-                CHECK(turns[i] == 3);
-            }
-        }
-    }
-}

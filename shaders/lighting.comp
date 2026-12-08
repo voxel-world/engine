@@ -69,7 +69,6 @@ const uint VIEW_POINT_RAYS        = 22u;
 
 const float LOCAL_LIGHT_TILES = 1.0;
 const float POINT_LIGHTS_LIVE = 0.5;
-const float POINT_LIGHTS_SAMPLED = 1.5;
 
 const int EMITTER_ESTIMATE_SAMPLES = 16;
 
@@ -255,9 +254,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         vec3 filled = ubo.lamp_params.rgb * pow(field.y, ubo.lamp_params.w) * aoFactor;
         if (push.rays.z >= LOCAL_LIGHT_TILES) {
             points = filled;
-            if (push.rays.w > POINT_LIGHTS_SAMPLED) {
-                points += texelFetch(pointLight, pixel, 0).rgb * texelFetch(rayLight, pixel, 0).b;
-            } else if (push.rays.w > POINT_LIGHTS_LIVE) {
+            if (push.rays.w > POINT_LIGHTS_LIVE) {
                 points += texelFetch(pointLight, pixel, 0).rgb;
             }
         } else {

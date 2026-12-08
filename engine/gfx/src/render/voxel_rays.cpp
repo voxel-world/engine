@@ -246,7 +246,7 @@ auto voxel_rays::advance() -> void {
 }
 
 auto voxel_rays::write_sets_() -> void {
-    if (inputs_.depth == nullptr || inputs_.local == nullptr || inputs_.samples == nullptr) {
+    if (inputs_.depth == nullptr) {
         return;
     }
 
@@ -265,10 +265,6 @@ auto voxel_rays::write_sets_() -> void {
             {sampler_, history_depths_[other].view, general},
             {sampler_, histories_[slot].view, general},
             {sampler_, history_depths_[slot].view, general},
-            {sampler_, inputs_.local, general},
-            {sampler_, local_histories_[other].view, general},
-            {sampler_, local_histories_[slot].view, general},
-            {sampler_, inputs_.samples, general},
         }};
         const std::array<vk::DescriptorImageInfo, storage_bindings> stored{{
             {nullptr, traced_sun_.view, general},
@@ -276,7 +272,6 @@ auto voxel_rays::write_sets_() -> void {
             {nullptr, histories_[slot].view, general},
             {nullptr, history_depths_[slot].view, general},
             {nullptr, light_.view, general},
-            {nullptr, local_histories_[slot].view, general},
         }};
         const vk::DescriptorBufferInfo tiles{settle_tiles_->get_buffer(), 0, vk::WholeSize};
 
@@ -404,7 +399,6 @@ auto voxel_rays::create_targets_() -> void {
     for (uint32 slot = 0; slot < history_count; ++slot) {
         histories_[slot] = make_render_target(*context_, extent_, history_format, usage, color);
         history_depths_[slot] = make_render_target(*context_, extent_, depth_format, usage, color);
-        local_histories_[slot] = make_render_target(*context_, extent_, history_format, usage, color);
     }
     light_ = make_render_target(*context_, extent_, light_format, usage, color);
 
@@ -423,7 +417,6 @@ auto voxel_rays::destroy_targets_() -> void {
     for (uint32 slot = 0; slot < history_count; ++slot) {
         destroy_render_target(*context_, histories_[slot]);
         destroy_render_target(*context_, history_depths_[slot]);
-        destroy_render_target(*context_, local_histories_[slot]);
     }
     destroy_render_target(*context_, light_);
     settle_tiles_.reset();

@@ -25,19 +25,15 @@ enum class light_shadow_mode : uint32 {
     rays,
     maps,
     check,
-    sampled,
 };
 
-inline constexpr std::array<std::string_view, 4> light_shadow_mode_names{
-    "rays", "maps", "check", "sampled"
-};
+inline constexpr std::array<std::string_view, 3> light_shadow_mode_names{"rays", "maps", "check"};
 
 struct light_shadow_settings {
     light_shadow_mode mode = light_shadow_mode::maps;
     float32 texel          = 0.25F;
     uint32 least_side      = 16;
     uint32 most_side       = 128;
-    uint32 sampled_every   = 2;
 };
 
 struct gpu_shadow_texel {

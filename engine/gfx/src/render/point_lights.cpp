@@ -58,12 +58,6 @@ point_lights::point_lights(
             .descriptorCount = 1,
             .stageFlags      = vk::ShaderStageFlagBits::eCompute,
         },
-        {
-            .binding         = 4,
-            .descriptorType  = vk::DescriptorType::eStorageImage,
-            .descriptorCount = 1,
-            .stageFlags      = vk::ShaderStageFlagBits::eCompute,
-        },
     }};
     set_layout_ = vk_must(
         device.createDescriptorSetLayout({
@@ -152,13 +146,9 @@ auto point_lights::make_targets_() -> void {
         vk::ImageUsageFlagBits::eStorage,
         vk::ImageAspectFlagBits::eColor
     );
-    samples_ = make_render_target(
-        *context_, extent_, samples_format, usage, vk::ImageAspectFlagBits::eColor
-    );
 }
 
 auto point_lights::destroy_targets_() -> void {
-    destroy_render_target(*context_, samples_);
     destroy_render_target(*context_, visibility_);
     destroy_render_target(*context_, light_);
 }
@@ -183,7 +173,6 @@ auto point_lights::write_set_() -> void {
     const std::array<vk::DescriptorImageInfo, storage_bindings> stored{{
         {nullptr, light_.view, vk::ImageLayout::eGeneral},
         {nullptr, visibility_.view, vk::ImageLayout::eGeneral},
-        {nullptr, samples_.view, vk::ImageLayout::eGeneral},
     }};
     const std::array writes{
         vk::WriteDescriptorSet{
@@ -223,30 +212,13 @@ auto point_lights::bind_(
     );
 }
 
-auto point_sampled_block(
-    uint32 every
-) -> vec2<uint32> {
-    return vec2<uint32>{every >= 2 ? 2U : 1U, every >= 4 ? 2U : 1U};
-}
-
-auto point_sampled_at(
-    vec2i pixel, uint32 frame, uint32 every
-) -> bool {
-    constexpr std::array<uint32, 4> order{0, 2, 3, 1};
-    const uint32 slot =
-        order[static_cast<uint32>(pixel.x & 1) + (static_cast<uint32>(pixel.y & 1) * 2U)];
-    return ((slot * every) >> 2U) == (frame % every);
-}
-
 auto point_lights::record_trace(
     vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
 ) const -> void {
     bind_(cmd, pipeline_, sets, push);
-    const uint32 scale       = std::max(push.lights.z, 1U);
-    const vec2<uint32> block = push.lights.w != 0 ? point_sampled_block(push.shadow.w)
-                                                  : vec2<uint32>{scale, scale};
-    const uint32 cells_x     = (push.extent.x + block.x - 1) / block.x;
-    const uint32 cells_y     = (push.extent.y + block.y - 1) / block.y;
+    const uint32 scale   = std::max(push.lights.z, 1U);
+    const uint32 cells_x = (push.extent.x + scale - 1) / scale;
+    const uint32 cells_y = (push.extent.y + scale - 1) / scale;
     cmd.dispatch(
         (cells_x + group_size - 1) / group_size, (cells_y + group_size - 1) / group_size, 1
     );
