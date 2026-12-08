@@ -682,6 +682,8 @@ auto engine::write_bench_report_(
 
     const vec2<uint32> extent    = renderer_->get_render_extent();
     const std::string resolution = std::format("{}x{}", extent.x, extent.y);
+    const vec2<uint32> targets   = renderer_->get_gbuffer_extent();
+    const std::string gbuffer    = std::format("{}x{}", targets.x, targets.y);
 
     report structured;
     structured.section("run")
@@ -689,6 +691,7 @@ auto engine::write_bench_report_(
         .value("build", build_info::build_type)
         .value("present_mode", std::string_view{renderer_->get_present_mode_name()})
         .value("resolution", std::string_view{resolution})
+        .value("gbuffer", std::string_view{gbuffer})
         .value("antialiasing", renderer_->get_antialiasing_name())
         .value("rays", renderer_->get_rays_name())
         .value("frames_in_flight", static_cast<uint64>(renderer_type::get_frames_in_flight()))

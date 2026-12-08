@@ -92,7 +92,9 @@ auto light_baker::request(
                 .bottom     = job.bottom,
                 .stacks     = std::move(job.stacks),
                 .revisions  = std::move(job.revisions),
-                .neighbours = std::move(job.neighbours),
+                .neighbours   = std::move(job.neighbours),
+                .seeds        = std::move(job.seeds),
+                .seeds_serial = job.seeds_serial,
             }
         )) {
         std::scoped_lock lock(completed_mutex_);
@@ -191,6 +193,8 @@ auto light_baker::bake_(
         }
     }
 
+    space.emitters.insert(space.emitters.end(), job.seeds.begin(), job.seeds.end());
+
     light_column light{around, space.emitters, std::move(space.flood)};
 
     light_bake_result result;
@@ -198,6 +202,7 @@ auto light_baker::bake_(
     result.bottom     = job.bottom;
     result.revisions  = std::move(job.revisions);
     result.neighbours = std::move(job.neighbours);
+    result.seeds_serial = job.seeds_serial;
 
     const auto& middle = job.stacks[4];
     result.fields.reserve(middle.size());
@@ -313,6 +318,12 @@ auto light_relight::voxel_(
     return found.voxels.valid() ? found.voxels.voxel_at(local_of(at)) : voxel{};
 }
 
+auto light_relight::seed_(
+    channel lit, vec3i at
+) const -> uint8 {
+    return lit == channel::block && seeds_ != nullptr ? seeds_->level_at(at) : uint8{0};
+}
+
 auto light_relight::put_(
     world_grid& grid, channel lit, vec3i voxel, uint8 level
 ) -> void {
@@ -350,7 +361,7 @@ auto light_relight::check_(
         return;
     }
 
-    uint8 wanted = 0;
+    uint8 wanted = seed_(lit, at);
     for (int32 step = 0; step < 6; ++step) {
         const vec3i from = at - steps[static_cast<std::size_t>(step)];
         if (const auto there = level_(grid, lit, from)) {
@@ -362,8 +373,12 @@ auto light_relight::check_(
         put_(grid, lit, at, wanted);
         queue.brightening.push_back(at);
     } else if (wanted < *stored) {
-        put_(grid, lit, at, 0);
+        const uint8 own = seed_(lit, at);
+        put_(grid, lit, at, own);
         queue.dimming.push_back({.at = at, .level = *stored});
+        if (own > 0) {
+            queue.brightening.push_back(at);
+        }
     }
 }
 
@@ -392,8 +407,12 @@ auto light_relight::dim_(
                 (lit == channel::sky && step == step_down && gone.level == open_sky &&
                  *stored == open_sky);
             if (fed) {
-                put_(grid, lit, next, 0);
+                const uint8 own = seed_(lit, next);
+                put_(grid, lit, next, own);
                 queue.dimming.push_back({.at = next, .level = *stored});
+                if (own > 0) {
+                    queue.brightening.push_back(next);
+                }
             } else {
                 queue.brightening.push_back(next);
             }
@@ -446,8 +465,9 @@ auto light_relight::settle_touched_() -> void {
 }
 
 auto light_relight::run(
-    world_grid& grid, const light_settings& settings
+    world_grid& grid, const light_seeds& seeds, const light_settings& settings
 ) -> uint32 {
+    seeds_              = &seeds;
     cached_             = {};
     const uint32 budget = settings.voxels_per_tick;
     uint32 consumed     = 0;

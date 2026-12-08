@@ -93,6 +93,9 @@ public:
     }
     [[nodiscard]] auto get_light_latency() const -> std::pair<float32, float32>;
     [[nodiscard]] auto light_settled() const -> bool;
+    [[nodiscard]] auto get_light_seeds() -> light_seeds& {
+        return light_seeds_;
+    }
 
 private:
     friend class world_grid;
@@ -195,6 +198,7 @@ private:
     [[nodiscard]] auto snapshot_at_(column_layer& layer, vec3i chunk_coord) const
         -> ::vw::content::model_snapshot;
     [[nodiscard]] auto levels_at_(column_layer& layer, vec2i coord) const -> std::vector<int32>;
+    [[nodiscard]] auto seeds_serial_(vec2i coord) const -> uint64;
     auto rebuild_active_set_() -> void;
     auto unload_inactive_columns_(column_layer& layer) -> void;
     auto rebuild_pending_requests_(column_layer& layer, vec2i camera_column) -> void;
@@ -209,5 +213,7 @@ private:
 
     world_grid_system_stats stats_;
     light_settings light_settings_;
+    light_seeds light_seeds_;
+    std::vector<vec3i> seed_changes_;
 };
 }  // namespace vw::ecs

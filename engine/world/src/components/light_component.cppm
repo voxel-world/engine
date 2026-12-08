@@ -14,6 +14,11 @@ struct light_component final {
     float32 range     = 10.0F;
 };
 
+struct light_seed_component final {
+    uint8 level = 0;
+    vec3f offset{0.0F, 0.0F, 0.0F};
+};
+
 struct blob_shadow_component final {
     float32 radius   = 12.0F;
     float32 fall     = 48.0F;

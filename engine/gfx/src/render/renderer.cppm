@@ -157,6 +157,7 @@ public:
     [[nodiscard]] auto get_render_extent() const -> vec2<uint32> {
         return {swapchain_extent_.width, swapchain_extent_.height};
     }
+    [[nodiscard]] auto get_gbuffer_extent() const -> vec2<uint32>;
 
     [[nodiscard]] auto get_shading_parts() -> shading_parts& {
         return shading_parts_;

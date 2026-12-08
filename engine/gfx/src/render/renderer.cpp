@@ -562,6 +562,14 @@ auto renderer::get_light_source_stats() const -> light_source_stats {
     return light_sources_ ? light_sources_->get_stats() : light_source_stats{};
 }
 
+auto renderer::get_gbuffer_extent() const -> vec2<uint32> {
+    if (!gbuffer_) {
+        return {0, 0};
+    }
+    const vk::Extent2D extent = gbuffer_->extent();
+    return {extent.width, extent.height};
+}
+
 auto renderer::request_direct_verify() -> void {
     direct_verify_wanted_ = true;
 }

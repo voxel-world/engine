@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.world.content;
 import :light.column;
+import :light.seeds;
 import :grid;
 
 export namespace vw::ecs {
@@ -21,6 +22,8 @@ struct light_bake_request {
     std::vector<::vw::content::model_revision> revisions;
     std::vector<light_bake_source> neighbours;
     std::vector<::vw::content::model_snapshot> held;
+    std::vector<light_seed> seeds;
+    uint64 seeds_serial = 0;
 };
 
 struct light_bake_result {
@@ -29,6 +32,7 @@ struct light_bake_result {
     std::vector<::vw::content::light_fields> fields;
     std::vector<::vw::content::model_revision> revisions;
     std::vector<light_bake_source> neighbours;
+    uint64 seeds_serial = 0;
 };
 
 struct light_settings {
@@ -70,6 +74,8 @@ private:
         std::array<std::vector<::vw::content::model_view>, 9> stacks;
         std::vector<::vw::content::model_revision> revisions;
         std::vector<light_bake_source> neighbours;
+        std::vector<light_seed> seeds;
+        uint64 seeds_serial = 0;
     };
 
     auto bake_(uint32 worker, bake_job& job) -> void;
@@ -91,7 +97,8 @@ public:
     explicit light_relight(const material_levels& emission);
 
     auto note_cell(vec3i voxel) -> void;
-    auto run(world_grid& grid, const light_settings& settings) -> uint32;
+    auto run(world_grid& grid, const light_seeds& seeds, const light_settings& settings)
+        -> uint32;
     auto clear() -> void;
 
     [[nodiscard]] auto backlog() const -> uint32;
@@ -126,6 +133,7 @@ private:
     [[nodiscard]] auto place_of_(world_grid& grid, vec3i voxel) -> const place&;
     [[nodiscard]] auto level_(world_grid& grid, channel lit, vec3i voxel) -> std::optional<uint8>;
     [[nodiscard]] auto voxel_(world_grid& grid, vec3i at) -> voxel;
+    [[nodiscard]] auto seed_(channel lit, vec3i at) const -> uint8;
     auto put_(world_grid& grid, channel lit, vec3i voxel, uint8 level) -> void;
     auto check_(world_grid& grid, channel lit, vec3i voxel) -> void;
     auto dim_(world_grid& grid, channel lit, uint32& consumed, uint32 budget) -> void;
@@ -139,6 +147,7 @@ private:
     }
 
     material_levels emission_{};
+    const light_seeds* seeds_ = nullptr;
     std::deque<scan> scans_;
     std::array<wave, ::vw::content::light_channel_count> waves_;
     std::vector<::vw::content::light_field*> touched_;

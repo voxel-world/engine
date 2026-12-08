@@ -76,6 +76,7 @@ target_sources(vw_world
             src/light/light.cppm
             src/light/light_column.cppm
             src/light/light_bake.cppm
+            src/light/light_seeds.cppm
             src/spatial/spatial.cppm
             src/spatial/collision_catalog.cppm
             src/grid/terrain.cppm
@@ -140,6 +141,7 @@ target_sources(vw_world
         src/scene/scene_serial.cpp
         src/light/light_column.cpp
         src/light/light_bake.cpp
+        src/light/light_seeds.cpp
         src/grid/terrain.cpp
         src/grid/plants_gen.cpp
         src/grid/region_map.cpp
