@@ -16,6 +16,7 @@ const uint LIGHT_ATLAS_Y    = 32u;
 const float LIGHT_LEVELS    = 255.0;
 const vec2 LIGHT_OPEN       = vec2(1.0, 0.0);
 const float LIGHT_FIELD_SNAP = 0.01;
+const float LIGHT_AIR_SEEN   = 1.0e-3;
 
 ivec3 lightAtlasCorner(uint entry) {
     uint page = entry - LIGHT_FIRST_PAGE;
@@ -54,6 +55,19 @@ vec2 lightLevelsAt(ivec3 voxel) {
     return lightFieldInWindow(voxel) ? lightLevelsOf(lightEntriesAt(voxel), voxel) : LIGHT_OPEN;
 }
 
+vec2 lightBlended(uint entry, float unknown, ivec3 low, vec3 blend, bool sky) {
+    if (entry < LIGHT_UNKNOWN) {
+        return vec2(float(entry) / LIGHT_LEVELS, 1.0);
+    }
+    if (entry < LIGHT_FIRST_PAGE) {
+        return vec2(unknown, 1.0);
+    }
+    vec3 texel = vec3(lightAtlasCorner(entry) + (low & 7)) + blend + 0.5;
+    vec2 mixed = sky ? textureLod(skyAtlas, texel / vec3(textureSize(skyAtlas, 0)), 0.0).rg
+                     : textureLod(blockAtlas, texel / vec3(textureSize(blockAtlas, 0)), 0.0).rg;
+    return mixed.y > LIGHT_AIR_SEEN ? vec2(mixed.x / mixed.y, 1.0) : vec2(0.0);
+}
+
 vec2 lightField(vec3 fromBase, vec3 normal) {
     vec3 face  = fromBase + (normal * 0.5) + vec3(ubo.occupancy_base.xyz * 64);
     vec3 at    = face - 0.5;
@@ -62,9 +76,18 @@ vec2 lightField(vec3 fromBase, vec3 normal) {
     vec3 whole = round(blend);
     blend      = mix(blend, whole, lessThan(abs(blend - whole), vec3(LIGHT_FIELD_SNAP)));
 
-    bool inWindow = lightFieldInWindow(low) && lightFieldInWindow(low + 1);
-    bool onePage  = all(equal(low >> 3, (low + 1) >> 3));
+    ivec3 high    = low + ivec3(greaterThan(blend, vec3(0.0)));
+    bool inWindow = lightFieldInWindow(low) && lightFieldInWindow(high);
+    bool onePage  = all(equal(low >> 3, high >> 3));
     uvec2 entries = inWindow ? lightEntriesAt(low) : uvec2(0u);
+
+    if (inWindow && onePage) {
+        vec2 sky   = lightBlended(entries.x, LIGHT_OPEN.x, low, blend, true);
+        vec2 block = lightBlended(entries.y, LIGHT_OPEN.y, low, blend, false);
+        if (sky.y > 0.0 && block.y > 0.0) {
+            return vec2(sky.x, block.x);
+        }
+    }
 
 #ifdef LIGHT_FIELD_AIR_ONLY
     ivec3 front    = ivec3(floor(face));

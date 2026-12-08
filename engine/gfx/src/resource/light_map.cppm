@@ -46,7 +46,9 @@ public:
 
     static constexpr uint32 sampled_bindings    = 2 * channels;
     static constexpr uint32 checks_per_frame    = 512;
-    static constexpr vk::DeviceSize staged_size = vk::DeviceSize{4} << 20U;
+    static constexpr vk::DeviceSize staged_size = vk::DeviceSize{8} << 20U;
+    static constexpr uint32 atlas_texel_bytes   = 2;
+    static constexpr uint8 air_level            = 255;
 
     static_assert(::vw::content::light_field::max_level < unknown_entry);
     static_assert(atlas_pages + first_page <= std::numeric_limits<uint16>::max());
@@ -91,6 +93,7 @@ private:
     struct slot {
         vec3i chunk{std::numeric_limits<int32>::min()};
         held_kind kind = held_kind::none;
+        uint64 voxels  = 0;
         std::array<held_channel, channels> lit;
     };
 
@@ -118,6 +121,7 @@ private:
         channel lit,
         held_kind kind,
         const ::vw::content::light_field* field,
+        const ::vw::content::model_view& voxels,
         vec3i chunk,
         held_channel& held
     ) -> void;
@@ -135,6 +139,7 @@ private:
     std::array<images, channels> images_of_;
 
     vk::Sampler sampler_            = nullptr;
+    vk::Sampler blend_sampler_      = nullptr;
     vk::DescriptorSetLayout layout_ = nullptr;
     vk::DescriptorSet set_          = nullptr;
 

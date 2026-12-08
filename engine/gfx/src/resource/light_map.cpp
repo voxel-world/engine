@@ -17,7 +17,33 @@ constexpr std::size_t table_bytes =
         light_map::chunk_pages * light_map::chunk_pages * light_map::chunk_pages
     ) *
     sizeof(uint16);
-constexpr std::size_t atlas_page_bytes = light_field::page_voxels;
+constexpr std::size_t atlas_page_bytes =
+    static_cast<std::size_t>(light_field::page_voxels) * light_map::atlas_texel_bytes;
+
+auto pack_air_page(
+    std::byte* out,
+    const light_field::page_type& levels,
+    const ::vw::content::model_view& voxels,
+    int32 page_index
+) -> void {
+    constexpr int32 side = light_field::pages_side;
+    const vec3i first{
+        (page_index % side) * light_field::page,
+        ((page_index / side) % side) * light_field::page,
+        (page_index / (side * side)) * light_field::page,
+    };
+    for (int32 z = 0; z < light_field::page; ++z) {
+        for (int32 y = 0; y < light_field::page; ++y) {
+            for (int32 x = 0; x < light_field::page; ++x) {
+                const int32 at  = light_field::local_of(x, y, z);
+                const bool air  = !voxels.valid() || voxels.voxel_at(first + vec3i{x, y, z}).is_empty();
+                const auto slot = static_cast<std::size_t>(at) * light_map::atlas_texel_bytes;
+                out[slot]       = std::byte{air ? light_field::unpack(levels, at) : uint8{0}};
+                out[slot + 1]   = std::byte{air ? light_map::air_level : uint8{0}};
+            }
+        }
+    }
+}
 
 auto memory_type_for(
     vk::PhysicalDevice device, uint32 allowed_types, vk::MemoryPropertyFlags wanted
@@ -89,6 +115,7 @@ light_map::~light_map() {
 
     static_cast<void>(device.freeDescriptorSets(descriptor_pool_, set_));
     device.destroyDescriptorSetLayout(layout_);
+    device.destroySampler(blend_sampler_);
     device.destroySampler(sampler_);
 
     for (images& held : images_of_) {
@@ -168,7 +195,7 @@ auto light_map::create_images_() -> void {
                 atlas_pages_y * static_cast<uint32>(page),
                 atlas_pages_z * static_cast<uint32>(page)
             },
-            vk::Format::eR8Unorm,
+            vk::Format::eR8G8Unorm,
             held.atlas,
             held.atlas_memory,
             held.atlas_view
@@ -188,6 +215,9 @@ auto light_map::create_set_() -> void {
     sampler_info.addressModeW  = vk::SamplerAddressMode::eClampToEdge;
     sampler_info.maxAnisotropy = 1.0F;
     sampler_ = vk_must(device.createSampler(sampler_info), "create light map sampler");
+    sampler_info.magFilter = vk::Filter::eLinear;
+    sampler_info.minFilter = vk::Filter::eLinear;
+    blend_sampler_ = vk_must(device.createSampler(sampler_info), "create light map blend sampler");
 
     std::array<vk::DescriptorSetLayoutBinding, sampled_bindings> bindings{};
     for (uint32 binding = 0; binding < bindings.size(); ++binding) {
@@ -224,7 +254,7 @@ auto light_map::create_set_() -> void {
                 .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
         };
         views[(2 * lit) + 1] = vk::DescriptorImageInfo{
-            .sampler     = sampler_,
+            .sampler     = blend_sampler_,
             .imageView   = held.atlas_view,
             .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
         };
@@ -284,6 +314,7 @@ auto light_map::refresh_(
 
     held_kind kind = held_kind::unknown;
     std::array<const light_field*, channels> fields{};
+    ::vw::content::model_view voxels;
     if (grid != nullptr) {
         if (const auto* placed = grid->find_chunk(chunk); placed != nullptr) {
             const auto& volume = placed->get_volume();
@@ -291,7 +322,8 @@ auto light_map::refresh_(
                 for (std::size_t lit = 0; lit < channels; ++lit) {
                     fields[lit] = volume->light(static_cast<channel>(lit));
                 }
-                kind = held_kind::field;
+                voxels = volume->read_voxels();
+                kind   = held_kind::field;
             }
         } else if (const auto levels = grid->column_levels({chunk.x, chunk.z});
                    !levels.empty() && chunk.y > levels.back()) {
@@ -304,7 +336,8 @@ auto light_map::refresh_(
         revisions[lit] = fields[lit] != nullptr ? fields[lit]->revision() : 0;
     }
 
-    const bool moved  = held.chunk != chunk || held.kind != kind;
+    const uint64 shape = voxels.valid() ? voxels.revision() : 0;
+    const bool moved   = held.chunk != chunk || held.kind != kind || held.voxels != shape;
     std::size_t bytes = 0;
     for (std::size_t lit = 0; lit < channels; ++lit) {
         if (!moved && held.lit[lit].revision == revisions[lit]) {
@@ -321,14 +354,15 @@ auto light_map::refresh_(
         return false;
     }
 
-    held.chunk = chunk;
-    held.kind  = kind;
+    held.chunk  = chunk;
+    held.kind   = kind;
+    held.voxels = shape;
     for (std::size_t lit = 0; lit < channels; ++lit) {
         if (!moved && held.lit[lit].revision == revisions[lit]) {
             continue;
         }
         held.lit[lit].revision = revisions[lit];
-        upload_channel_(static_cast<channel>(lit), kind, fields[lit], chunk, held.lit[lit]);
+        upload_channel_(static_cast<channel>(lit), kind, fields[lit], voxels, chunk, held.lit[lit]);
     }
     ++stats_.uploaded;
     return true;
@@ -338,6 +372,7 @@ auto light_map::upload_channel_(
     channel lit,
     held_kind kind,
     const ::vw::content::light_field* field,
+    const ::vw::content::model_view& voxels,
     vec3i chunk,
     held_channel& held
 ) -> void {
@@ -377,7 +412,7 @@ auto light_map::upload_channel_(
             table[page_index] = static_cast<uint16>(first_page + atlas_page);
 
             const auto at = *stage_(atlas_page_bytes);
-            std::memcpy(pending_target_ + at, field->mixed_page(entry).data(), atlas_page_bytes);
+            pack_air_page(pending_target_ + at, field->mixed_page(entry), voxels, page_index);
             target.atlas_copies.push_back({.offset = at, .at = atlas_corner(atlas_page)});
         }
     }
