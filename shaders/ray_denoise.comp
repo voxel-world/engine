@@ -29,17 +29,16 @@ const float SUN_MOVING_FRAMES   = 3.0;
 const float SUN_CLIP_SLACK      = 0.1;
 const float SUN_CLIP_TAPS       = 2.0;
 const float BLOCKER_LEAST       = 0.01;
-const float LOCAL_FRAMES_MOST   = 16.0;
+const float LOCAL_FRAMES_MOST   = 3.0;
 const float LOCAL_CHANGED_FRAMES = 2.0;
 const float LOCAL_CHANGE        = 0.1;
-const float LOCAL_SETTLED       = 4.0;
-const float LOCAL_SIGMA         = 0.75;
-const float LOCAL_SEEN          = 0.05;
+const float LOCAL_SETTLED       = 1.5;
+const float LOCAL_SEEN          = 1.0e-4;
 const float LOCAL_CLIP          = 1.0;
 const float LOCAL_CLIP_SLACK    = 0.1;
 const float LOCAL_MOVING        = 0.05;
 const float LOCAL_MOVING_FADE   = 0.85;
-const float LOCAL_MOVING_FRAMES = 4.0;
+const float LOCAL_MOVING_FRAMES = 2.0;
 const float LOCAL_RADIUS_FRESH  = 3.0;
 const int LOCAL_TAPS            = 6;
 const vec3 LOCAL_LUMA           = vec3(0.2126, 0.7152, 0.0722);
@@ -215,14 +214,12 @@ vec4 localGather(ivec2 pixel, Plane plane) {
         if (any(lessThan(near, ivec2(0))) || any(greaterThanEqual(near, blocks))) {
             continue;
         }
-        vec3 taken = texelFetch(localSamples, near, 0).rgb;
+        vec4 taken = texelFetch(localSamples, near, 0);
         if (taken.x < 0.0) {
             continue;
         }
         ivec2 source = (near * size) + within;
-        vec2 apart   = vec2(source - pixel) / vec2(size);
-        float weight = exp(-dot(apart, apart) / (2.0 * LOCAL_SIGMA * LOCAL_SIGMA)) *
-                       planeWeight(plane, source, taken.y);
+        float weight = planeWeight(plane, source, taken.y) * taken.w;
         gathered += vec4(taken.x, taken.x * taken.x, taken.z, 1.0) * weight;
     }
     return gathered;
