@@ -69,8 +69,6 @@ target_sources(vw_gfx
             src/resource/occupancy_clipmap.cppm
             src/resource/emitter_tree.cppm
             src/resource/light_source_pool.cppm
-            src/resource/shadow_tiles.cppm
-            src/resource/shadow_atlas.cppm
             src/resource/light_map.cppm
             src/resource/model_occupancy.cppm
             src/render/render.cppm
@@ -135,8 +133,6 @@ target_sources(vw_gfx
         src/resource/occupancy_clipmap.cpp
         src/resource/emitter_tree.cpp
         src/resource/light_source_pool.cpp
-        src/resource/shadow_tiles.cpp
-        src/resource/shadow_atlas.cpp
         src/resource/light_map.cpp
         src/resource/model_occupancy.cpp
         src/render/vulkan_context.cpp

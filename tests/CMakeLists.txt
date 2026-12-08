@@ -400,7 +400,6 @@ if(VW_BUILD_GFX)
         gfx/model_ray_set.test.cpp
         gfx/emitter_tree.test.cpp
         gfx/light_source_pool.test.cpp
-        gfx/shadow_tiles.test.cpp
     )
 
     target_link_libraries(gfx_tests PRIVATE

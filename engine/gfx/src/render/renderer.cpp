@@ -16,26 +16,6 @@ import :vk;
 namespace vw::gfx {
 namespace {
 
-auto shadow_object_of(
-    const model_ray_entry& entry, vec3f base
-) -> shadow_object {
-    static_assert(sizeof(mat4f) == 16 * sizeof(float32));
-    const auto cells = std::bit_cast<std::array<float32, 16>>(entry.ray.to_model);
-
-    uint64 pose     = 0xCBF29CE484222325ULL;
-    const auto fold = [&](uint32 bits) { pose = (pose ^ bits) * 0x100000001B3ULL; };
-    for (std::size_t cell = 0; cell < 12; ++cell) {
-        fold(std::bit_cast<uint32>(cells[cell]));
-    }
-    const vec3f low  = entry.low + base;
-    const vec3f high = entry.high + base;
-    for (const float32 value : {low.x, low.y, low.z, high.x, high.y, high.z}) {
-        fold(std::bit_cast<uint32>(value));
-    }
-    fold(entry.ray.volume.y);
-    return {.low = low, .high = high, .pose = pose};
-}
-
 constexpr access cull_output{
     .stages = vk::PipelineStageFlagBits2::eComputeShader | vk::PipelineStageFlagBits2::eAllTransfer,
     .memory = vk::AccessFlagBits2::eShaderStorageRead | vk::AccessFlagBits2::eShaderStorageWrite |
@@ -106,17 +86,7 @@ renderer::renderer(
     occupancy_  = std::make_unique<occupancy_clipmap>(*context_, descriptor_pool_, *model_volumes_);
     light_map_  = std::make_unique<light_map>(*context_, descriptor_pool_);
     model_rays_ = std::make_unique<model_ray_set>(*context_, deletion_queue_, descriptor_pool_);
-    shadow_atlas_ = std::make_unique<shadow_atlas>(
-        *context_,
-        deletion_queue_,
-        descriptor_pool_,
-        shadow_trace_layouts{
-            .uniform   = uniform_descriptor_set_layout_,
-            .occupancy = occupancy_->get_descriptor_set_layout(),
-            .models    = model_rays_->get_layout(),
-        }
-    );
-    rays_ = std::make_unique<voxel_rays>(
+    rays_       = std::make_unique<voxel_rays>(
         *context_,
         descriptor_pool_,
         uniform_descriptor_set_layout_,
@@ -235,7 +205,6 @@ renderer::renderer(
             .vacant    = vacant_descriptor_set_layout_,
             .occupancy = occupancy_->get_descriptor_set_layout(),
             .lights    = point_lights_descriptor_set_layout_,
-            .shadows   = shadow_atlas_->get_sampled_layout(),
             .light_map = light_map_->get_layout(),
         }
     );
@@ -281,7 +250,6 @@ renderer::~renderer() {
     occupancy_view_.reset();
     lighting_.reset();
     rays_.reset();
-    shadow_atlas_.reset();
     model_rays_.reset();
     taa_.reset();
     light_map_.reset();
@@ -791,23 +759,6 @@ auto renderer::render(
             blob_buffer_->clear();
         }
     });
-
-    stats_.timing.shadow_plan_ms = measure_ms([&] {
-        const vec4f grid = grid_push_();
-        const vec3f base = vec3f{grid.x, grid.y, grid.z} * grid.w;
-        shadow_objects_.clear();
-        for (const model_ray_entry& entry : model_rays_->entries()) {
-            shadow_objects_.push_back(shadow_object_of(entry, base));
-        }
-        shadow_atlas_->update(
-            light_sources_->mirror(),
-            camera.get_position() * grid.w,
-            occupancy_->packed_changes(),
-            shadow_objects_,
-            current_frame_
-        );
-    });
-    stats_.shadows               = shadow_atlas_->get_stats();
 
     stats_.timing.grass_prepare_ms = measure_ms([&] {
         wind_time_ =
@@ -1707,15 +1658,13 @@ auto renderer::create_descriptor_pool() -> void {
                 light_map::sampled_bindings + lighting_pass::sampled_inputs +
                 lighting_pass::ray_inputs +
                 (temporal_aa::sampled_inputs * temporal_aa::history_count) +
-                (voxel_rays::sampled_bindings * voxel_rays::history_count) +
-                shadow_atlas::sampled_images
+                (voxel_rays::sampled_bindings * voxel_rays::history_count)
         },
         vk::DescriptorPoolSize{
             vk::DescriptorType::eStorageImage,
             lighting_pass::storage_inputs +
                 (temporal_aa::storage_outputs * temporal_aa::history_count) +
-                (voxel_rays::storage_bindings * voxel_rays::history_count) +
-                shadow_atlas::storage_images
+                (voxel_rays::storage_bindings * voxel_rays::history_count)
         }
     };
 
@@ -2188,18 +2137,6 @@ auto renderer::render_deferred_(
         cmd.endRendering();
     });
 
-    gpu_timer_->begin(cmd, gpu_stage::shadow_trace);
-    shadow_atlas_->record_trace(
-        cmd,
-        shadow_trace_sets{
-            .uniform   = descriptor_sets_[current_frame_],
-            .occupancy = occupancy_->get_descriptor_set(current_frame_),
-            .models    = model_rays_->get_set(current_frame_),
-        },
-        current_frame_
-    );
-    gpu_timer_->end(cmd, gpu_stage::shadow_trace);
-
     const uint32 traced = trace_rays_();
 
     const std::array lit{
@@ -2219,7 +2156,6 @@ auto renderer::render_deferred_(
                 .uniform   = descriptor_sets_[current_frame_],
                 .occupancy = occupancy_->get_descriptor_set(current_frame_),
                 .lights    = light_sources_->get_descriptor_set(current_frame_),
-                .shadows   = shadow_atlas_->get_sampled_set(current_frame_),
                 .light_map = light_map_->get_set(),
             },
             lighting_push{

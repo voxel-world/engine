@@ -622,28 +622,6 @@ auto engine::write_bench_report_(
         sources.pages_scanned
     );
 
-    const shadow_atlas_stats& shadows = renderer_->get_stats().shadows;
-    std::format_to(
-        std::back_inserter(report_text),
-        "shadow atlas: {} of {} lights placed (64/128/256/512: {}/{}/{}/{}), {} with objects, "
-        "{} waiting, {} evicted; {} world and {} object traces, {} texels, {} free cells, "
-        "{:.3f} ms plan\n",
-        shadows.placed,
-        shadows.wanted,
-        shadows.by_class[0],
-        shadows.by_class[1],
-        shadows.by_class[2],
-        shadows.by_class[3],
-        shadows.with_objects,
-        shadows.waiting,
-        shadows.evicted,
-        shadows.world_jobs,
-        shadows.objects_jobs,
-        shadows.texels_traced,
-        shadows.free_cells,
-        renderer_->get_stats().timing.shadow_plan_ms
-    );
-
     const auto& cull = renderer_->get_stats().combined_buffers.chunk_cull;
     std::format_to(
         std::back_inserter(report_text),

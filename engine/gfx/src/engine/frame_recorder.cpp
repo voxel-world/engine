@@ -57,12 +57,6 @@ constexpr std::array cpu_stages{
         "light_gather", [](const frame_sample& s) -> float32 { return s.render.light_gather_ms; }
     },
     stage_desc{
-        "model_rays", [](const frame_sample& s) -> float32 { return s.render.model_rays_ms; }
-    },
-    stage_desc{
-        "shadow_plan", [](const frame_sample& s) -> float32 { return s.render.shadow_plan_ms; }
-    },
-    stage_desc{
         "grass_prepare", [](const frame_sample& s) -> float32 { return s.render.grass_prepare_ms; }
     },
     stage_desc{
@@ -117,7 +111,6 @@ constexpr std::array gpu_stages{
     gpu_stage_desc<gpu_stage::light_cull>(),
     gpu_stage_desc<gpu_stage::world_pass>(),
     gpu_stage_desc<gpu_stage::world_geometry>(),
-    gpu_stage_desc<gpu_stage::shadow_trace>(),
     gpu_stage_desc<gpu_stage::sun_rays>(),
     gpu_stage_desc<gpu_stage::ao_rays>(),
     gpu_stage_desc<gpu_stage::ray_denoise>(),

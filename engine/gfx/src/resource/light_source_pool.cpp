@@ -42,7 +42,7 @@ auto light_source_of(
         .kind     = light_source_kind::cluster,
         .high     = base + to_float(cluster.high),
         .reach    = static_cast<float32>(cluster.brightest) / static_cast<float32>(falloff),
-        .centre   = base + cluster.emission_point(),
+        .centre   = base + cluster.centre(),
         .power    = cluster.power,
         .radiance = {},
         .voxels   = cluster.voxels,

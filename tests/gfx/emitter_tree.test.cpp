@@ -264,25 +264,3 @@ TEST_CASE(
     CHECK(border.test(gfx::emitter_page_index({7, 7, 7})));
     CHECK_FALSE(border.test(gfx::emitter_page_index({1, 1, 6})));
 }
-
-TEST_CASE(
-    "a cluster emits from just outside its open side", "[lights][emitters]"
-) {
-    gfx::emitter_cluster flush;
-    flush.add_voxel({4, 8, 2}, 255, {1, 0, 0});
-    CHECK(flush.emission_point() == vec3f{5.5F, 8.5F, 2.5F});
-
-    gfx::emitter_cluster pool;
-    for (int32 x = 0; x < 6; ++x) {
-        for (int32 z = 0; z < 4; ++z) {
-            pool.add_voxel({x, 0, z}, 255, {0, 1, 0});
-        }
-    }
-    CHECK(pool.emission_point().x == Approx(3.0F));
-    CHECK(pool.emission_point().y == Approx(1.5F));
-    CHECK(pool.emission_point().z == Approx(2.0F));
-
-    gfx::emitter_cluster hanging;
-    hanging.add_voxel({1, 1, 1}, 255, {});
-    CHECK(hanging.emission_point() == hanging.centre());
-}

@@ -27,36 +27,32 @@ auto cell_index(
     return static_cast<uint32>(cell.x + (side * (cell.y + (side * cell.z))));
 }
 
-struct open_faces {
-    vec3i facing{};
-    uint32 count = 0;
-};
-
-auto open_faces_of(
+auto is_open(
     vw::content::model_view voxels, vec3i cell, const emitter_neighbours& beside
-) -> open_faces {
-    open_faces found;
+) -> bool {
     for (const spatial::cube::face face : spatial::cube::faces) {
-        const vec3i step   = spatial::cube::normal_offset(face);
-        const vec3i next   = cell + step;
+        const vec3i next   = cell + spatial::cube::normal_offset(face);
         const bool outside = next.x < 0 || next.y < 0 || next.z < 0 ||
             next.x >= emitter_chunk_side || next.y >= emitter_chunk_side ||
             next.z >= emitter_chunk_side;
 
-        bool open = false;
         if (!outside) {
-            open = voxels.voxel_at(next).is_empty();
-        } else {
-            const vw::content::face_occupancy* across = beside[face];
-            const vec2i on_plane = spatial::cube::project_onto_face_plane(face, cell);
-            open                 = across == nullptr || !across->test(on_plane.x, on_plane.y);
+            if (voxels.voxel_at(next).is_empty()) {
+                return true;
+            }
+            continue;
         }
-        if (open) {
-            found.facing = found.facing + step;
-            ++found.count;
+
+        const vw::content::face_occupancy* across = beside[face];
+        if (across == nullptr) {
+            return true;
+        }
+        const vec2i on_plane = spatial::cube::project_onto_face_plane(face, cell);
+        if (!across->test(on_plane.x, on_plane.y)) {
+            return true;
         }
     }
-    return found;
+    return false;
 }
 
 auto make_border_pages() -> emitter_page_mask {
@@ -94,29 +90,8 @@ auto emitter_cluster::density() const -> float32 {
     return volume > 0.0F ? static_cast<float32>(voxels) / volume : 0.0F;
 }
 
-auto emitter_cluster::emission_point() const -> vec3f {
-    const vec3f middle = centre();
-    const float32 lean = math::length(facing);
-    if (lean < 0.25F * power) {
-        return middle;
-    }
-
-    const vec3f toward = facing * (1.0F / lean);
-    float32 leaves     = std::numeric_limits<float32>::max();
-    for (std::size_t axis = 0; axis < 3; ++axis) {
-        const float32 along = toward[axis];
-        if (std::abs(along) < 1.0e-6F) {
-            continue;
-        }
-        const float32 wall =
-            static_cast<float32>(along > 0.0F ? high[axis] : low[axis]) - middle[axis];
-        leaves = std::min(leaves, wall / along);
-    }
-    return middle + (toward * (std::max(leaves, 0.0F) + 0.5F));
-}
-
 auto emitter_cluster::add_voxel(
-    vec3i cell, uint8 level, vec3i open
+    vec3i cell, uint8 level
 ) -> void {
     const vec3i next = cell + vec3i{1, 1, 1};
     if (voxels == 0) {
@@ -133,14 +108,7 @@ auto emitter_cluster::add_voxel(
         static_cast<float32>(cell.y) + 0.5F,
         static_cast<float32>(cell.z) + 0.5F,
     };
-    weighted = weighted + (middle * strength);
-    facing   = facing +
-        (vec3f{
-             static_cast<float32>(open.x),
-             static_cast<float32>(open.y),
-             static_cast<float32>(open.z)
-         } *
-         strength);
+    weighted  = weighted + (middle * strength);
     power     = power + strength;
     brightest = std::max(brightest, level);
     ++voxels;
@@ -166,7 +134,6 @@ auto emitter_cluster::merge(
         std::max(high.z, other.high.z)
     };
     weighted  = weighted + other.weighted;
-    facing    = facing + other.facing;
     power     = power + other.power;
     brightest = std::max(brightest, other.brightest);
     voxels += other.voxels;
@@ -291,10 +258,9 @@ auto emitter_tree::scan_page_(
                     continue;
                 }
 
-                const vec3i cell      = (page * emitter_page_side) + vec3i{lx, ly, lz};
-                const open_faces open = open_faces_of(voxels, cell, beside);
-                if (open.count > 0) {
-                    cluster.add_voxel(cell, level, open.facing);
+                const vec3i cell = (page * emitter_page_side) + vec3i{lx, ly, lz};
+                if (is_open(voxels, cell, beside)) {
+                    cluster.add_voxel(cell, level);
                 }
             }
         }

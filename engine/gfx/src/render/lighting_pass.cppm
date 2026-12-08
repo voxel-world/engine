@@ -28,7 +28,6 @@ struct lighting_layouts {
     vk::DescriptorSetLayout vacant;
     vk::DescriptorSetLayout occupancy;
     vk::DescriptorSetLayout lights;
-    vk::DescriptorSetLayout shadows;
     vk::DescriptorSetLayout light_map;
 };
 
@@ -36,7 +35,6 @@ struct lighting_sets {
     vk::DescriptorSet uniform;
     vk::DescriptorSet occupancy;
     vk::DescriptorSet lights;
-    vk::DescriptorSet shadows;
     vk::DescriptorSet light_map;
 };
 
