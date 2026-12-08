@@ -3221,7 +3221,9 @@ auto renderer::update_uniform_buffer(
     ubo.fog.near_distance  = fog_settings_.near_distance;
     ubo.fog.far_distance   = fog_settings_.far_distance;
     ubo.fog.enabled        = fog_settings_.enabled ? 1u : 0u;
-    ubo.shading_skips      = vec4<uint32>{shading_parts_.skips(), 0, 0, 0};
+    ubo.shading_skips      = vec4<uint32>{
+        shading_parts_.skips(), ray_settings_.ambient_rays ? 1U : 0U, 0, 0
+    };
 
     uniform_buffers_[current_frame_]->copy_from_struct(ubo);
 }
