@@ -289,7 +289,7 @@ private:
     [[nodiscard]] auto trace_rays_() -> uint32;
     auto gather_light_candidates_() -> void;
     auto trace_direct_() -> void;
-    auto trace_point_lights_() -> void;
+    auto trace_point_lights_() -> bool;
     [[nodiscard]] auto tiles_lit_() const -> bool;
     [[nodiscard]] auto taa_active_(const camera& camera) const -> bool;
     [[nodiscard]] auto composite_targets_() const -> target_formats;

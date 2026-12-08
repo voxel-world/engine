@@ -91,6 +91,7 @@ public:
     ) const -> void;
     auto record_readback(vk::CommandBuffer cmd, uint32 frame) -> void;
     auto collect_stats(uint32 frame) -> void;
+    auto mark_idle() -> void;
 
     [[nodiscard]] auto get_data_layout() const -> vk::DescriptorSetLayout {
         return data_layout_;

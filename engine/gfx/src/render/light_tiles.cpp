@@ -369,4 +369,9 @@ auto light_tiles::collect_stats(
     }
 }
 
+auto light_tiles::mark_idle() -> void {
+    const vec2<uint32> tiles = light_tiles_of({extent_.width, extent_.height});
+    stats_                   = light_tile_stats{.tiles = tiles.x * tiles.y};
+}
+
 }  // namespace vw::gfx

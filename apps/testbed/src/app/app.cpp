@@ -127,6 +127,9 @@ testbed_app::testbed_app(
         traced.sun_shadows  = *rays == "on" || *rays == "sun";
         traced.ambient_rays = *rays == "on" || *rays == "ao";
     }
+    if (args.text("--sun-reach")) {
+        renderer.get_ray_settings().sun_reach = args.real("--sun-reach", 384.0F);
+    }
 
     if (const auto local = args.text("--local-light")) {
         const auto found = std::ranges::find(gfx::local_light_mode_names, *local);

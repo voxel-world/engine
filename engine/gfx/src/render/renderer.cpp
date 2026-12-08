@@ -2262,10 +2262,9 @@ auto renderer::render_deferred_(
     if (!tiled) {
         gather_light_candidates_();
     }
-    const uint32 traced = trace_rays_();
-    if (tiled) {
-        trace_point_lights_();
-    } else {
+    const uint32 traced    = trace_rays_();
+    const bool points_live = tiled && trace_point_lights_();
+    if (!tiled) {
         trace_direct_();
     }
 
@@ -2300,7 +2299,7 @@ auto renderer::render_deferred_(
                     std::clamp(ray_settings_.ao_strength, 0.0F, 1.0F),
                     direct_bounce,
                     tiled ? 1.0F : 0.0F,
-                    0.0F
+                    points_live ? 1.0F : 0.0F
                 },
             }
         );
@@ -2338,9 +2337,13 @@ auto renderer::gather_light_candidates_() -> void {
     });
 }
 
-auto renderer::trace_point_lights_() -> void {
+auto renderer::trace_point_lights_() -> bool {
     auto cmd = command_buffers_[current_frame_];
     light_tiles_->collect_stats(current_frame_);
+    if (point_light_set_->count() == 0) {
+        light_tiles_->mark_idle();
+        return false;
+    }
 
     const point_light_settings& settings = point_light_set_->get_settings();
     const light_tiles_push push          = light_tiles_push_of(
@@ -2391,6 +2394,7 @@ auto renderer::trace_point_lights_() -> void {
     gpu_timer_->end(cmd, gpu_stage::point_resolve);
 
     light_tiles_->record_readback(cmd, current_frame_);
+    return true;
 }
 
 auto renderer::trace_direct_() -> void {
@@ -2573,10 +2577,12 @@ auto renderer::trace_rays_() -> uint32 {
     graph_.run(cmd, frame_pass{.name = "ray_accumulate", .images = gathered}, [&] {
         rays_->accumulate(cmd, sets, push);
     });
+    gpu_timer_->end(cmd, gpu_stage::ray_denoise);
+    gpu_timer_->begin(cmd, gpu_stage::ray_settle);
     graph_.run(cmd, frame_pass{.name = "ray_settle", .images = settled}, [&] {
         rays_->settle(cmd, sets, push);
     });
-    gpu_timer_->end(cmd, gpu_stage::ray_denoise);
+    gpu_timer_->end(cmd, gpu_stage::ray_settle);
 
     ++ray_frame_;
     rays_fresh_ = false;
