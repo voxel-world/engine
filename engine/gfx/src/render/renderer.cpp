@@ -205,6 +205,21 @@ renderer::renderer(
             .emitters = static_emitters_->get_layout(),
         }
     );
+    direct_rays_ = std::make_unique<direct_rays>(
+        *context_,
+        deletion_queue_,
+        descriptor_pool_,
+        direct_rays_layouts{
+            .uniform    = uniform_descriptor_set_layout_,
+            .occupancy  = occupancy_->get_descriptor_set_layout(),
+            .lights     = point_lights_descriptor_set_layout_,
+            .emitters   = static_emitters_->get_layout(),
+            .candidates = light_candidates_->get_read_layout(),
+            .models     = model_rays_->get_layout(),
+        },
+        swapchain_extent_
+    );
+    track_frame_resources_();
     lighting_ = std::make_unique<lighting_pass>(
         *context_,
         descriptor_pool_,
@@ -230,6 +245,14 @@ auto renderer::bind_lighting_inputs_() -> void {
             .depth   = depth_image_view_,
             .lit     = lit_.view,
             .rays    = rays_->light().view,
+            .direct  = direct_rays_->light().view,
+        }
+    );
+    direct_rays_->bind_inputs(
+        direct_rays_inputs{
+            .depth  = depth_image_view_,
+            .normal = gbuffer_->normal().view,
+            .motion = gbuffer_->motion().view,
         }
     );
     light_candidates_->bind_inputs(
@@ -261,6 +284,7 @@ renderer::~renderer() {
 
     occupancy_view_.reset();
     lighting_.reset();
+    direct_rays_.reset();
     light_candidates_.reset();
     rays_.reset();
     model_rays_.reset();
@@ -1184,8 +1208,12 @@ auto renderer::create_color_resources() -> void {
     if (rays_ != nullptr) {
         rays_->resize(swapchain_extent_);
     }
-    taa_fresh_  = true;
-    rays_fresh_ = true;
+    if (direct_rays_ != nullptr) {
+        direct_rays_->resize(swapchain_extent_);
+    }
+    taa_fresh_    = true;
+    rays_fresh_   = true;
+    direct_fresh_ = true;
 }
 
 auto renderer::create_depth_resources() -> void {
@@ -1676,13 +1704,16 @@ auto renderer::create_descriptor_pool() -> void {
                 light_map::sampled_bindings + lighting_pass::sampled_inputs +
                 lighting_pass::ray_inputs +
                 (temporal_aa::sampled_inputs * temporal_aa::history_count) +
-                (voxel_rays::sampled_bindings * voxel_rays::history_count)
+                (voxel_rays::sampled_bindings * voxel_rays::history_count) +
+                light_candidates::sampled_inputs +
+                (direct_rays::sampled_bindings * direct_rays::history_count)
         },
         vk::DescriptorPoolSize{
             vk::DescriptorType::eStorageImage,
             lighting_pass::storage_inputs +
                 (temporal_aa::storage_outputs * temporal_aa::history_count) +
-                (voxel_rays::storage_bindings * voxel_rays::history_count)
+                (voxel_rays::storage_bindings * voxel_rays::history_count) +
+                (direct_rays::image_bindings * direct_rays::history_count)
         }
     };
 
@@ -2157,9 +2188,11 @@ auto renderer::render_deferred_(
 
     gather_light_candidates_();
     const uint32 traced = trace_rays_();
+    trace_direct_();
 
     const std::array lit{
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_read},
+        image_use{.image = direct_light_target_, .how = accesses::compute_storage_read},
         image_use{.image = depth_target_, .how = accesses::compute_sampled},
         image_use{.image = albedo_target_, .how = accesses::compute_sampled},
         image_use{.image = normal_target_, .how = accesses::compute_sampled},
@@ -2206,17 +2239,89 @@ auto renderer::gather_light_candidates_() -> void {
                 .emitters = static_emitters_->get_set(current_frame_),
             },
             light_candidates_push{
-                .frame = vec4<uint32>{
-                    swapchain_extent_.width,
-                    swapchain_extent_.height,
-                    static_cast<uint32>(frame_counter_),
-                    0
-                },
+                .frame =
+                    vec4<uint32>{
+                        swapchain_extent_.width,
+                        swapchain_extent_.height,
+                        static_cast<uint32>(frame_counter_),
+                        0
+                    },
             },
             current_frame_
         );
         gpu_timer_->end(cmd, gpu_stage::light_candidates);
     });
+}
+
+auto renderer::trace_direct_() -> void {
+    const uint32 flags = (direct_fresh_ ? direct_flags::fresh : 0U) |
+        (debug_view_ == debug_view::direct_raw ? direct_flags::raw : 0U);
+    const direct_rays_push push =
+        direct_rays_push_of(extent_of(swapchain_extent_), direct_frame_, flags);
+
+    direct_rays_->advance();
+    const direct_rays_sets sets{
+        .uniform    = descriptor_sets_[current_frame_],
+        .occupancy  = occupancy_->get_descriptor_set(current_frame_),
+        .lights     = light_sources_->get_descriptor_set(current_frame_),
+        .emitters   = static_emitters_->get_set(current_frame_),
+        .candidates = light_candidates_->get_read_set(),
+        .models     = model_rays_->get_set(current_frame_),
+    };
+    auto cmd = command_buffers_[current_frame_];
+
+    const uint32 written = direct_rays_->written_slot();
+    const uint32 read    = direct_rays_->read_slot();
+    const std::array sampled{
+        image_use{.image = depth_target_, .how = accesses::compute_sampled},
+        image_use{.image = normal_target_, .how = accesses::compute_sampled},
+        image_use{.image = motion_target_, .how = accesses::compute_sampled},
+    };
+    const std::array shaded{
+        image_use{.image = depth_target_, .how = accesses::compute_sampled},
+        image_use{.image = normal_target_, .how = accesses::compute_sampled},
+        image_use{.image = direct_raw_target_, .how = accesses::compute_storage_write},
+    };
+    const std::array gathered{
+        image_use{.image = depth_target_, .how = accesses::compute_sampled},
+        image_use{.image = normal_target_, .how = accesses::compute_sampled},
+        image_use{.image = motion_target_, .how = accesses::compute_sampled},
+        image_use{.image = direct_raw_target_, .how = accesses::compute_storage_read},
+        image_use{.image = direct_history_targets_[read], .how = accesses::compute_storage_read},
+        image_use{.image = direct_depth_targets_[read], .how = accesses::compute_storage_read},
+        image_use{
+            .image = direct_history_targets_[written], .how = accesses::compute_storage_write
+        },
+        image_use{.image = direct_depth_targets_[written], .how = accesses::compute_storage_write},
+        image_use{.image = direct_light_target_, .how = accesses::compute_storage_write},
+    };
+    const std::array settled{
+        image_use{.image = normal_target_, .how = accesses::compute_sampled},
+        image_use{.image = direct_history_targets_[written], .how = accesses::compute_storage_read},
+        image_use{.image = direct_depth_targets_[written], .how = accesses::compute_storage_read},
+        image_use{.image = direct_light_target_, .how = accesses::compute_storage_write},
+    };
+
+    gpu_timer_->begin(cmd, gpu_stage::direct_rays);
+    graph_.run(cmd, frame_pass{.name = "direct_sample", .images = sampled}, [&] {
+        direct_rays_->sample(cmd, sets, push);
+    });
+    graph_.run(cmd, frame_pass{.name = "direct_shade", .images = shaded}, [&] {
+        direct_rays_->shade(cmd, sets, push);
+    });
+    gpu_timer_->end(cmd, gpu_stage::direct_rays);
+
+    gpu_timer_->begin(cmd, gpu_stage::direct_denoise);
+    graph_.run(cmd, frame_pass{.name = "direct_accumulate", .images = gathered}, [&] {
+        direct_rays_->accumulate(cmd, sets, push);
+    });
+    graph_.run(cmd, frame_pass{.name = "direct_settle", .images = settled}, [&] {
+        direct_rays_->settle(cmd, sets, push);
+    });
+    gpu_timer_->end(cmd, gpu_stage::direct_denoise);
+
+    ++direct_frame_;
+    direct_fresh_ = false;
 }
 
 auto renderer::trace_rays_() -> uint32 {
@@ -2494,6 +2599,20 @@ auto renderer::track_frame_resources_() -> void {
             graph_.add_image(rays_->history_depth(slot).image, vk::ImageAspectFlagBits::eColor);
     }
     ray_light_target_ = graph_.add_image(rays_->light().image, vk::ImageAspectFlagBits::eColor);
+    if (direct_rays_ != nullptr) {
+        direct_raw_target_ =
+            graph_.add_image(direct_rays_->raw().image, vk::ImageAspectFlagBits::eColor);
+        for (uint32 slot = 0; slot < direct_rays::history_count; ++slot) {
+            direct_history_targets_[slot] = graph_.add_image(
+                direct_rays_->history(slot).image, vk::ImageAspectFlagBits::eColor
+            );
+            direct_depth_targets_[slot] = graph_.add_image(
+                direct_rays_->history_depth(slot).image, vk::ImageAspectFlagBits::eColor
+            );
+        }
+        direct_light_target_ =
+            graph_.add_image(direct_rays_->light().image, vk::ImageAspectFlagBits::eColor);
+    }
     for (uint32 slot = 0; slot < temporal_aa::history_count; ++slot) {
         history_targets_[slot] =
             graph_.add_image(taa_->history(slot).image, vk::ImageAspectFlagBits::eColor);

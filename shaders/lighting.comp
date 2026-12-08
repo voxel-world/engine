@@ -33,6 +33,7 @@ layout(set = 1, binding = 3) uniform sampler2D gMotion;
 layout(set = 1, binding = 4) uniform sampler2D gDepth;
 layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D scene;
 layout(set = 1, binding = 6) uniform sampler2D rayLight;
+layout(set = 1, binding = 7) uniform sampler2D directLight;
 
 layout(push_constant) uniform LightingPush {
     vec4 sky;
@@ -59,6 +60,8 @@ const uint VIEW_SOURCE_LIGHT      = 15u;
 const uint VIEW_EMITTER_ESTIMATE  = 16u;
 const uint VIEW_EMITTER_EXACT     = 17u;
 const uint VIEW_LIGHT_CANDIDATES  = 18u;
+const uint VIEW_DIRECT_LIGHT      = 19u;
+const uint VIEW_DIRECT_RAW        = 20u;
 
 const int EMITTER_ESTIMATE_SAMPLES = 16;
 
@@ -140,6 +143,10 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     vec3 fragPos   = ubo.viewPos + (mat3(ubo.inverse_view) * eyeTo);
     float viewDepth = -eyeTo.z;
 
+    if (ubo.debug_view == VIEW_DIRECT_LIGHT || ubo.debug_view == VIEW_DIRECT_RAW) {
+        vec3 direct = texelFetch(directLight, pixel, 0).rgb;
+        return shown(vec3(1.0) - exp(-direct * 4.0));
+    }
     if (ubo.debug_view == VIEW_LIGHT_CANDIDATES) {
         return shown(candidateEstimate(lightCandidatePoint(fragPos * ubo.light_grid.w, normal), normal));
     }

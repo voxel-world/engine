@@ -49,6 +49,7 @@ struct lighting_inputs {
     vk::ImageView depth;
     vk::ImageView lit;
     vk::ImageView rays;
+    vk::ImageView direct;
 };
 
 class lighting_pass final {
@@ -56,7 +57,7 @@ public:
     static constexpr uint32 group_size     = 8;
     static constexpr uint32 sampled_inputs = 5;
     static constexpr uint32 storage_inputs = 1;
-    static constexpr uint32 ray_inputs     = 1;
+    static constexpr uint32 ray_inputs     = 2;
 
     lighting_pass(
         vulkan_context& context, vk::DescriptorPool descriptor_pool, const lighting_layouts& layouts

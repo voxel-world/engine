@@ -83,6 +83,7 @@ target_sources(vw_gfx
             src/render/light_candidates.cppm
             src/render/temporal_aa.cppm
             src/render/voxel_rays.cppm
+            src/render/direct_rays.cppm
             src/render/model_ray_set.cppm
             src/render/frame_probe.cppm
             src/render/cull_pipeline.cppm
@@ -149,6 +150,7 @@ target_sources(vw_gfx
         src/render/light_candidates.cpp
         src/render/temporal_aa.cpp
         src/render/voxel_rays.cpp
+        src/render/direct_rays.cpp
         src/render/model_ray_set.cpp
         src/render/frame_probe.cpp
         src/render/cull_pipeline.cpp

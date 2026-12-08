@@ -27,7 +27,6 @@ const uint RAYS_SPATIAL = 1u << 4u;
 const uint RAYS_SUN_IDLE  = 1u << 5u;
 const uint RAYS_SUN_FRESH = 1u << 6u;
 
-const float RAY_SKY_DISTANCE = 65504.0;
 const float RAY_SUN_KEPT      = -1.0;
 const float RAY_SUN_SKIPPED   = -2.0;
 
@@ -53,50 +52,4 @@ ivec2 aoPixelOf(ivec2 cell, uint frame) {
     return min(pixel, ivec2(push.extent.xy) - 1);
 }
 
-struct RaySurface {
-    bool present;
-    vec3 voxels;
-    vec3 normal;
-    float viewDepth;
-    uint rayFlags;
-};
-
-RaySurface raySurfaceAt(ivec2 pixel) {
-    float depth = texelFetch(depthMap, pixel, 0).r;
-    if (depth <= 0.0) {
-        return RaySurface(false, vec3(0.0), vec3(0.0, 1.0, 0.0), RAY_SKY_DISTANCE, 0u);
-    }
-
-    vec4 packed  = texelFetch(normalMap, pixel, 0);
-    vec3 eyeTo   = eyeOffsetOf(pixel, depth, push.extent.xy);
-    vec3 world   = ubo.viewPos + (mat3(ubo.inverse_view) * eyeTo);
-    vec3 normal  = decodeNormal(packed.xy);
-    uint flags   = uint(round(packed.w * GBUFFER_RAY_STEPS));
-    return RaySurface(true, voxelsFromWorld(world), normal, -eyeTo.z, flags);
-}
-
-float markedDepth(RaySurface surface) {
-    return (surface.rayFlags & RAY_OFF_GRID) != 0u ? -surface.viewDepth : surface.viewDepth;
-}
-
-bool sameKind(float marked, float other) {
-    return other != 0.0 && ((marked < 0.0) == (other < 0.0));
-}
-
-bool historyHolds(float stored, float marked, float expects, float slack) {
-    return sameKind(marked, stored) && abs(abs(stored) - expects) <= (slack * expects);
-}
-
-vec3 eyeAtDepth(ivec2 pixel, float viewDepth) {
-    vec2 ndc = (((vec2(pixel) + 0.5) / vec2(push.extent.xy)) * 2.0 - 1.0) - ubo.jitter.xy;
-    vec4 ray = ubo.inverse_projection * vec4(ndc, 0.0, 1.0);
-    if (ubo.proj[3][3] > 0.5) {
-        return vec3(ray.xy / ray.w, -viewDepth);
-    }
-    return vec3(ray.xy / -ray.z, -1.0) * viewDepth;
-}
-
-float voxelFootprint(float viewDepth) {
-    float span = ubo.proj[3][3] > 0.5 ? 1.0 : viewDepth;
-    return span * ubo.light_grid.w * 2.0 / (abs(ubo.proj[1][1]) * float(push.extent.y));
-}
+#include "ray_surface.glsl"

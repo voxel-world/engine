@@ -101,7 +101,7 @@
 | Набор | C++ | GLSL |
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
-| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight` |
+| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays` (`eGeneral`, выборка), 7 прямой свет `lighting_inputs::direct` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight`, `directLight` |
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра (`lighting_sets::occupancy`) | `occupancy.glsl` с `OCCUPANCY_SET 2`; `lightFieldSolid` |
 | 3 | набор источников и пятен | `world_lighting.glsl`, `light_pool.glsl` |
 | 4 | `static_emitter_set::get_set` кадра (`lighting_sets::emitters`) | `light_tree.glsl` с `LIGHT_TREE_SET 4` |
@@ -181,6 +181,23 @@
   поднимается после изменения размера, прямого прохода и кадра без лучей.
 - **Если разошлись:** тень сдвинута или в полосах по пикселям, AO сеткой 2×2,
   шлейфы тени за движущейся камерой.
+
+## Прямой свет
+
+| Набор | C++ | GLSL |
+|---|---|---|
+| 0 | кадровый uniform | `UniformBufferObject` |
+| 1 | `direct_rays::sets_[written]`: 0 глубина, 1 нормаль, 2 движение, 3 сырое, 4–5 история и глубина прошлого слота, 6–7 текущего (выборка); 8 сырое, 9 история, 10 глубина, 11 итог (`rgba16f`, запись); 12 резервуары прошлого кадра, 13 временные, 14 итоговые | `direct_frame.glsl` |
+| 2 | занятость кадра | `occupancy.glsl` с `OCCUPANCY_SET 2` |
+| 3 | набор источников и пятен | `light_pool.glsl` |
+| 4 | дерево излучателей | `light_tree.glsl` |
+| 5 | `light_candidates::get_read_set` | `light_candidates.glsl` |
+| 6 | `model_ray_set::get_set` кадра | `model_rays.glsl` с `MODEL_RAYS_SET 6` |
+| push | `direct_rays_push` (32 байта): `extent` (ширина, высота, кадр, флаги `direct_flags`), `tune` (кадры истории, радиус соседей в ячейках, число соседей, начальные выборки) | `DirectPush` |
+
+Общие функции поверхности и плоскости (`raySurfaceAt`, `markedDepth`, `planeOf`,
+`planeWeight`) лежат в `ray_surface.glsl` и ожидают в шейдере `depthMap`, `normalMap` и
+`push.extent`; их подключают `ray_frame.glsl` и `direct_frame.glsl`.
 
 ## Наборы и вершинный вход
 

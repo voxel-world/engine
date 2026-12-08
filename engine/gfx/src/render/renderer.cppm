@@ -281,6 +281,7 @@ private:
     auto resolve_taa_(bool active) -> void;
     [[nodiscard]] auto trace_rays_() -> uint32;
     auto gather_light_candidates_() -> void;
+    auto trace_direct_() -> void;
     [[nodiscard]] auto taa_active_(const camera& camera) const -> bool;
     [[nodiscard]] auto composite_targets_() const -> target_formats;
     auto cover_swapchain_() -> void;
@@ -391,6 +392,10 @@ private:
     std::array<image_handle, voxel_rays::history_count> ray_history_targets_{};
     std::array<image_handle, voxel_rays::history_count> ray_depth_targets_{};
     image_handle ray_light_target_;
+    image_handle direct_raw_target_;
+    std::array<image_handle, direct_rays::history_count> direct_history_targets_{};
+    std::array<image_handle, direct_rays::history_count> direct_depth_targets_{};
+    image_handle direct_light_target_;
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
     buffer_handle draw_lists_;
@@ -470,6 +475,9 @@ private:
     bool motion_primed_ = false;
     std::unique_ptr<lighting_pass> lighting_;
     std::unique_ptr<light_candidates> light_candidates_;
+    std::unique_ptr<direct_rays> direct_rays_;
+    uint32 direct_frame_ = 0;
+    bool direct_fresh_   = true;
     std::unique_ptr<temporal_aa> taa_;
     taa_settings taa_settings_;
     render_target lit_;

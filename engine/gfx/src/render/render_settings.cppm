@@ -192,9 +192,11 @@ enum class debug_view : uint32 {
     emitter_estimate,
     emitter_exact,
     light_candidates,
+    direct_light,
+    direct_raw,
 };
 
-inline constexpr std::array<std::string_view, 19> debug_view_names{
+inline constexpr std::array<std::string_view, 21> debug_view_names{
     "off",
     "ambient occlusion",
     "normals",
@@ -214,9 +216,11 @@ inline constexpr std::array<std::string_view, 19> debug_view_names{
     "emitter estimate",
     "emitter exact",
     "light candidates",
+    "direct light",
+    "direct raw",
 };
 
-static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::light_candidates) + 1);
+static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::direct_raw) + 1);
 
 inline constexpr float32 overdraw_view_full_scale = 8.0f;
 

@@ -20,38 +20,14 @@ const int AO_TAPS               = 6;
 const float SUN_RADIUS_MOST     = 16.0;
 const float SETTLED_FRAMES      = 8.0;
 const float GOLDEN_ANGLE        = 2.39996323;
-const float PLANE_SLACK         = 1.5;
-const float PLANE_FLOOR         = 0.05;
 const float SUN_UNDECIDED       = 0.02;
 const float AO_RADIUS           = 2.0;
 const float SUN_TURNED          = 0.98;
 const float SUN_TURNED_FRAMES   = 4.0;
 const float SUN_SAME_FACE       = 0.9;
 
-struct Plane {
-    vec3 eye;
-    vec3 normal;
-    float slack;
-    float marked;
-};
-
 bool flagged(uint flag) {
     return (rayFlagsSet() & flag) != 0u;
-}
-
-Plane planeOf(ivec2 pixel, float marked, vec3 worldNormal) {
-    float viewDepth = abs(marked);
-    float footprint = voxelFootprint(viewDepth);
-    float slack     = ((footprint * PLANE_SLACK) + PLANE_FLOOR) / ubo.light_grid.w;
-    return Plane(eyeAtDepth(pixel, viewDepth), mat3(ubo.view) * worldNormal, slack, marked);
-}
-
-float planeWeight(Plane plane, ivec2 pixel, float marked) {
-    if (!sameKind(plane.marked, marked)) {
-        return 0.0;
-    }
-    float apart = abs(dot(plane.normal, eyeAtDepth(pixel, abs(marked)) - plane.eye));
-    return clamp(1.0 - (apart / plane.slack), 0.0, 1.0);
 }
 
 vec2 traceAmbient(ivec2 pixel, Plane plane) {
