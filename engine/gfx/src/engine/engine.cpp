@@ -650,7 +650,7 @@ auto engine::write_bench_report_(
     std::format_to(
         std::back_inserter(report_text),
         "  point rays: {} lit, {} by rock, {} by models; {} occupancy steps ({} on lit rays); "
-        "{} model nodes, {} volumes tested, {} entered\n",
+        "{} model nodes, {} volumes tested, {} entered; shadow maps ({}, side {}, {} built): {} reads, {} unlike rays\n",
         tiles.lit_rays,
         tiles.rock_rays,
         tiles.model_rays,
@@ -658,7 +658,12 @@ auto engine::write_bench_report_(
         tiles.lit_steps,
         tiles.model_nodes,
         tiles.model_tests,
-        tiles.model_entries
+        tiles.model_entries,
+        renderer_->get_light_shadow_name(),
+        renderer_->get_light_shadow_side(),
+        renderer_->get_light_shadow_builds(),
+        tiles.map_reads,
+        tiles.map_wrong
     );
 
     const auto& cull = renderer_->get_stats().combined_buffers.chunk_cull;
@@ -757,7 +762,13 @@ auto engine::write_bench_report_(
         .value("lit_steps", tiles.lit_steps)
         .value("model_nodes", tiles.model_nodes)
         .value("model_tests", tiles.model_tests)
-        .value("model_entries", tiles.model_entries);
+        .value("model_entries", tiles.model_entries)
+        .value("shadows", renderer_->get_light_shadow_name())
+        .value("shadow_side", static_cast<uint64>(renderer_->get_light_shadow_side()))
+        .value("shadow_builds", static_cast<uint64>(renderer_->get_light_shadow_builds()))
+        .value("shadow_bytes", static_cast<uint64>(renderer_->get_light_shadow_bytes()))
+        .value("map_reads", tiles.map_reads)
+        .value("map_wrong", tiles.map_wrong);
     for (uint32 bucket = 0; bucket < light_bucket_count; ++bucket) {
         lights.value(
             std::format("tiles_from_{}", light_bucket_floor(bucket)),

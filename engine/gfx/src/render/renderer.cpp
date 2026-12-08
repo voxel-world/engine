@@ -229,6 +229,17 @@ renderer::renderer(
         swapchain_extent_
     );
     light_tiles_->bind_lights(point_light_set_->get_buffer());
+    light_shadow_maps_ = std::make_unique<light_shadow_maps>(
+        *context_,
+        deletion_queue_,
+        descriptor_pool_,
+        light_shadow_layouts{
+            .uniform   = uniform_descriptor_set_layout_,
+            .tiles     = light_tiles_->get_data_layout(),
+            .occupancy = occupancy_->get_descriptor_set_layout(),
+            .models    = model_rays_->get_layout(),
+        }
+    );
     point_lights_ = std::make_unique<point_lights>(
         *context_,
         descriptor_pool_,
@@ -237,6 +248,7 @@ renderer::renderer(
             .tiles     = light_tiles_->get_data_layout(),
             .occupancy = occupancy_->get_descriptor_set_layout(),
             .models    = model_rays_->get_layout(),
+            .shadows   = light_shadow_maps_->get_layout(),
         },
         swapchain_extent_
     );
@@ -309,6 +321,7 @@ renderer::~renderer() {
     occupancy_view_.reset();
     lighting_.reset();
     point_lights_.reset();
+    light_shadow_maps_.reset();
     light_tiles_.reset();
     point_light_set_.reset();
     direct_rays_.reset();
@@ -625,6 +638,16 @@ auto renderer::tiles_lit_() const -> bool {
     return point_light_set_->get_settings().mode == local_light_mode::tiles;
 }
 
+auto renderer::get_light_shadow_name() const -> std::string_view {
+    return light_shadow_mode_names[static_cast<std::size_t>(
+        point_light_set_->get_settings().shadows.mode
+    )];
+}
+
+auto renderer::get_light_shadow_bytes() const -> uint64 {
+    return light_shadow_maps_ ? static_cast<uint64>(light_shadow_maps_->get_bytes()) : 0U;
+}
+
 auto renderer::get_light_candidate_stats() const -> light_candidate_stats {
     return light_candidates_ ? light_candidates_->get_stats() : light_candidate_stats{};
 }
@@ -892,6 +915,7 @@ auto renderer::render(
 
         gpu_timer_->end(cmd, gpu_stage::light_cull);
     });
+    build_light_shadows_(cmd);
 
     stats_.timing.compute_cull_ms = measure_ms([&] {
         gpu_timer_->begin(cmd, gpu_stage::compute_cull);
@@ -2338,6 +2362,72 @@ auto renderer::gather_light_candidates_() -> void {
     });
 }
 
+auto renderer::build_light_shadows_(
+    vk::CommandBuffer cmd
+) -> void {
+    constexpr int32 chunk_voxels         = occupancy_clipmap_layout::chunk_voxels;
+    const point_light_settings& settings = point_light_set_->get_settings();
+    const std::span<const model_ray_entry> models = model_rays_->get_entries();
+    light_shadow_side_                   = 0;
+    light_shadow_builds_                 = 0;
+    if (!tiles_lit_() || settings.shadows.mode == light_shadow_mode::rays ||
+        point_light_set_->count() == 0) {
+        light_shadow_cache_.forget();
+        light_shadow_models_.assign(models.begin(), models.end());
+        return;
+    }
+
+    float32 widest = 0.0F;
+    light_shadow_keys_.clear();
+    for (const gpu_point_light& light : point_light_set_->mirror()) {
+        widest = std::max(widest, light.range);
+        light_shadow_keys_.push_back(
+            {.position = light.position, .range = light.range, .skip_model = light.skip_model}
+        );
+    }
+    light_shadow_side_ = light_shadow_side(widest, settings.shadows);
+
+    const vec3i base   = occupancy_->centre_chunk();
+    const vec3f offset = vec3f{base * chunk_voxels};
+    light_shadow_dirty_.clear();
+    for (const packed_change& packed : occupancy_->packed_changes()) {
+        const vec3f low = vec3f{packed.change.chunk * chunk_voxels};
+        light_shadow_box box{.low = low, .high = low + vec3f{static_cast<float32>(chunk_voxels)}};
+        if (packed.change.whole_column) {
+            box.low.y  = -std::numeric_limits<float32>::max();
+            box.high.y = std::numeric_limits<float32>::max();
+        }
+        light_shadow_dirty_.push_back(box);
+    }
+    light_shadow_moved_models(light_shadow_models_, models, offset, light_shadow_dirty_);
+    light_shadow_models_.assign(models.begin(), models.end());
+
+    const light_shadow_plan* plan =
+        &light_shadow_cache_.plan(light_shadow_keys_, light_shadow_side_, base, light_shadow_dirty_);
+    if (light_shadow_maps_->grow(plan->capacity, light_shadow_side_)) {
+        light_shadow_cache_.forget();
+        plan = &light_shadow_cache_.plan(
+            light_shadow_keys_, light_shadow_side_, base, light_shadow_dirty_
+        );
+    }
+    light_shadow_builds_ = static_cast<uint32>(plan->builds.size());
+
+    gpu_timer_->begin(cmd, gpu_stage::light_shadows);
+    light_shadow_maps_->record(
+        cmd,
+        light_shadow_sets{
+            .uniform   = descriptor_sets_[current_frame_],
+            .tiles     = light_tiles_->get_data_set(),
+            .occupancy = occupancy_->get_descriptor_set(current_frame_),
+            .models    = model_rays_->get_set(current_frame_),
+        },
+        *plan,
+        light_shadow_side_,
+        current_frame_
+    );
+    gpu_timer_->end(cmd, gpu_stage::light_shadows);
+}
+
 auto renderer::trace_point_lights_() -> bool {
     auto cmd = command_buffers_[current_frame_];
     light_tiles_->collect_stats(current_frame_);
@@ -2347,7 +2437,7 @@ auto renderer::trace_point_lights_() -> bool {
     }
 
     const point_light_settings& settings = point_light_set_->get_settings();
-    const light_tiles_push push          = light_tiles_push_of(
+    light_tiles_push push                = light_tiles_push_of(
         extent_of(swapchain_extent_),
         point_light_set_->mask_words(),
         point_light_set_->count(),
@@ -2355,6 +2445,12 @@ auto renderer::trace_point_lights_() -> bool {
         settings.half_resolution ? point_lights::visibility_scale : 1U,
         settings.min_contribution
     );
+    push.shadow = vec4<uint32>{
+        light_shadow_side_ == 0 ? 0U : static_cast<uint32>(settings.shadows.mode),
+        light_shadow_side_,
+        0,
+        0,
+    };
 
     const std::array tiled{
         image_use{.image = depth_target_, .how = accesses::compute_sampled},
@@ -2384,6 +2480,7 @@ auto renderer::trace_point_lights_() -> bool {
         .tiles     = light_tiles_->get_data_set(),
         .occupancy = occupancy_->get_descriptor_set(current_frame_),
         .models    = model_rays_->get_set(current_frame_),
+        .shadows   = light_shadow_maps_->get_set(current_frame_),
     };
     gpu_timer_->begin(cmd, gpu_stage::point_lights);
     graph_.run(cmd, frame_pass{.name = "point lights", .images = shaded}, [&] {

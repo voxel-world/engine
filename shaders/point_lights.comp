@@ -25,6 +25,35 @@ layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D pointVisibilityO
 #include "ray_surface.glsl"
 #include "point_shadow.glsl"
 
+#define LIGHT_SHADOW_SET 5
+#include "light_shadow_maps.glsl"
+
+const uint POINT_SHADOWS_RAYS  = 0u;
+const uint POINT_SHADOWS_MAPS  = 1u;
+const uint POINT_SHADOWS_CHECK = 2u;
+
+uint pointMapRays  = 0u;
+uint pointMapWrong = 0u;
+
+float pointVisible(RaySurface surface, PointLight source, uint light) {
+    uint mode = push.shadow.x;
+    if (mode == POINT_SHADOWS_RAYS) {
+        return pointShadowed(surface, source.position, source.skipModel) ? 0.0 : 1.0;
+    }
+    vec3 lamp    = source.position - vec3(ubo.occupancy_base.xyz * 64);
+    VoxelRay ray = voxelRayFrom(surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w,
+                                surface.rayFlags);
+    float mapped = lightShadowVisible(light, push.shadow.y, lamp, surface.voxels, surface.normal,
+                                      ray.origin, ray.skip);
+    ++pointMapRays;
+    if (mode == POINT_SHADOWS_MAPS) {
+        return mapped;
+    }
+    float traced   = pointShadowed(surface, source.position, source.skipModel) ? 0.0 : 1.0;
+    pointMapWrong += (mapped >= 0.5) != (traced >= 0.5) ? 1u : 0u;
+    return traced;
+}
+
 const uint POINT_MOST_TRACED = 4u;
 
 shared uint groupRays;
@@ -51,9 +80,7 @@ PointShade shadeEvery(RaySurface surface, vec3 point, uint tile) {
             }
             shade.all += arriving;
             ++shade.rays;
-            if (!pointShadowed(surface, source.position, source.skipModel)) {
-                shade.lit += arriving;
-            }
+            shade.lit += arriving * pointVisible(surface, source, (word << 5u) + bit);
         }
     }
     return shade;
@@ -98,9 +125,7 @@ PointShade shadeStrongest(RaySurface surface, vec3 point, uint tile, uint most) 
         PointLight source = pointLights.items[picked[i]];
         vec3 arriving     = source.radiance * pointLightGeometry(source, point, surface.normal);
         traced += arriving;
-        if (!pointShadowed(surface, source.position, source.skipModel)) {
-            shade.lit += arriving;
-        }
+        shade.lit += arriving * pointVisible(surface, source, picked[i]);
     }
     shade.rays = kept;
 
@@ -152,7 +177,8 @@ void main() {
         atomicAdd(groupRays, rays);
         uint stats[LIGHT_COUNTER_STATS] = uint[](pointRaysLit, pointRaysRock, pointRaysModel, pointRaySteps,
                                                  pointRayLitSteps, modelRayNodesVisited,
-                                                 modelRayVolumesTested, modelRayVolumesEntered);
+                                                 modelRayVolumesTested, modelRayVolumesEntered,
+                                                 pointMapRays, pointMapWrong);
         for (uint i = 0u; i < LIGHT_COUNTER_STATS; ++i) {
             if (stats[i] != 0u) {
                 atomicAdd(groupStats[i], stats[i]);

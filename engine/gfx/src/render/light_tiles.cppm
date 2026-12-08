@@ -29,7 +29,7 @@ inline constexpr uint32 most      = 2;
 inline constexpr uint32 tiles     = 3;
 inline constexpr uint32 buckets   = 4;
 inline constexpr uint32 first_ray = buckets + light_bucket_count;
-inline constexpr uint32 ray_stats = 8;
+inline constexpr uint32 ray_stats = 10;
 inline constexpr uint32 count     = first_ray + ray_stats;
 
 }  // namespace light_counter
@@ -38,11 +38,13 @@ struct light_tiles_push {
     alignas(16) vec4<uint32> extent;
     alignas(16) vec4<uint32> lights;
     alignas(16) vec4f tune;
+    alignas(16) vec4<uint32> shadow;
 };
 
 static_assert(offsetof(light_tiles_push, lights) == 16);
 static_assert(offsetof(light_tiles_push, tune) == 32);
-static_assert(sizeof(light_tiles_push) == 48);
+static_assert(offsetof(light_tiles_push, shadow) == 48);
+static_assert(sizeof(light_tiles_push) == 64);
 
 struct light_tile_stats {
     uint32 tiles     = 0;
@@ -58,6 +60,8 @@ struct light_tile_stats {
     uint64 model_nodes   = 0;
     uint64 model_tests   = 0;
     uint64 model_entries = 0;
+    uint64 map_reads     = 0;
+    uint64 map_wrong     = 0;
 };
 
 [[nodiscard]] auto light_tiles_of(vec2<uint32> extent) -> vec2<uint32>;

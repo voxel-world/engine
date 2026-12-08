@@ -8,7 +8,7 @@ const uint LIGHT_COUNTER_TILES     = 3u;
 const uint LIGHT_COUNTER_BUCKETS   = 4u;
 const uint LIGHT_BUCKET_COUNT      = 8u;
 const uint LIGHT_COUNTER_FIRST_STAT = LIGHT_COUNTER_BUCKETS + LIGHT_BUCKET_COUNT;
-const uint LIGHT_COUNTER_STATS      = 8u;
+const uint LIGHT_COUNTER_STATS      = 10u;
 
 struct PointLight {
     vec3 position;
@@ -17,10 +17,12 @@ struct PointLight {
     uint skipModel;
 };
 
+#ifndef LIGHT_TILES_OWN_PUSH
 layout(push_constant) uniform LightTilesPush {
     uvec4 extent;
     uvec4 lights;
     vec4 tune;
+    uvec4 shadow;
 } push;
 
 uint lightTileWords() {
@@ -30,6 +32,7 @@ uint lightTileWords() {
 uint lightTileIndex(ivec2 pixel) {
     return (uint(pixel.y) / LIGHT_TILE_SIZE) * push.extent.z + (uint(pixel.x) / LIGHT_TILE_SIZE);
 }
+#endif
 
 uint lightBucketOf(uint count) {
     return count == 0u ? 0u : min(findMSB(count) + 1u, LIGHT_BUCKET_COUNT - 1u);
@@ -67,7 +70,7 @@ float pointLightGeometry(PointLight light, vec3 point, vec3 normal) {
 
 const vec3 POINT_LIGHT_LUMA = vec3(0.2126, 0.7152, 0.0722);
 
-#ifdef LIGHT_TILES_SET
+#if defined(LIGHT_TILES_SET) && !defined(LIGHT_TILES_OWN_PUSH)
 bool lightTileEmpty(uint tile) {
     uint words = lightTileWords();
     uint any   = 0u;

@@ -376,6 +376,8 @@ auto light_tiles::collect_stats(
     stats_.model_nodes   = ray[5];
     stats_.model_tests   = ray[6];
     stats_.model_entries = ray[7];
+    stats_.map_reads     = ray[8];
+    stats_.map_wrong     = ray[9];
 }
 
 auto light_tiles::mark_idle() -> void {

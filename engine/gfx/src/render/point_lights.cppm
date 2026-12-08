@@ -18,6 +18,7 @@ struct point_lights_layouts {
     vk::DescriptorSetLayout tiles;
     vk::DescriptorSetLayout occupancy;
     vk::DescriptorSetLayout models;
+    vk::DescriptorSetLayout shadows;
 };
 
 struct point_lights_sets {
@@ -25,6 +26,7 @@ struct point_lights_sets {
     vk::DescriptorSet tiles;
     vk::DescriptorSet occupancy;
     vk::DescriptorSet models;
+    vk::DescriptorSet shadows;
 };
 
 class point_lights final {

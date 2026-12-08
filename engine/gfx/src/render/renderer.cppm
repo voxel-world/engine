@@ -201,6 +201,14 @@ public:
     [[nodiscard]] auto get_point_light_stats() const -> point_light_stats;
     [[nodiscard]] auto get_light_tile_stats() const -> light_tile_stats;
     [[nodiscard]] auto get_local_light_name() const -> std::string_view;
+    [[nodiscard]] auto get_light_shadow_name() const -> std::string_view;
+    [[nodiscard]] auto get_light_shadow_side() const -> uint32 {
+        return light_shadow_side_;
+    }
+    [[nodiscard]] auto get_light_shadow_bytes() const -> uint64;
+    [[nodiscard]] auto get_light_shadow_builds() const -> uint32 {
+        return light_shadow_builds_;
+    }
 
     [[nodiscard]] auto get_mesh_pool() -> mesh_pool& {
         return mesh_pool_;
@@ -289,6 +297,7 @@ private:
     [[nodiscard]] auto trace_rays_() -> uint32;
     auto gather_light_candidates_() -> void;
     auto trace_direct_() -> void;
+    auto build_light_shadows_(vk::CommandBuffer cmd) -> void;
     auto trace_point_lights_() -> bool;
     [[nodiscard]] auto tiles_lit_() const -> bool;
     [[nodiscard]] auto taa_active_(const camera& camera) const -> bool;
@@ -489,6 +498,13 @@ private:
     std::unique_ptr<direct_rays> direct_rays_;
     std::unique_ptr<point_light_set> point_light_set_;
     std::unique_ptr<light_tiles> light_tiles_;
+    std::unique_ptr<light_shadow_maps> light_shadow_maps_;
+    uint32 light_shadow_side_ = 0;
+    light_shadow_cache light_shadow_cache_;
+    std::vector<light_shadow_key> light_shadow_keys_;
+    std::vector<light_shadow_box> light_shadow_dirty_;
+    std::vector<model_ray_entry> light_shadow_models_;
+    uint32 light_shadow_builds_ = 0;
     std::unique_ptr<point_lights> point_lights_;
     uint32 direct_frame_       = 0;
     bool direct_fresh_         = true;

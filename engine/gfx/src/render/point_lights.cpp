@@ -68,7 +68,7 @@ point_lights::point_lights(
     );
 
     const std::array set_layouts{
-        layouts.uniform, set_layout_, layouts.tiles, layouts.occupancy, layouts.models
+        layouts.uniform, set_layout_, layouts.tiles, layouts.occupancy, layouts.models, layouts.shadows
     };
     const vk::PushConstantRange push_range{
         .stageFlags = vk::ShaderStageFlagBits::eCompute,
@@ -204,7 +204,7 @@ auto point_lights::bind_(
         vk::PipelineBindPoint::eCompute,
         layout_,
         0,
-        {sets.uniform, set_, sets.tiles, sets.occupancy, sets.models},
+        {sets.uniform, set_, sets.tiles, sets.occupancy, sets.models, sets.shadows},
         nullptr
     );
     cmd.pushConstants(

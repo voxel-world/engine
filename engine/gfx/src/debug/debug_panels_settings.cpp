@@ -301,6 +301,11 @@ auto debug_window::render_lights_panel() -> void {
             points.max_rays = static_cast<uint32>(most_rays);
         }
         ImGui::Checkbox("half-resolution shadows", &points.half_resolution);
+        int shadows = static_cast<int>(points.shadows.mode);
+        if (ImGui::Combo("shadows", &shadows, "rays\0maps\0check\0")) {
+            points.shadows.mode = static_cast<light_shadow_mode>(shadows);
+        }
+        ImGui::SliderFloat("shadow texel", &points.shadows.texel, 0.0625F, 1.0F, "%.3f");
         ImGui::SliderFloat("faintest", &points.min_contribution, 0.0F, 0.05F, "%.4f");
         const point_light_stats chosen = renderer.get_point_light_stats();
         const light_tile_stats tiles   = renderer.get_light_tile_stats();
