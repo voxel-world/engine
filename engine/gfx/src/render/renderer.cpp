@@ -299,6 +299,7 @@ auto renderer::bind_lighting_inputs_() -> void {
             .depth  = depth_image_view_,
             .normal = gbuffer_->normal().view,
             .motion = gbuffer_->motion().view,
+            .local  = point_lights_->light().view,
         }
     );
     taa_->bind_inputs(
@@ -2287,8 +2288,10 @@ auto renderer::render_deferred_(
     if (!tiled) {
         gather_light_candidates_();
     }
-    const uint32 traced    = trace_rays_();
     const bool points_live = tiled && trace_point_lights_();
+    const bool sampled     = points_live &&
+        point_light_set_->get_settings().shadows.mode == light_shadow_mode::sampled;
+    const uint32 traced = trace_rays_(sampled);
     if (!tiled) {
         trace_direct_();
     }
@@ -2324,7 +2327,7 @@ auto renderer::render_deferred_(
                     std::clamp(ray_settings_.ao_strength, 0.0F, 1.0F),
                     direct_bounce,
                     tiled ? 1.0F : 0.0F,
-                    points_live ? 1.0F : 0.0F
+                    sampled ? 2.0F : points_live ? 1.0F : 0.0F
                 },
             }
         );
@@ -2371,6 +2374,7 @@ auto renderer::build_light_shadows_(
     light_shadow_side_                   = 0;
     light_shadow_builds_                 = 0;
     if (!tiles_lit_() || settings.shadows.mode == light_shadow_mode::rays ||
+        settings.shadows.mode == light_shadow_mode::sampled ||
         point_light_set_->count() == 0) {
         light_shadow_cache_.forget();
         light_shadow_models_.assign(models.begin(), models.end());
@@ -2437,20 +2441,22 @@ auto renderer::trace_point_lights_() -> bool {
     }
 
     const point_light_settings& settings = point_light_set_->get_settings();
+    const bool sampled = settings.shadows.mode == light_shadow_mode::sampled;
     light_tiles_push push                = light_tiles_push_of(
         extent_of(swapchain_extent_),
         point_light_set_->mask_words(),
         point_light_set_->count(),
         settings.max_rays,
-        settings.half_resolution ? point_lights::visibility_scale : 1U,
+        settings.half_resolution && !sampled ? point_lights::visibility_scale : 1U,
         settings.min_contribution
     );
     push.shadow = vec4<uint32>{
-        light_shadow_side_ == 0 ? 0U : static_cast<uint32>(settings.shadows.mode),
+        sampled || light_shadow_side_ != 0 ? static_cast<uint32>(settings.shadows.mode) : 0U,
         light_shadow_side_,
-        0,
-        0,
+        ray_frame_,
+        std::clamp<uint32>(std::bit_floor(std::max(settings.shadows.sampled_every, 1U)), 1U, 4U),
     };
+    push.lights.w = sampled ? 1U : 0U;
 
     const std::array tiled{
         image_use{.image = depth_target_, .how = accesses::compute_sampled},
@@ -2584,7 +2590,9 @@ auto renderer::trace_direct_() -> void {
     direct_fresh_ = false;
 }
 
-auto renderer::trace_rays_() -> uint32 {
+auto renderer::trace_rays_(
+    bool local
+) -> uint32 {
     const vec3f radiance = directional_radiance(directional_light_settings_);
     const vec3f toward   = -directional_light_settings_.direction;
 
@@ -2599,6 +2607,9 @@ auto renderer::trace_rays_() -> uint32 {
         .frame         = ray_frame_,
     };
     voxel_rays_push push = voxel_rays_push_of(ray_settings_, frame, extent_of(swapchain_extent_));
+    if (local) {
+        push.extent.w |= ray_flags::local;
+    }
 
     const uint32 flags = push.extent.w;
     const bool sun     = (flags & ray_flags::sun) != 0;
@@ -2609,7 +2620,7 @@ auto renderer::trace_rays_() -> uint32 {
     } else if (lit) {
         sun_traced_toward_ = toward_light;
     }
-    if (!sun && !ambient) {
+    if (!sun && !ambient && !local) {
         rays_fresh_ = true;
         return 0;
     }
@@ -2657,6 +2668,9 @@ auto renderer::trace_rays_() -> uint32 {
         image_use{.image = ray_depth_targets_[read], .how = accesses::compute_storage_read},
         image_use{.image = ray_history_targets_[written], .how = accesses::compute_storage_write},
         image_use{.image = ray_depth_targets_[written], .how = accesses::compute_storage_write},
+        image_use{.image = point_light_target_, .how = accesses::compute_storage_read},
+        image_use{.image = ray_local_targets_[read], .how = accesses::compute_storage_read},
+        image_use{.image = ray_local_targets_[written], .how = accesses::compute_storage_write},
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_write},
     };
     const std::array settled{
@@ -2669,6 +2683,9 @@ auto renderer::trace_rays_() -> uint32 {
         image_use{.image = ray_depth_targets_[read], .how = accesses::compute_storage_read},
         image_use{.image = ray_history_targets_[written], .how = accesses::compute_storage_read},
         image_use{.image = ray_depth_targets_[written], .how = accesses::compute_storage_read},
+        image_use{.image = point_light_target_, .how = accesses::compute_storage_read},
+        image_use{.image = ray_local_targets_[read], .how = accesses::compute_storage_read},
+        image_use{.image = ray_local_targets_[written], .how = accesses::compute_storage_read},
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_write},
     };
 
@@ -2860,6 +2877,8 @@ auto renderer::track_frame_resources_() -> void {
             graph_.add_image(rays_->history(slot).image, vk::ImageAspectFlagBits::eColor);
         ray_depth_targets_[slot] =
             graph_.add_image(rays_->history_depth(slot).image, vk::ImageAspectFlagBits::eColor);
+        ray_local_targets_[slot] =
+            graph_.add_image(rays_->local_history(slot).image, vk::ImageAspectFlagBits::eColor);
     }
     ray_light_target_ = graph_.add_image(rays_->light().image, vk::ImageAspectFlagBits::eColor);
     if (direct_rays_ != nullptr) {

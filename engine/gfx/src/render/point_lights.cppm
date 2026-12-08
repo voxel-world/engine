@@ -29,6 +29,9 @@ struct point_lights_sets {
     vk::DescriptorSet shadows;
 };
 
+[[nodiscard]] auto point_sampled_block(uint32 every) -> vec2<uint32>;
+[[nodiscard]] auto point_sampled_at(vec2i pixel, uint32 frame, uint32 every) -> bool;
+
 class point_lights final {
 public:
     static constexpr uint32 group_size       = 8;

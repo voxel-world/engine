@@ -212,13 +212,30 @@ auto point_lights::bind_(
     );
 }
 
+auto point_sampled_block(
+    uint32 every
+) -> vec2<uint32> {
+    return vec2<uint32>{every >= 2 ? 2U : 1U, every >= 4 ? 2U : 1U};
+}
+
+auto point_sampled_at(
+    vec2i pixel, uint32 frame, uint32 every
+) -> bool {
+    constexpr std::array<uint32, 4> order{0, 2, 3, 1};
+    const uint32 slot =
+        order[static_cast<uint32>(pixel.x & 1) + (static_cast<uint32>(pixel.y & 1) * 2U)];
+    return ((slot * every) >> 2U) == (frame % every);
+}
+
 auto point_lights::record_trace(
     vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
 ) const -> void {
     bind_(cmd, pipeline_, sets, push);
-    const uint32 scale   = std::max(push.lights.z, 1U);
-    const uint32 cells_x = (push.extent.x + scale - 1) / scale;
-    const uint32 cells_y = (push.extent.y + scale - 1) / scale;
+    const uint32 scale       = std::max(push.lights.z, 1U);
+    const vec2<uint32> block = push.lights.w != 0 ? point_sampled_block(push.shadow.w)
+                                                  : vec2<uint32>{scale, scale};
+    const uint32 cells_x     = (push.extent.x + block.x - 1) / block.x;
+    const uint32 cells_y     = (push.extent.y + block.y - 1) / block.y;
     cmd.dispatch(
         (cells_x + group_size - 1) / group_size, (cells_y + group_size - 1) / group_size, 1
     );

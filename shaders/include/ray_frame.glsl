@@ -7,12 +7,16 @@ layout(set = 1, binding = 5) uniform sampler2D historyBefore;
 layout(set = 1, binding = 6) uniform sampler2D depthBefore;
 layout(set = 1, binding = 7) uniform sampler2D historyNow;
 layout(set = 1, binding = 8) uniform sampler2D depthNow;
-layout(set = 1, binding = 9, rg16f) uniform writeonly image2D sunTracedOut;
-layout(set = 1, binding = 10, rg16f) uniform writeonly image2D aoTracedOut;
-layout(set = 1, binding = 11, rgba16f) uniform writeonly image2D historyOut;
-layout(set = 1, binding = 12, r16f) uniform writeonly image2D depthOut;
-layout(set = 1, binding = 13, rgba8) uniform writeonly image2D denoisedOut;
-layout(set = 1, binding = 14, std430) buffer SettleTiles {
+layout(set = 1, binding = 9) uniform sampler2D localTraced;
+layout(set = 1, binding = 10) uniform sampler2D localBefore;
+layout(set = 1, binding = 11) uniform sampler2D localNow;
+layout(set = 1, binding = 12, rg16f) uniform writeonly image2D sunTracedOut;
+layout(set = 1, binding = 13, rg16f) uniform writeonly image2D aoTracedOut;
+layout(set = 1, binding = 14, rgba16f) uniform writeonly image2D historyOut;
+layout(set = 1, binding = 15, r16f) uniform writeonly image2D depthOut;
+layout(set = 1, binding = 16, rgba8) uniform writeonly image2D denoisedOut;
+layout(set = 1, binding = 17, rgba16f) uniform writeonly image2D localOut;
+layout(set = 1, binding = 18, std430) buffer SettleTiles {
     uvec4 header;
     uint tiles[];
 } settleTiles;
@@ -30,6 +34,7 @@ const uint RAYS_FRESH   = 1u << 3u;
 const uint RAYS_SPATIAL = 1u << 4u;
 const uint RAYS_SUN_IDLE  = 1u << 5u;
 const uint RAYS_SUN_FRESH = 1u << 6u;
+const uint RAYS_LOCAL     = 1u << 7u;
 
 const float RAY_SUN_KEPT      = -1.0;
 const float RAY_SUN_SKIPPED   = -2.0;
@@ -56,4 +61,5 @@ ivec2 aoPixelOf(ivec2 cell, uint frame) {
     return min(pixel, ivec2(push.extent.xy) - 1);
 }
 
+#include "local_samples.glsl"
 #include "ray_surface.glsl"

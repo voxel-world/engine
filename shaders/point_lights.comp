@@ -27,17 +27,24 @@ layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D pointVisibilityO
 
 #define LIGHT_SHADOW_SET 5
 #include "light_shadow_maps.glsl"
+#include "local_samples.glsl"
 
 const uint POINT_SHADOWS_RAYS  = 0u;
 const uint POINT_SHADOWS_MAPS  = 1u;
 const uint POINT_SHADOWS_CHECK = 2u;
+const uint POINT_SHADOWS_SAMPLED = 3u;
+const float POINT_PICK_MOST     = 0.99999;
+const uint POINT_NONE           = 0xFFFFFFFFu;
+const float POINT_SAME_FACE      = 0.9;
+const float POINT_SAME_PLANE     = 0.5;
+const int POINT_PICK_SPAN        = 4;
 
 uint pointMapRays  = 0u;
 uint pointMapWrong = 0u;
 
 float pointVisible(RaySurface surface, PointLight source, uint light) {
     uint mode = push.shadow.x;
-    if (mode == POINT_SHADOWS_RAYS) {
+    if (mode == POINT_SHADOWS_RAYS || mode == POINT_SHADOWS_SAMPLED) {
         return pointShadowed(surface, source.position, source.skipModel) ? 0.0 : 1.0;
     }
     vec3 lamp    = source.position - vec3(ubo.occupancy_base.xyz * 64);
@@ -84,6 +91,103 @@ PointShade shadeEvery(RaySurface surface, vec3 point, uint tile) {
         }
     }
     return shade;
+}
+
+PointShade shadeSampled(RaySurface surface, vec3 point, uint tile, float pick, out uint chosen) {
+    PointShade shade = PointShade(vec3(0.0), vec3(0.0), 0u);
+    chosen           = POINT_NONE;
+    float total      = 0.0;
+    uint words       = lightTileWords();
+    for (uint word = 0u; word < words; ++word) {
+        uint bits = lightTileMasks.words[(tile * words) + word];
+        while (bits != 0u) {
+            uint bit = uint(findLSB(bits));
+            bits &= bits - 1u;
+            uint index        = (word << 5u) + bit;
+            PointLight source = pointLights.items[index];
+            vec3 arriving     = source.radiance * pointLightGeometry(source, point, surface.normal);
+            float luma        = dot(arriving, POINT_LIGHT_LUMA);
+            if (luma <= push.tune.x) {
+                continue;
+            }
+            shade.all += arriving;
+            total += luma;
+            float chance = luma / total;
+            if (pick < chance) {
+                chosen = index;
+                pick   = min(pick / chance, POINT_PICK_MOST);
+            } else {
+                pick = min((pick - chance) / (1.0 - chance), POINT_PICK_MOST);
+            }
+        }
+    }
+    return shade;
+}
+
+bool samePlane(RaySurface a, RaySurface b) {
+    return dot(a.normal, b.normal) > POINT_SAME_FACE &&
+           abs(dot(a.normal, b.voxels - a.voxels)) < POINT_SAME_PLANE;
+}
+
+float pointPick(ivec2 pixel) {
+    ivec2 shift = ivec2(rayNoise(ivec2(0), push.shadow.z, 5u) * float(POINT_PICK_SPAN));
+    ivec2 area  = (pixel + shift) / POINT_PICK_SPAN;
+    return min(rayNoise(area, push.shadow.z, 3u).x, POINT_PICK_MOST);
+}
+
+RaySurface sampledSurface(ivec2 pixel, bool empty) {
+    bool inside = all(lessThan(uvec2(pixel), push.extent.xy));
+    return empty || !inside ? RaySurface(false, vec3(0.0), vec3(0.0, 1.0, 0.0), 0.0, 0u)
+                            : raySurfaceAt(pixel);
+}
+
+uint sampleBlock(uint tile, bool empty) {
+    uint every  = max(push.shadow.w, 1u);
+    ivec2 block = ivec2(every >= 2u ? 2 : 1, every >= 4u ? 2 : 1);
+    ivec2 first = ivec2(gl_GlobalInvocationID.xy) * block;
+    int count   = block.x * block.y;
+
+    int traced = 0;
+    for (int i = 0; i < count; ++i) {
+        if (localSampledAt(first + ivec2(i % block.x, i / block.x), push.shadow.z, every)) {
+            traced = i;
+        }
+    }
+
+    ivec2 tracedPixel  = first + ivec2(traced % block.x, traced / block.x);
+    float pick         = pointPick(tracedPixel);
+    RaySurface surface = sampledSurface(tracedPixel, empty);
+    uint chosen        = POINT_NONE;
+    vec3 arriving      = vec3(0.0);
+    if (surface.present) {
+        vec3 point = surface.voxels + vec3(ubo.occupancy_base.xyz * 64);
+        arriving   = shadeSampled(surface, point, tile, pick, chosen).all;
+    }
+    bool sampled  = chosen != POINT_NONE;
+    float visible = sampled ? pointVisible(surface, pointLights.items[chosen], chosen) : 1.0;
+    if (all(lessThan(uvec2(tracedPixel), push.extent.xy))) {
+        bool lit = surface.present && dot(arriving, POINT_LIGHT_LUMA) > 0.0;
+        imageStore(pointLightOut, tracedPixel, vec4(arriving, lit ? visible : LOCAL_SAMPLE_NONE));
+    }
+
+    for (int i = 0; i < count; ++i) {
+        ivec2 pixel = first + ivec2(i % block.x, i / block.x);
+        if (i == traced || any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
+            continue;
+        }
+        RaySurface other = sampledSurface(pixel, empty);
+        vec3 lit         = vec3(0.0);
+        if (other.present) {
+            uint unused = POINT_NONE;
+            vec3 point  = other.voxels + vec3(ubo.occupancy_base.xyz * 64);
+            lit         = shadeSampled(other, point, tile, 0.5, unused).all;
+        }
+        bool shown  = other.present && dot(lit, POINT_LIGHT_LUMA) > 0.0;
+        bool shares = sampled && samePlane(surface, other);
+        imageStore(pointLightOut, pixel,
+                   vec4(lit, !shown ? LOCAL_SAMPLE_NONE : shares ? visible : LOCAL_SAMPLE_SKIPPED));
+    }
+    return sampled ? 1u : 0u;
 }
 
 PointShade shadeStrongest(RaySurface surface, vec3 point, uint tile, uint most) {
@@ -144,32 +248,39 @@ void main() {
     }
     barrier();
 
-    uint scale  = max(push.lights.z, 1u);
-    uint tile   = lightTileIndex(ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy * scale));
-    bool empty  = lightTileEmpty(tile);
+    uint rays = 0u;
+    if (push.lights.w != 0u) {
+        uint every = max(push.shadow.w, 1u);
+        ivec2 span = ivec2(gl_WorkGroupSize.xy) * ivec2(every >= 2u ? 2 : 1, every >= 4u ? 2 : 1);
+        uint tile  = lightTileIndex(ivec2(gl_WorkGroupID.xy) * span);
+        rays       = sampleBlock(tile, lightTileEmpty(tile));
+    } else {
+        uint scale  = max(push.lights.z, 1u);
+        uint tile   = lightTileIndex(ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy * scale));
+        bool empty  = lightTileEmpty(tile);
 
-    ivec2 cell  = ivec2(gl_GlobalInvocationID.xy);
-    uvec2 cells = (push.extent.xy + uvec2(scale - 1u)) / scale;
-    uint rays   = 0u;
-    if (all(lessThan(uvec2(cell), cells))) {
-        ivec2 pixel        = min(cell * int(scale), ivec2(push.extent.xy) - 1);
-        RaySurface surface = empty ? RaySurface(false, vec3(0.0), vec3(0.0, 1.0, 0.0), 0.0, 0u)
-                                   : raySurfaceAt(pixel);
-        PointShade shade   = PointShade(vec3(0.0), vec3(0.0), 0u);
-        if (surface.present) {
-            vec3 point = surface.voxels + vec3(ubo.occupancy_base.xyz * 64);
-            uint most  = min(push.lights.y, POINT_MOST_TRACED);
-            shade      = most == 0u ? shadeEvery(surface, point, tile)
-                                    : shadeStrongest(surface, point, tile, most);
-        }
-        rays = shade.rays;
-        if (scale == 1u) {
-            imageStore(pointLightOut, pixel, vec4(shade.lit, float(rays)));
-        } else {
-            bool known   = dot(shade.all, POINT_LIGHT_LUMA) > 0.0;
-            vec3 visible = mix(vec3(1.0), shade.lit / max(shade.all, vec3(1.0e-6)),
-                               greaterThan(shade.all, vec3(1.0e-6)));
-            imageStore(pointVisibilityOut, cell, vec4(visible, known ? surface.viewDepth : -1.0));
+        ivec2 cell  = ivec2(gl_GlobalInvocationID.xy);
+        uvec2 cells = (push.extent.xy + uvec2(scale - 1u)) / scale;
+        if (all(lessThan(uvec2(cell), cells))) {
+            ivec2 pixel        = min(cell * int(scale), ivec2(push.extent.xy) - 1);
+            RaySurface surface = empty ? RaySurface(false, vec3(0.0), vec3(0.0, 1.0, 0.0), 0.0, 0u)
+                                       : raySurfaceAt(pixel);
+            PointShade shade   = PointShade(vec3(0.0), vec3(0.0), 0u);
+            if (surface.present) {
+                vec3 point = surface.voxels + vec3(ubo.occupancy_base.xyz * 64);
+                uint most  = min(push.lights.y, POINT_MOST_TRACED);
+                shade      = most == 0u ? shadeEvery(surface, point, tile)
+                                        : shadeStrongest(surface, point, tile, most);
+            }
+            rays = shade.rays;
+            if (scale == 1u) {
+                imageStore(pointLightOut, pixel, vec4(shade.lit, float(rays)));
+            } else {
+                bool known   = dot(shade.all, POINT_LIGHT_LUMA) > 0.0;
+                vec3 visible = mix(vec3(1.0), shade.lit / max(shade.all, vec3(1.0e-6)),
+                                   greaterThan(shade.all, vec3(1.0e-6)));
+                imageStore(pointVisibilityOut, cell, vec4(visible, known ? surface.viewDepth : -1.0));
+            }
         }
     }
 
