@@ -54,7 +54,8 @@ void shade(ivec2 pixel, bool traces) {
     vec3 direction = discDirection(toLight, push.light.w, rayNoise(pixel, rayFrame(), 0u));
     VoxelHit hit   = traceVoxelRay(ray, direction, push.reach.x);
 
-    imageStore(sunTracedOut, pixel, hit.blocked ? vec4(0.0, hit.distance, 0.0, 0.0)
+    float byModel = hit.level == VOXEL_HIT_MODEL ? 1.0 : 0.0;
+    imageStore(sunTracedOut, pixel, hit.blocked ? vec4(0.0, hit.distance, byModel, 0.0)
                                                 : vec4(1.0, 0.0, 0.0, 0.0));
 }
 

@@ -25,6 +25,10 @@ const float AO_RADIUS           = 2.0;
 const float SUN_TURNED          = 0.98;
 const float SUN_TURNED_FRAMES   = 4.0;
 const float SUN_SAME_FACE       = 0.9;
+const float SUN_MOVING_FRAMES   = 3.0;
+const float SUN_CLIP_SLACK      = 0.1;
+const float SUN_CLIP_TAPS       = 2.0;
+const float BLOCKER_LEAST       = 0.01;
 const float LOCAL_FRAMES_MOST   = 16.0;
 const float LOCAL_CHANGED_FRAMES = 2.0;
 const float LOCAL_CHANGE        = 0.1;
@@ -127,6 +131,22 @@ vec2 sunAround(ivec2 pixel, float before) {
     }
     bool turned = count >= 3 && (agree * 3) >= (count * 2);
     return vec2(sum / float(max(count, 1)), turned ? 1.0 : 0.0);
+}
+
+vec4 sunNearby(ivec2 pixel) {
+    vec4 near = vec4(1.0, 0.0, 0.0, 0.0);
+    for (int index = 0; index < 9; ++index) {
+        ivec2 tap = pixel + ivec2((index % 3) - 1, (index / 3) - 1);
+        if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
+            continue;
+        }
+        vec3 traced = texelFetch(sunTraced, tap, 0).rgb;
+        if (traced.y < 0.0) {
+            continue;
+        }
+        near = vec4(min(near.x, traced.x), max(near.y, traced.x), near.z + 1.0, max(near.w, traced.z));
+    }
+    return near;
 }
 
 vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
@@ -252,7 +272,7 @@ bool settles(float sun, float blocker, float frames, float viewDepth) {
     }
     float unsettled = max(SETTLED_FRAMES - frames, 0.0);
     bool undecided  = sun > SUN_UNDECIDED && sun < (1.0 - SUN_UNDECIDED);
-    float penumbra  = blocker * push.reach.w / max(voxelFootprint(viewDepth), 1.0e-4);
+    float penumbra  = abs(blocker) * push.reach.w / max(voxelFootprint(viewDepth), 1.0e-4);
     float sunRadius = undecided || unsettled > 0.0 ? min(penumbra + unsettled, SUN_RADIUS_MOST) : 0.0;
     float aoRadius  = unsettled > 0.0 ? AO_RADIUS + (0.5 * unsettled) : 0.0;
     return (flagged(RAYS_SUN) && sunRadius >= 0.5) || (flagged(RAYS_AO) && aoRadius >= 0.5);
@@ -288,25 +308,31 @@ bool accumulate(ivec2 pixel) {
     imageStore(localOut, pixel, local);
     float localHeld = unpackHalf2x16(packHalf2x16(local.rg)).x;
 
-    bool sunKept   = sunNow.y < 0.0;
-    bool sunTurned = seen && !sunKept && (sunFresh || abs(sunNow.x - history.r) > SUN_TURNED);
+    bool sunKept    = sunNow.y < 0.0;
+    vec4 near       = flagged(RAYS_SUN) && !sunIdle ? sunNearby(pixel) : vec4(1.0, 0.0, 0.0, 0.0);
+    bool sunMoving  = seen && !sunKept && (history.b < 0.0 || near.w > 0.5);
+    float sunBefore = sunMoving && near.z >= SUN_CLIP_TAPS
+                          ? clamp(history.r, near.x - SUN_CLIP_SLACK, near.y + SUN_CLIP_SLACK)
+                          : history.r;
+    bool sunTurned  = seen && !sunKept && (sunFresh || abs(sunNow.x - sunBefore) > SUN_TURNED);
 
     float frames = seen ? min(history.a + 1.0, push.reach.z) : 1.0;
     frames       = sunTurned ? min(frames, SUN_TURNED_FRAMES) : frames;
     float share  = 1.0 / frames;
 
-    vec2 around    = sunTurned && !sunFresh ? sunAround(pixel, history.r) : vec2(sunNow.x, 0.0);
+    vec2 around    = sunTurned && !sunFresh ? sunAround(pixel, sunBefore) : vec2(sunNow.x, 0.0);
     bool sunSwept  = sunFresh || around.y > 0.5;
-    float sunShare = sunSwept ? 1.0 : share;
+    float sunShare = sunSwept ? 1.0 : sunMoving ? max(share, 1.0 / SUN_MOVING_FRAMES) : share;
     float sunValue = sunFresh ? sunNow.x : around.x;
     float sunTaken = sunSwept ? sunValue : sunNow.x;
-    float sun      = seen ? (sunKept ? history.r : mix(history.r, sunTaken, sunShare)) : sunNow.x;
+    float sun      = seen ? (sunKept ? history.r : mix(sunBefore, sunTaken, sunShare)) : sunNow.x;
     float ao  = seen ? (aoSeen ? mix(history.g, aoNow.x, share) : history.g) : aoNow.x;
 
-    float blocker = seen && !sunSwept ? history.b : 0.0;
+    float blocker = seen && !sunSwept ? abs(history.b) : 0.0;
     if (sunNow.y > 0.0) {
         blocker = blocker > 0.0 ? mix(blocker, sunNow.y, max(share, BLOCKER_FOLLOW)) : sunNow.y;
     }
+    blocker = near.w > 0.5 ? -max(blocker, BLOCKER_LEAST) : blocker;
 
     vec4 stored = vec4(sun, ao, blocker, frames);
     imageStore(historyOut, pixel, stored);
@@ -372,7 +398,7 @@ void settle(ivec2 pixel) {
                                        (0.6180339887 * float(rayFrame() & 255u)));
 
     bool undecided  = own.r > SUN_UNDECIDED && own.r < (1.0 - SUN_UNDECIDED);
-    float penumbra  = own.b * push.reach.w / max(footprint, 1.0e-4);
+    float penumbra  = abs(own.b) * push.reach.w / max(footprint, 1.0e-4);
     float sunRadius = undecided || unsettled > 0.0 ? min(penumbra + unsettled, SUN_RADIUS_MOST) : 0.0;
     float aoRadius  = unsettled > 0.0 ? AO_RADIUS + (0.5 * unsettled) : 0.0;
 

@@ -35,6 +35,8 @@ VoxelRay voxelRayFrom(vec3 voxels, vec3 normal, float eyeDistance, uint rayFlags
     return VoxelRay(at + (normal * lift), skip);
 }
 
+const int VOXEL_HIT_MODEL = -2;
+
 VoxelHit traceVoxelRay(VoxelRay ray, vec3 direction, float reach) {
     if (reach <= ray.skip) {
         return VoxelHit(false, reach, -1);
@@ -45,7 +47,7 @@ VoxelHit traceVoxelRay(VoxelRay ray, vec3 direction, float reach) {
 #ifdef VOXEL_RAYS_MODELS
     float model = traceModelRays(start, direction, hit.found ? hit.distance : reach - ray.skip);
     if (model >= 0.0) {
-        return VoxelHit(true, model + ray.skip, 0);
+        return VoxelHit(true, model + ray.skip, VOXEL_HIT_MODEL);
     }
 #endif
     return VoxelHit(hit.found, hit.distance + ray.skip, hit.found ? hit.level : -1);

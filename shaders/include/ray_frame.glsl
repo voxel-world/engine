@@ -11,7 +11,7 @@ layout(set = 1, binding = 9) uniform sampler2D localTraced;
 layout(set = 1, binding = 10) uniform sampler2D localBefore;
 layout(set = 1, binding = 11) uniform sampler2D localNow;
 layout(set = 1, binding = 12) uniform sampler2D localSamples;
-layout(set = 1, binding = 13, rg16f) uniform writeonly image2D sunTracedOut;
+layout(set = 1, binding = 13, rgba16f) uniform writeonly image2D sunTracedOut;
 layout(set = 1, binding = 14, rg16f) uniform writeonly image2D aoTracedOut;
 layout(set = 1, binding = 15, rgba16f) uniform writeonly image2D historyOut;
 layout(set = 1, binding = 16, r16f) uniform writeonly image2D depthOut;

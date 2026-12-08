@@ -98,7 +98,7 @@ public:
     static constexpr uint32 tiles_binding    = sampled_bindings + storage_bindings;
     static constexpr uint32 tile_header      = 4;
 
-    static constexpr vk::Format sun_format     = vk::Format::eR16G16Sfloat;
+    static constexpr vk::Format sun_format     = vk::Format::eR16G16B16A16Sfloat;
     static constexpr vk::Format ambient_format = vk::Format::eR16G16Sfloat;
     static constexpr vk::Format history_format = vk::Format::eR16G16B16A16Sfloat;
     static constexpr vk::Format depth_format   = vk::Format::eR16Sfloat;
