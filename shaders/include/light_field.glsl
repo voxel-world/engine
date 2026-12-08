@@ -56,6 +56,12 @@ vec2 lightField(vec3 fromBase, vec3 normal) {
     vec3 whole = round(blend);
     blend      = mix(blend, whole, lessThan(abs(blend - whole), vec3(LIGHT_FIELD_SNAP)));
 
+#ifdef LIGHT_FIELD_AIR_ONLY
+    ivec3 front    = ivec3(floor(face));
+    bool oneChunk  = all(equal(low >> 6, (low + 1) >> 6));
+    bool knowsLow  = lightFieldKnows(low);
+#endif
+
     vec2 levels = vec2(0.0);
     float mass  = 0.0;
     for (int corner = 0; corner < 8; ++corner) {
@@ -67,7 +73,7 @@ vec2 lightField(vec3 fromBase, vec3 normal) {
         }
         ivec3 voxel = low + step;
 #ifdef LIGHT_FIELD_AIR_ONLY
-        if (lightFieldSolid(voxel)) {
+        if (voxel != front && (oneChunk ? knowsLow : lightFieldKnows(voxel)) && lightFieldSolid(voxel)) {
             continue;
         }
 #endif

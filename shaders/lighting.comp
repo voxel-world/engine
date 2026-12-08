@@ -9,10 +9,11 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #define OCCUPANCY_SET 2
 #include "occupancy.glsl"
 
+bool lightFieldKnows(ivec3 voxel) {
+    return occupancyKnows(voxel >> OCCUPANCY_CHUNK_SHIFT, 0);
+}
+
 bool lightFieldSolid(ivec3 voxel) {
-    if (!occupancyKnows(voxel >> OCCUPANCY_CHUNK_SHIFT, 0)) {
-        return false;
-    }
     return ((occupancyBrickAt(voxel, 0) >> occupancyBrickBit(voxel)) & 1u) != 0u;
 }
 
