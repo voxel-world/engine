@@ -64,3 +64,28 @@ TEST_CASE(
         }
     }
 }
+
+TEST_CASE(
+    "direct light fades out before the edge of the candidate pages", "[lights][candidates]"
+) {
+    const auto reach = static_cast<float32>(gfx::direct_radius_chunks * gfx::emitter_chunk_side);
+    CHECK(gfx::direct_zone({0.0F, 0.0F, 0.0F}) == 1.0F);
+    CHECK(gfx::direct_zone({reach - gfx::direct_fade_voxels, 0.0F, 0.0F}) == 1.0F);
+    CHECK(gfx::direct_zone({0.0F, -(reach - (gfx::direct_fade_voxels * 0.5F)), 0.0F}) == 0.5F);
+    CHECK(gfx::direct_zone({0.0F, 0.0F, reach}) == 0.0F);
+    CHECK(gfx::direct_zone({reach * 2.0F, 1.0F, 1.0F}) == 0.0F);
+
+    const int32 chunk = gfx::emitter_chunk_side;
+    for (int32 eye = 0; eye < chunk; eye += 7) {
+        for (int32 apart = 0; apart <= static_cast<int32>(reach) + chunk; apart += 5) {
+            const vec3i voxel{eye + apart, 0, 0};
+            const vec3f from_eye{static_cast<float32>(voxel.x - eye) + 0.5F, 0.0F, 0.0F};
+            if (gfx::direct_zone(from_eye) <= 0.0F) {
+                continue;
+            }
+            const vec3i page =
+                gfx::light_candidate_page({static_cast<float32>(voxel.x) + 0.5F, 0.5F, 0.5F});
+            CHECK(gfx::light_candidate_in_reach(page, {eye / chunk, 0, 0}));
+        }
+    }
+}

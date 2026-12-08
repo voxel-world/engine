@@ -49,14 +49,18 @@ void reservoirOffer(inout ReservoirBuild build, uvec4 light, float target, float
     }
 }
 
-float reservoirWeight(ReservoirBuild build) {
-    return build.chosen > 0.0 && build.count > 0.0 ? build.sum / (build.count * build.chosen) : 0.0;
+float reservoirWeight(ReservoirBuild build, float support) {
+    return build.chosen > 0.0 && support > 0.0 ? build.sum / (support * build.chosen) : 0.0;
+}
+
+Reservoir reservoirOver(ReservoirBuild build, float support, float marked, vec3 normal) {
+    float weight = reservoirWeight(build, support);
+    uvec4 light  = weight > 0.0 ? build.light : directLightNone();
+    return Reservoir(light, vec4(weight, build.count, marked, uintBitsToFloat(packSnorm4x8(vec4(normal, 0.0)))));
 }
 
 Reservoir reservoirOf(ReservoirBuild build, float marked, vec3 normal) {
-    float weight = reservoirWeight(build);
-    uvec4 light  = weight > 0.0 ? build.light : directLightNone();
-    return Reservoir(light, vec4(weight, build.count, marked, uintBitsToFloat(packSnorm4x8(vec4(normal, 0.0)))));
+    return reservoirOver(build, build.count, marked, normal);
 }
 
 Reservoir reservoirEmpty(float marked, vec3 normal) {

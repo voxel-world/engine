@@ -109,6 +109,15 @@ auto light_candidate_in_reach(
         direct_radius_chunks;
 }
 
+auto direct_zone(
+    vec3f from_eye
+) -> float32 {
+    const float32 apart =
+        std::max({std::abs(from_eye.x), std::abs(from_eye.y), std::abs(from_eye.z)});
+    const auto reach = static_cast<float32>(direct_radius_chunks * emitter_chunk_side);
+    return std::clamp((reach - apart) / direct_fade_voxels, 0.0F, 1.0F);
+}
+
 auto light_candidate_anchor(
     vec3i page
 ) -> vec3i {

@@ -23,6 +23,15 @@ layout(set = 1, binding = 14, std430) writeonly buffer ReservoirsOut {
     Reservoir items[];
 } reservoirsOut;
 
+struct DirectProbe {
+    vec4 reference;
+    vec4 traced;
+};
+
+layout(set = 1, binding = 15, std430) writeonly buffer DirectProbes {
+    DirectProbe items[];
+} directProbes;
+
 layout(push_constant) uniform DirectPush {
     uvec4 extent;
     vec4 tune;
@@ -31,6 +40,7 @@ layout(push_constant) uniform DirectPush {
 const uint DIRECT_FRESH   = 1u << 0u;
 const uint DIRECT_RAW     = 1u << 1u;
 const uint DIRECT_SPATIAL = 1u << 2u;
+const int DIRECT_PROBE_STRIDE = 16;
 
 uint directFrame() {
     return push.extent.z;

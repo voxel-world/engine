@@ -27,6 +27,15 @@ auto direct_cells_of(
     return vec2<uint32>{(extent.x + 1) / 2, (extent.y + 1) / 2};
 }
 
+auto direct_probes_of(
+    vec2<uint32> extent
+) -> vec2<uint32> {
+    return {
+        (extent.x + direct_probe_stride - 1) / direct_probe_stride,
+        (extent.y + direct_probe_stride - 1) / direct_probe_stride,
+    };
+}
+
 auto direct_rays_push_of(
     vec2<uint32> extent, uint32 frame, uint32 flags
 ) -> direct_rays_push {
@@ -54,7 +63,8 @@ direct_rays::direct_rays(
     , extent_(extent)
     , sample_shader_(context, "shaders/direct_sample.comp.spv", shader_type::COMPUTE)
     , shade_shader_(context, "shaders/direct_shade.comp.spv", shader_type::COMPUTE)
-    , denoise_shader_(context, "shaders/direct_denoise.comp.spv", shader_type::COMPUTE) {
+    , denoise_shader_(context, "shaders/direct_denoise.comp.spv", shader_type::COMPUTE)
+    , reference_shader_(context, "shaders/direct_reference.comp.spv", shader_type::COMPUTE) {
     const vk::Device device = context_->get_device();
 
     sampler_ = vk_must(
@@ -123,9 +133,10 @@ direct_rays::direct_rays(
             what
         );
     };
-    sample_pipeline_  = pipeline_of(sample_shader_, "create direct sample pipeline");
-    shade_pipeline_   = pipeline_of(shade_shader_, "create direct shade pipeline");
-    denoise_pipeline_ = pipeline_of(denoise_shader_, "create direct denoise pipeline");
+    sample_pipeline_    = pipeline_of(sample_shader_, "create direct sample pipeline");
+    shade_pipeline_     = pipeline_of(shade_shader_, "create direct shade pipeline");
+    denoise_pipeline_   = pipeline_of(denoise_shader_, "create direct denoise pipeline");
+    reference_pipeline_ = pipeline_of(reference_shader_, "create direct reference pipeline");
 
     const std::array<vk::DescriptorSetLayout, history_count> set_copies{set_layout_, set_layout_};
     const std::vector<vk::DescriptorSet> allocated = vk_must(
@@ -145,6 +156,7 @@ direct_rays::~direct_rays() {
     const vk::Device device = context_->get_device();
     destroy_targets_();
     std::ignore = device.freeDescriptorSets(descriptor_pool_, sets_);
+    device.destroyPipeline(reference_pipeline_);
     device.destroyPipeline(denoise_pipeline_);
     device.destroyPipeline(shade_pipeline_);
     device.destroyPipeline(sample_pipeline_);
@@ -209,6 +221,7 @@ auto direct_rays::write_sets_() -> void {
             whole(*reservoirs_[other]),
             whole(*temporal_),
             whole(*reservoirs_[slot]),
+            whole(*probes_),
         };
 
         const std::array writes{
@@ -309,6 +322,69 @@ auto direct_rays::settle(
     run_(cmd, denoise_pipeline_, sets, push, extent_of(extent_));
 }
 
+auto direct_rays::verify(
+    vk::CommandBuffer cmd, const direct_rays_sets& sets, const direct_rays_push& push, uint32 frame
+) -> void {
+    const vec2<uint32> probes   = direct_probes_of(extent_of(extent_));
+    const vk::DeviceSize length = vk::DeviceSize{probes.x} * probes.y * sizeof(gpu_direct_probe);
+    auto& readback              = probe_readback_[frame];
+    if (readback == nullptr || readback->get_size() < length) {
+        if (readback != nullptr) {
+            deletion_->retire(std::move(readback));
+        }
+        readback = std::make_unique<buffer>(
+            *context_,
+            length,
+            vk::BufferUsageFlagBits::eTransferDst,
+            vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
+        );
+    }
+
+    order_buffers_(cmd);
+    run_(cmd, reference_pipeline_, sets, push, probes);
+    cmd.pipelineBarrier(
+        vk::PipelineStageFlagBits::eComputeShader,
+        vk::PipelineStageFlagBits::eTransfer,
+        {},
+        vk::MemoryBarrier{
+            .srcAccessMask = vk::AccessFlagBits::eShaderWrite,
+            .dstAccessMask = vk::AccessFlagBits::eTransferRead,
+        },
+        nullptr,
+        nullptr
+    );
+    cmd.copyBuffer(probes_->get_buffer(), readback->get_buffer(), vk::BufferCopy{.size = length});
+    cmd.pipelineBarrier(
+        vk::PipelineStageFlagBits::eTransfer,
+        vk::PipelineStageFlagBits::eHost,
+        {},
+        vk::MemoryBarrier{
+            .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
+            .dstAccessMask = vk::AccessFlagBits::eHostRead,
+        },
+        nullptr,
+        nullptr
+    );
+    probe_grid_[frame] = probes;
+}
+
+auto direct_rays::take_verified(
+    uint32 frame
+) -> std::optional<direct_verify_readback> {
+    const vec2<uint32> probes = probe_grid_[frame];
+    if (probes.x == 0 || probes.y == 0) {
+        return std::nullopt;
+    }
+    probe_grid_[frame] = {};
+
+    direct_verify_readback result{.probes = probes};
+    result.items.resize(std::size_t{probes.x} * probes.y);
+    probe_readback_[frame]->copy_to(
+        result.items.data(), result.items.size() * sizeof(gpu_direct_probe)
+    );
+    return result;
+}
+
 auto direct_rays::create_targets_() -> void {
     constexpr vk::ImageUsageFlags usage =
         vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled;
@@ -328,6 +404,11 @@ auto direct_rays::create_targets_() -> void {
         buffer = std::make_unique<device_storage_buffer>(*context_, reservoirs);
     }
     temporal_ = std::make_unique<device_storage_buffer>(*context_, reservoirs);
+
+    const vec2<uint32> probes = direct_probes_of(extent_of(extent_));
+    probes_                   = std::make_unique<device_storage_buffer>(
+        *context_, vk::DeviceSize{probes.x} * probes.y * sizeof(gpu_direct_probe)
+    );
     write_sets_();
 }
 
@@ -345,6 +426,9 @@ auto direct_rays::destroy_targets_() -> void {
     }
     if (temporal_ != nullptr) {
         deletion_->retire(std::move(temporal_));
+    }
+    if (probes_ != nullptr) {
+        deletion_->retire(std::move(probes_));
     }
 }
 

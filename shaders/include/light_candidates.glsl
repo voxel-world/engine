@@ -3,6 +3,7 @@ const int CANDIDATE_TABLE_SIDE    = 64;
 const uint CANDIDATE_PAGE_LIMIT   = 16384u;
 const uint CANDIDATES_PER_PAGE    = 16u;
 const int DIRECT_RADIUS_CHUNKS    = 3;
+const float DIRECT_FADE_VOXELS    = 32.0;
 const uint CANDIDATE_CLAIMED      = 0xFFFFFFFFu;
 const uint CANDIDATE_OVERFLOW     = 0xFFFFFFFEu;
 const uint CANDIDATE_DYNAMIC      = 0x80000000u;
@@ -32,6 +33,12 @@ bool lightCandidateInReach(ivec3 page, ivec3 eyeChunk) {
     ivec3 chunk = page >> 3;
     ivec3 apart = abs(chunk - eyeChunk);
     return max(apart.x, max(apart.y, apart.z)) <= DIRECT_RADIUS_CHUNKS;
+}
+
+float directZone(vec3 fromEye) {
+    vec3 apart  = abs(fromEye);
+    float reach = float(DIRECT_RADIUS_CHUNKS * CANDIDATE_PAGE_SIDE * 8);
+    return clamp((reach - max(apart.x, max(apart.y, apart.z))) / DIRECT_FADE_VOXELS, 0.0, 1.0);
 }
 
 ivec3 lightCandidateAnchor(ivec3 page) {

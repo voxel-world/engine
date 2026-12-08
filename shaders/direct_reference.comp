@@ -1,0 +1,110 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+
+#define LIGHT_POOL_SET 3
+#include "light_pool.glsl"
+
+#define LIGHT_TREE_SET 4
+#include "light_tree.glsl"
+
+#define LIGHT_CANDIDATES_SET 5
+#include "light_candidates.glsl"
+
+#define MODEL_RAYS_SET 6
+#include "model_rays.glsl"
+
+#define VOXEL_RAYS_MODELS
+#include "voxel_rays.glsl"
+
+#include "reservoir.glsl"
+#include "direct_frame.glsl"
+#include "direct_light.glsl"
+#include "direct_shadow.glsl"
+
+const int REFERENCE_STRATA = 2;
+
+ivec2 probeCount() {
+    return (ivec2(push.extent.xy) + DIRECT_PROBE_STRIDE - 1) / DIRECT_PROBE_STRIDE;
+}
+
+vec3 visibleLight(uvec4 light, RaySurface surface, vec3 point) {
+    vec3 unshadowed = directLightAt(light, point, surface.normal);
+    if (dot(unshadowed, DIRECT_LUMA) <= 0.0) {
+        return vec3(0.0);
+    }
+    if (directLightIsDynamic(light)) {
+        return directShadowed(surface, directLightPoint(light, vec2(0.5))) ? vec3(0.0) : unshadowed;
+    }
+    float open = 0.0;
+    for (int index = 0; index < REFERENCE_STRATA * REFERENCE_STRATA; ++index) {
+        vec2 xi = (vec2(index % REFERENCE_STRATA, index / REFERENCE_STRATA) + 0.5) / float(REFERENCE_STRATA);
+        open += directShadowed(surface, directLightPoint(light, xi)) ? 0.0 : 1.0;
+    }
+    return unshadowed * (open / float(REFERENCE_STRATA * REFERENCE_STRATA));
+}
+
+vec3 referenceLight(RaySurface surface, vec3 point) {
+    LightReceiver receiver = lightReceiverAt(point, surface.normal);
+    ivec3 home             = lightReceiverHome(receiver);
+    vec3 total             = vec3(0.0);
+    uint stack[48];
+    for (int index = 0; index < 27; ++index) {
+        ivec3 chunk = lightTreeNear(home, index);
+        uint entry  = lightTreeRoot(chunk);
+        if (entry == 0u) {
+            continue;
+        }
+        int depth      = 0;
+        stack[depth++] = entry - 1u;
+        while (depth > 0) {
+            EmitterNode node = emitterNodes.items[stack[--depth]];
+            if (emitterNodeImportance(node, receiver) <= 0.0) {
+                continue;
+            }
+            uint count = node.count & EMITTER_COUNT_MASK;
+            if ((node.count & EMITTER_NODE_LEAF) == 0u) {
+                for (uint child = 0u; child < count; ++child) {
+                    stack[depth++] = node.first + child;
+                }
+                continue;
+            }
+            for (uint face = 0u; face < count; ++face) {
+                EmitterFace unpacked = unpackEmitterFace(emitterFaces.items[node.first + face]);
+                uvec4 light = directLightFace((chunk * LIGHT_TREE_CHUNK) + unpacked.cell, unpacked.facing,
+                                              unpacked.level);
+                total += visibleLight(light, surface, point);
+            }
+        }
+    }
+    for (uint index = 0u; index < ubo.point_lights_count; ++index) {
+        total += visibleLight(directLightDynamic(index), surface, point);
+    }
+    return total;
+}
+
+void main() {
+    ivec2 probe = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 count = probeCount();
+    if (any(greaterThanEqual(probe, count))) {
+        return;
+    }
+
+    uint index  = uint(probe.x) + (uint(probe.y) * uint(count.x));
+    ivec2 pixel = min((probe * DIRECT_PROBE_STRIDE) + (DIRECT_PROBE_STRIDE / 2), ivec2(push.extent.xy) - 1);
+    RaySurface surface = raySurfaceAt(pixel);
+    if (!surface.present) {
+        directProbes.items[index] = DirectProbe(vec4(0.0, 0.0, 0.0, -1.0), vec4(0.0));
+        return;
+    }
+
+    float zone = directZone(surface.voxels - ubo.occupancy_eye.xyz);
+    vec3 light = zone > 0.0 ? referenceLight(surface, directPointOf(surface)) : vec3(0.0);
+    directProbes.items[index] = DirectProbe(vec4(light, zone), texelFetch(historyNow, pixel, 0));
+}

@@ -185,6 +185,8 @@ public:
 
     auto set_cluster_readback(cluster_readback_level level) -> void;
     [[nodiscard]] auto take_cluster_readback() -> std::optional<cluster_readback>;
+    auto request_direct_verify() -> void;
+    [[nodiscard]] auto take_direct_verify() -> std::optional<direct_verify_readback>;
 
     [[nodiscard]] auto get_cluster_grid(const camera& camera) const -> gfx::cluster_grid;
 
@@ -476,8 +478,10 @@ private:
     std::unique_ptr<lighting_pass> lighting_;
     std::unique_ptr<light_candidates> light_candidates_;
     std::unique_ptr<direct_rays> direct_rays_;
-    uint32 direct_frame_ = 0;
-    bool direct_fresh_   = true;
+    uint32 direct_frame_       = 0;
+    bool direct_fresh_         = true;
+    bool direct_verify_wanted_ = false;
+    std::optional<direct_verify_readback> direct_verified_;
     std::unique_ptr<temporal_aa> taa_;
     taa_settings taa_settings_;
     render_target lit_;

@@ -28,3 +28,11 @@ TEST_CASE(
     CHECK(push.tune.w == static_cast<float32>(gfx::direct_initial_draws));
     CHECK((gfx::direct_flags::spatial & (gfx::direct_flags::fresh | gfx::direct_flags::raw)) == 0);
 }
+
+TEST_CASE(
+    "direct light reference probes cover the frame", "[lights][direct]"
+) {
+    CHECK(gfx::direct_probes_of({1920, 1080}) == vec2<uint32>{120, 68});
+    CHECK(gfx::direct_probes_of({16, 16}) == vec2<uint32>{1, 1});
+    CHECK(gfx::direct_probes_of({17, 1}) == vec2<uint32>{2, 1});
+}

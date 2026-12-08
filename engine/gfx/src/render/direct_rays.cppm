@@ -7,6 +7,7 @@ export module vw.gfx:render.direct_rays;
 import std;
 
 import vw.core;
+import :frames_in_flight;
 import :gpu_buffers;
 import :resource;
 import :render.vulkan_context;
@@ -26,7 +27,9 @@ inline constexpr uint32 spatial = 1U << 2U;
 inline constexpr uint32 direct_history_frames = 16;
 inline constexpr float32 direct_spatial_cells = 6.0F;
 inline constexpr uint32 direct_spatial_taps   = 4;
+inline constexpr float32 direct_bounce        = 0.25F;
 inline constexpr uint32 direct_initial_draws  = 8;
+inline constexpr uint32 direct_probe_stride   = 16;
 
 struct gpu_light_reservoir {
     std::array<uint32, 4> light{};
@@ -37,6 +40,19 @@ static_assert(offsetof(gpu_light_reservoir, light) == 0);
 static_assert(offsetof(gpu_light_reservoir, state) == 16);
 static_assert(sizeof(gpu_light_reservoir) == 32);
 
+struct gpu_direct_probe {
+    vec4f reference{};
+    vec4f traced{};
+};
+
+static_assert(offsetof(gpu_direct_probe, traced) == 16);
+static_assert(sizeof(gpu_direct_probe) == 32);
+
+struct direct_verify_readback {
+    vec2<uint32> probes{};
+    std::vector<gpu_direct_probe> items;
+};
+
 struct direct_rays_push {
     alignas(16) vec4<uint32> extent;
     alignas(16) vec4f tune;
@@ -46,6 +62,7 @@ static_assert(offsetof(direct_rays_push, tune) == 16);
 static_assert(sizeof(direct_rays_push) == 32);
 
 [[nodiscard]] auto direct_cells_of(vec2<uint32> extent) -> vec2<uint32>;
+[[nodiscard]] auto direct_probes_of(vec2<uint32> extent) -> vec2<uint32>;
 [[nodiscard]] auto direct_rays_push_of(vec2<uint32> extent, uint32 frame, uint32 flags)
     -> direct_rays_push;
 
@@ -79,7 +96,7 @@ public:
     static constexpr uint32 history_count    = 2;
     static constexpr uint32 sampled_bindings = 8;
     static constexpr uint32 image_bindings   = 4;
-    static constexpr uint32 buffer_bindings  = 3;
+    static constexpr uint32 buffer_bindings  = 4;
 
     static constexpr vk::Format raw_format     = vk::Format::eR16G16B16A16Sfloat;
     static constexpr vk::Format history_format = vk::Format::eR16G16B16A16Sfloat;
@@ -115,6 +132,13 @@ public:
     ) const -> void;
     auto settle(vk::CommandBuffer cmd, const direct_rays_sets& sets, direct_rays_push push) const
         -> void;
+    auto verify(
+        vk::CommandBuffer cmd,
+        const direct_rays_sets& sets,
+        const direct_rays_push& push,
+        uint32 frame
+    ) -> void;
+    [[nodiscard]] auto take_verified(uint32 frame) -> std::optional<direct_verify_readback>;
 
     [[nodiscard]] auto raw() const -> const render_target& {
         return raw_;
@@ -160,12 +184,14 @@ private:
     shader sample_shader_;
     shader shade_shader_;
     shader denoise_shader_;
+    shader reference_shader_;
     vk::Sampler sampler_                = nullptr;
     vk::DescriptorSetLayout set_layout_ = nullptr;
     vk::PipelineLayout layout_          = nullptr;
     vk::Pipeline sample_pipeline_       = nullptr;
     vk::Pipeline shade_pipeline_        = nullptr;
     vk::Pipeline denoise_pipeline_      = nullptr;
+    vk::Pipeline reference_pipeline_    = nullptr;
     std::array<vk::DescriptorSet, history_count> sets_{};
     render_target raw_{};
     std::array<render_target, history_count> histories_{};
@@ -173,6 +199,9 @@ private:
     render_target light_{};
     std::array<std::unique_ptr<device_storage_buffer>, history_count> reservoirs_;
     std::unique_ptr<device_storage_buffer> temporal_;
+    std::unique_ptr<device_storage_buffer> probes_;
+    std::array<std::unique_ptr<buffer>, frames_in_flight> probe_readback_;
+    std::array<vec2<uint32>, frames_in_flight> probe_grid_{};
     uint32 written_ = 0;
 };
 

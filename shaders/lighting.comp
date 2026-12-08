@@ -234,9 +234,13 @@ vec4 lightPixel(ivec2 pixel, float depth) {
 
     vec3 directional = calculateDirectionalLight(normal) * sunShadow;
 
-    vec3 points = (skips & SKIPS_POINT_LIGHTS) == 0u
-                      ? ubo.lamp_params.rgb * pow(field.y, ubo.lamp_params.w) * aoFactor
-                      : vec3(0.0);
+    vec3 points = vec3(0.0);
+    if ((skips & SKIPS_POINT_LIGHTS) == 0u) {
+        float near   = directZone(voxelsFromWorld(fragPos) - ubo.occupancy_eye.xyz);
+        vec3 filled  = ubo.lamp_params.rgb * pow(field.y, ubo.lamp_params.w) * aoFactor;
+        vec3 direct  = texelFetch(directLight, pixel, 0).rgb;
+        points       = (direct * near) + (filled * mix(1.0, push.rays.y, near));
+    }
 
     if (ubo.debug_view == VIEW_SOURCE_LIGHT) {
         return shown(points);

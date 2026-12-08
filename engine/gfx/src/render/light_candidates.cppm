@@ -21,6 +21,7 @@ inline constexpr uint32 candidate_table_cells =
 inline constexpr uint32 candidate_page_limit     = 16384;
 inline constexpr uint32 candidates_per_page      = 16;
 inline constexpr int32 direct_radius_chunks      = 3;
+inline constexpr float32 direct_fade_voxels      = 32.0F;
 inline constexpr uint32 candidate_claimed        = 0xFFFFFFFFU;
 inline constexpr uint32 candidate_dynamic        = 1U << 31U;
 inline constexpr int32 candidate_offset_zero     = 32768;
@@ -73,6 +74,7 @@ struct light_candidate_face {
 [[nodiscard]] auto light_candidate_cell(vec3i page) -> uint32;
 [[nodiscard]] auto light_candidate_in_reach(vec3i page, vec3i eye_chunk) -> bool;
 [[nodiscard]] auto light_candidate_anchor(vec3i page) -> vec3i;
+[[nodiscard]] auto direct_zone(vec3f from_eye) -> float32;
 
 struct light_candidates_push {
     alignas(16) vec4<uint32> frame;

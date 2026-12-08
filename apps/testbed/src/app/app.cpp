@@ -26,6 +26,7 @@ testbed_app::testbed_app(
     , fly_speed_{args.real("--fly-speed", 10000.0f)}
     , quit_after_seconds_{args.real("--quit-after", 0.0f)}
     , clusters_{args.flag("--cluster-stats"), args.count("--verify-lights", 0)}
+    , direct_{args.count("--verify-direct", 0)}
     , pipeline_{args.flag("--pipeline-stats") || args.text("--occlusion") == "check"}
     , streaming_{args.flag("--streaming-stats")} {
     if (const auto shot = args.text("--shot")) {
@@ -289,6 +290,7 @@ auto testbed_app::render(
 
     scene_->tick(delta_time);
     clusters_.collect(get_engine().get_renderer(), !benching_ || bench_ready_);
+    direct_.collect(get_engine().get_renderer(), world_ready_ && (!benching_ || bench_ready_));
     pipeline_.collect(get_engine().get_renderer(), !benching_ || bench_ready_);
     streaming_.collect(
         get_engine().get_renderer(),
@@ -427,6 +429,7 @@ auto testbed_app::collect_report(
 
     scene_->collect_report(out);
     clusters_.collect_report(out);
+    direct_.collect_report(out);
     pipeline_.collect_report(out);
     streaming_.collect_report(out);
 

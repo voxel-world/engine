@@ -107,7 +107,7 @@
 | 4 | `static_emitter_set::get_set` кадра (`lighting_sets::emitters`) | `light_tree.glsl` с `LIGHT_TREE_SET 4` |
 | 5 | `light_candidates::get_read_set` (`lighting_sets::candidates`): 0 таблица страниц, 1 кандидаты | `light_candidates.glsl` с `LIGHT_CANDIDATES_SET 5` |
 | 6 | `light_map::get_set` | `skyTable`, `skyAtlas`, `blockTable`, `blockAtlas` (`light_field.glsl`) |
-| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — какие лучи посчитаны в этом кадре (бит 0 солнце, 1 AO; `trace_rays_` ↔ `LIGHT_SUN_RAYS`/`LIGHT_AO_RAYS`), `rays.x` — сила лучевого AO | `LightingPush` |
+| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — какие лучи посчитаны в этом кадре (бит 0 солнце, 1 AO; `trace_rays_` ↔ `LIGHT_SUN_RAYS`/`LIGHT_AO_RAYS`), `rays.x` — сила лучевого AO, `rays.y` — `bounce` поля блоков внутри зоны прямого света | `LightingPush` |
 
 Раскладки наборов 0, 2, 3, 4 и 6 видимы стадии compute; барьер `light_grid` после
 отсева ждёт и фрагментную, и вычислительную стадию.
@@ -187,7 +187,7 @@
 | Набор | C++ | GLSL |
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
-| 1 | `direct_rays::sets_[written]`: 0 глубина, 1 нормаль, 2 движение, 3 сырое, 4–5 история и глубина прошлого слота, 6–7 текущего (выборка); 8 сырое, 9 история, 10 глубина, 11 итог (`rgba16f`, запись); 12 резервуары прошлого кадра, 13 временные, 14 итоговые | `direct_frame.glsl` |
+| 1 | `direct_rays::sets_[written]`: 0 глубина, 1 нормаль, 2 движение, 3 сырое, 4–5 история и глубина прошлого слота, 6–7 текущего (выборка); 8 сырое, 9 история, 10 глубина, 11 итог (`rgba16f`, запись); 12 резервуары прошлого кадра, 13 временные, 14 итоговые, 15 пробы эталона | `direct_frame.glsl` |
 | 2 | занятость кадра | `occupancy.glsl` с `OCCUPANCY_SET 2` |
 | 3 | набор источников и пятен | `light_pool.glsl` |
 | 4 | дерево излучателей | `light_tree.glsl` |
@@ -197,7 +197,8 @@
 
 Общие функции поверхности и плоскости (`raySurfaceAt`, `markedDepth`, `planeOf`,
 `planeWeight`) лежат в `ray_surface.glsl` и ожидают в шейдере `depthMap`, `normalMap` и
-`push.extent`; их подключают `ray_frame.glsl` и `direct_frame.glsl`.
+`push.extent`; их подключают `ray_frame.glsl` и `direct_frame.glsl`. Луч тени прямого света —
+`direct_shadow.glsl` (`direct_shade.comp`, `direct_reference.comp`).
 
 ## Наборы и вершинный вход
 

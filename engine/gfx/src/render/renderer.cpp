@@ -562,6 +562,14 @@ auto renderer::get_light_source_stats() const -> light_source_stats {
     return light_sources_ ? light_sources_->get_stats() : light_source_stats{};
 }
 
+auto renderer::request_direct_verify() -> void {
+    direct_verify_wanted_ = true;
+}
+
+auto renderer::take_direct_verify() -> std::optional<direct_verify_readback> {
+    return std::exchange(direct_verified_, std::nullopt);
+}
+
 auto renderer::get_light_candidate_stats() const -> light_candidate_stats {
     return light_candidates_ ? light_candidates_->get_stats() : light_candidate_stats{};
 }
@@ -2216,7 +2224,9 @@ auto renderer::render_deferred_(
                 .sky = sky,
                 .extent =
                     vec4<uint32>{swapchain_extent_.width, swapchain_extent_.height, traced, 0},
-                .rays = vec4f{std::clamp(ray_settings_.ao_strength, 0.0F, 1.0F), 0.0F, 0.0F, 0.0F},
+                .rays = vec4f{
+                    std::clamp(ray_settings_.ao_strength, 0.0F, 1.0F), direct_bounce, 0.0F, 0.0F
+                },
             }
         );
         gpu_timer_->end(cmd, gpu_stage::lighting);
@@ -2258,6 +2268,10 @@ auto renderer::trace_direct_() -> void {
         (debug_view_ == debug_view::direct_raw ? direct_flags::raw : 0U);
     const direct_rays_push push =
         direct_rays_push_of(extent_of(swapchain_extent_), direct_frame_, flags);
+
+    if (auto verified = direct_rays_->take_verified(current_frame_)) {
+        direct_verified_ = std::move(verified);
+    }
 
     direct_rays_->advance();
     const direct_rays_sets sets{
@@ -2319,6 +2333,20 @@ auto renderer::trace_direct_() -> void {
         direct_rays_->settle(cmd, sets, push);
     });
     gpu_timer_->end(cmd, gpu_stage::direct_denoise);
+
+    if (direct_verify_wanted_) {
+        const std::array verified{
+            image_use{.image = depth_target_, .how = accesses::compute_sampled},
+            image_use{.image = normal_target_, .how = accesses::compute_sampled},
+            image_use{
+                .image = direct_history_targets_[written], .how = accesses::compute_storage_read
+            },
+        };
+        graph_.run(cmd, frame_pass{.name = "direct_reference", .images = verified}, [&] {
+            direct_rays_->verify(cmd, sets, push, current_frame_);
+        });
+        direct_verify_wanted_ = false;
+    }
 
     ++direct_frame_;
     direct_fresh_ = false;

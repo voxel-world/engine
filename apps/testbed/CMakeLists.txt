@@ -14,6 +14,7 @@ target_sources(${PROJECT_NAME}
             src/camera.cppm
             src/cameras.cppm
             src/probes/clusters.cppm
+            src/probes/direct.cppm
             src/probes/pipeline.cppm
             src/probes/streaming.cppm
             src/app.cppm
@@ -38,6 +39,7 @@ target_sources(${PROJECT_NAME}
         src/cameras.cpp
         src/scenes.cpp
         src/probes/clusters.cpp
+        src/probes/direct.cpp
         src/probes/pipeline.cpp
         src/probes/streaming.cpp
         src/app/app.cpp
