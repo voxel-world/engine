@@ -19,7 +19,7 @@ using emitter_page_mask  = std::bitset<emitter_page_count>;
 using emitter_neighbours = spatial::cube::per_face<const vw::content::face_occupancy*>;
 
 inline constexpr uint32 emitter_directions = spatial::cube::face_count;
-inline constexpr float32 full_emission     = 255.0F;
+inline constexpr float32 full_emission     = light_range_max;
 
 struct emitter_face {
     vec3i cell{};

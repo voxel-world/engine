@@ -140,6 +140,9 @@ public:
     ) -> void;
     [[nodiscard]] auto take_verified(uint32 frame) -> std::optional<direct_verify_readback>;
 
+    [[nodiscard]] auto extent() const -> vk::Extent2D {
+        return extent_;
+    }
     [[nodiscard]] auto raw() const -> const render_target& {
         return raw_;
     }

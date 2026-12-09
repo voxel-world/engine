@@ -34,7 +34,7 @@ constexpr vec3i body_size{10, 24, 6};
 constexpr vec3i arm_size{4, 4, 14};
 constexpr vec3f shoulder{8.0F, 19.0F, 4.0F};
 constexpr vec3f hand{0.0F, 2.0F, 12.0F};
-constexpr float32 brazier_range = 8.0F;
+constexpr float32 brazier_range = 16.0F;
 
 auto fill(
     vw::content::model_draft& draft, vec3i low, vec3i high, voxel value
@@ -75,9 +75,12 @@ torch_scene::torch_scene(
     , walk_{args.flag("--torch-walk")}
     , door_cycles_{!args.flag("--door-still")}
     , slope_turn_{args.real("--slope-turn", 0.1F)} {
-    if (view_ != "room" && view_ != "door" && view_ != "brazier" && view_ != "slope") {
+    if (view_ != "room" && view_ != "door" && view_ != "brazier" && view_ != "slope" &&
+        view_ != "pillar") {
         throw std::runtime_error(
-            std::format("unknown --torch-view '{}'; known: room, door, brazier, slope", view_)
+            std::format(
+                "unknown --torch-view '{}'; known: room, door, brazier, slope, pillar", view_
+            )
         );
     }
 }
@@ -329,6 +332,14 @@ auto torch_scene::build_room_() -> bool {
             !count(edit->fill_voxels({4, floor_, 4}, {5, top, 5}, stone))) {
             return false;
         }
+        if (view_ == "pillar" &&
+            !count(edit->fill_voxels(
+                {4, floor_ + 1, -3},
+                {4, floor_ + 1, -3},
+                voxel{color_ids::amber[8], material_ids::lamp}
+            ))) {
+            return false;
+        }
         if (!edit->commit()) {
             return false;
         }
@@ -339,6 +350,9 @@ auto torch_scene::build_room_() -> bool {
     set_door_(false);
 
     place_brazier_({-9, floor_, 3});
+    if (view_ == "pillar") {
+        return true;
+    }
     place_hero_({2, floor_, -3});
     place_lantern_({17, floor_ + 4, 6});
     place_lantern_({room_low_x + 1, floor_ + 6, -room_half_z + 1});
@@ -552,6 +566,10 @@ auto torch_scene::on_world_ready() -> void {
             if (view_ == "door") {
                 eye = {20.5F, static_cast<float32>(floor_ + 5), 0.5F};
                 yaw = -90.0F;
+            } else if (view_ == "pillar") {
+                eye   = {5.0F, static_cast<float32>(floor_ + 9), 10.0F};
+                pitch = -80.0F;
+                yaw   = 180.0F;
             } else if (view_ == "brazier") {
                 eye   = {-1.5F, static_cast<float32>(floor_ + 6), 3.5F};
                 pitch = -25.0F;

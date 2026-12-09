@@ -90,7 +90,9 @@ auto testbed_app::render_ui() -> void {
     }
 
     if (ImGui::CollapsingHeader("Editing")) {
-        static constexpr std::array<const char*, 4> tool_names{"none", "place", "remove", "state"};
+        static constexpr std::array<const char*, 5> tool_names{
+            "none", "place", "remove", "state", "torch"
+        };
 
         auto tool = static_cast<int32>(tool_);
         if (ImGui::Combo("Tool", &tool, tool_names.data(), static_cast<int32>(tool_names.size()))) {
@@ -109,7 +111,17 @@ auto testbed_app::render_ui() -> void {
             ImGui::SliderInt("State", &state_bits_, 0, 63);
         }
 
-        ImGui::SliderInt("Reach (voxels)", &reach_voxels_, 2, 32);
+        if (tool_ == edit_tool::torch) {
+            ImGui::SliderFloat(
+                "Torch range", &placed_range_, 1.0F, static_cast<float32>(light_range_max), "%.0f"
+            );
+            ImGui::Text("placed torches: %d", static_cast<int32>(placed_torches_.size()));
+            if (ImGui::Button("Remove placed torches")) {
+                clear_placed_torches_();
+            }
+        }
+
+        ImGui::SliderInt("Reach (voxels)", &reach_voxels_, 2, 128);
 
         if (tool_ == edit_tool::none) {
             ImGui::TextUnformatted("pick a tool, capture the cursor with F1, left click");

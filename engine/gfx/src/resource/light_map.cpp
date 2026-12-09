@@ -20,28 +20,20 @@ constexpr std::size_t table_bytes =
 constexpr std::size_t atlas_page_bytes =
     static_cast<std::size_t>(light_field::page_voxels) * light_map::atlas_texel_bytes;
 
-auto pack_air_page(
-    std::byte* out,
-    const light_field::page_type& levels,
-    const ::vw::content::model_view& voxels,
-    int32 page_index
+constexpr auto to_byte(
+    uint8 level
+) -> uint8 {
+    constexpr uint32 top = light_field::max_level;
+    return static_cast<uint8>(((static_cast<uint32>(level) * 255U) + (top / 2U)) / top);
+}
+
+static_assert(to_byte(light_field::max_level) == 255);
+
+auto pack_page(
+    std::byte* out, const light_field::page_type& levels
 ) -> void {
-    constexpr int32 side = light_field::pages_side;
-    const vec3i first{
-        (page_index % side) * light_field::page,
-        ((page_index / side) % side) * light_field::page,
-        (page_index / (side * side)) * light_field::page,
-    };
-    for (int32 z = 0; z < light_field::page; ++z) {
-        for (int32 y = 0; y < light_field::page; ++y) {
-            for (int32 x = 0; x < light_field::page; ++x) {
-                const int32 at  = light_field::local_of(x, y, z);
-                const bool air  = !voxels.valid() || voxels.voxel_at(first + vec3i{x, y, z}).is_empty();
-                const auto slot = static_cast<std::size_t>(at) * light_map::atlas_texel_bytes;
-                out[slot]       = std::byte{air ? light_field::unpack(levels, at) : uint8{0}};
-                out[slot + 1]   = std::byte{air ? light_map::air_level : uint8{0}};
-            }
-        }
+    for (int32 at = 0; at < light_field::page_voxels; ++at) {
+        out[static_cast<std::size_t>(at)] = std::byte{to_byte(light_field::unpack(levels, at))};
     }
 }
 
@@ -195,7 +187,7 @@ auto light_map::create_images_() -> void {
                 atlas_pages_y * static_cast<uint32>(page),
                 atlas_pages_z * static_cast<uint32>(page)
             },
-            vk::Format::eR8G8Unorm,
+            vk::Format::eR8Unorm,
             held.atlas,
             held.atlas_memory,
             held.atlas_view
@@ -314,7 +306,6 @@ auto light_map::refresh_(
 
     held_kind kind = held_kind::unknown;
     std::array<const light_field*, channels> fields{};
-    ::vw::content::model_view voxels;
     if (grid != nullptr) {
         if (const auto* placed = grid->find_chunk(chunk); placed != nullptr) {
             const auto& volume = placed->get_volume();
@@ -322,8 +313,7 @@ auto light_map::refresh_(
                 for (std::size_t lit = 0; lit < channels; ++lit) {
                     fields[lit] = volume->light(static_cast<channel>(lit));
                 }
-                voxels = volume->read_voxels();
-                kind   = held_kind::field;
+                kind = held_kind::field;
             }
         } else if (const auto levels = grid->column_levels({chunk.x, chunk.z});
                    !levels.empty() && chunk.y > levels.back()) {
@@ -336,8 +326,7 @@ auto light_map::refresh_(
         revisions[lit] = fields[lit] != nullptr ? fields[lit]->revision() : 0;
     }
 
-    const uint64 shape = voxels.valid() ? voxels.revision() : 0;
-    const bool moved   = held.chunk != chunk || held.kind != kind || held.voxels != shape;
+    const bool moved  = held.chunk != chunk || held.kind != kind;
     std::size_t bytes = 0;
     for (std::size_t lit = 0; lit < channels; ++lit) {
         if (!moved && held.lit[lit].revision == revisions[lit]) {
@@ -354,15 +343,14 @@ auto light_map::refresh_(
         return false;
     }
 
-    held.chunk  = chunk;
-    held.kind   = kind;
-    held.voxels = shape;
+    held.chunk = chunk;
+    held.kind  = kind;
     for (std::size_t lit = 0; lit < channels; ++lit) {
         if (!moved && held.lit[lit].revision == revisions[lit]) {
             continue;
         }
         held.lit[lit].revision = revisions[lit];
-        upload_channel_(static_cast<channel>(lit), kind, fields[lit], voxels, chunk, held.lit[lit]);
+        upload_channel_(static_cast<channel>(lit), kind, fields[lit], chunk, held.lit[lit]);
     }
     ++stats_.uploaded;
     return true;
@@ -372,7 +360,6 @@ auto light_map::upload_channel_(
     channel lit,
     held_kind kind,
     const ::vw::content::light_field* field,
-    const ::vw::content::model_view& voxels,
     vec3i chunk,
     held_channel& held
 ) -> void {
@@ -412,7 +399,7 @@ auto light_map::upload_channel_(
             table[page_index] = static_cast<uint16>(first_page + atlas_page);
 
             const auto at = *stage_(atlas_page_bytes);
-            pack_air_page(pending_target_ + at, field->mixed_page(entry), voxels, page_index);
+            pack_page(pending_target_ + at, field->mixed_page(entry));
             target.atlas_copies.push_back({.offset = at, .at = atlas_corner(atlas_page)});
         }
     }

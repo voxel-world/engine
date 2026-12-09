@@ -76,16 +76,17 @@ auto voxel_rays_push_of(
     };
 }
 
-auto sun_pairs_of(
+auto ray_quads_of(
     vec2<uint32> extent
 ) -> vec2<uint32> {
-    return vec2<uint32>{(extent.x + 1) / 2, extent.y};
+    return vec2<uint32>{(extent.x + 1) / 2, (extent.y + 1) / 2};
 }
 
-auto sun_traced_side(
-    int32 row, uint32 frame
-) -> uint32 {
-    return (static_cast<uint32>(row) + frame) & 1U;
+auto ray_quad_turn(
+    uint32 frame
+) -> vec2<uint32> {
+    constexpr std::array<vec2<uint32>, 4> turns{{{0, 0}, {1, 1}, {1, 0}, {0, 1}}};
+    return turns[frame & 3U];
 }
 
 auto extent_of(
@@ -301,8 +302,8 @@ auto voxel_rays::run_(
 auto voxel_rays::trace_sun(
     vk::CommandBuffer cmd, const voxel_rays_sets& sets, const voxel_rays_push& push
 ) const -> void {
-    const vec2<uint32> pairs = sun_pairs_of(extent_of(extent_));
-    run_(cmd, sun_pipeline_, sets, push, vk::Extent2D{pairs.x, pairs.y});
+    const vec2<uint32> quads = ray_quads_of(extent_of(extent_));
+    run_(cmd, sun_pipeline_, sets, push, vk::Extent2D{quads.x, quads.y});
 }
 
 auto voxel_rays::accumulate(

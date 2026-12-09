@@ -18,7 +18,6 @@ struct point_lights_layouts {
     vk::DescriptorSetLayout tiles;
     vk::DescriptorSetLayout occupancy;
     vk::DescriptorSetLayout models;
-    vk::DescriptorSetLayout shadows;
 };
 
 struct point_lights_sets {
@@ -26,18 +25,16 @@ struct point_lights_sets {
     vk::DescriptorSet tiles;
     vk::DescriptorSet occupancy;
     vk::DescriptorSet models;
-    vk::DescriptorSet shadows;
 };
 
 class point_lights final {
 public:
     static constexpr uint32 group_size        = 8;
-    static constexpr vk::Format light_format  = vk::Format::eR16G16B16A16Sfloat;
+    static constexpr vk::Format light_format  = vk::Format::eR16G16Sfloat;
     static constexpr uint32 sampled_bindings  = 2;
-    static constexpr uint32 storage_bindings  = 2;
-    static constexpr uint32 visibility_scale  = 2;
-    static constexpr uint32 point_ratio_every = 2;
-    static constexpr uint32 point_ratio_quads = 3;
+    static constexpr uint32 storage_bindings  = 1;
+    static constexpr uint32 point_ratio_every = 0;
+    static constexpr uint32 point_ratio_quads = 1;
 
     point_lights(
         vulkan_context& context,
@@ -57,25 +54,12 @@ public:
     auto record_trace(
         vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
     ) const -> void;
-    auto record_resolve(
-        vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
-    ) const -> void;
 
     [[nodiscard]] auto light() const -> const render_target& {
         return light_;
     }
 
-    [[nodiscard]] auto visibility() const -> const render_target& {
-        return visibility_;
-    }
-
 private:
-    auto bind_(
-        vk::CommandBuffer cmd,
-        vk::Pipeline pipeline,
-        const point_lights_sets& sets,
-        const light_tiles_push& push
-    ) const -> void;
     auto make_targets_() -> void;
     auto destroy_targets_() -> void;
     auto write_set_() -> void;
@@ -87,15 +71,12 @@ private:
     vk::ImageView normal_ = nullptr;
 
     shader shader_;
-    shader resolve_shader_;
     vk::Sampler sampler_                = nullptr;
     vk::DescriptorSetLayout set_layout_ = nullptr;
     vk::PipelineLayout layout_          = nullptr;
     vk::Pipeline pipeline_              = nullptr;
-    vk::Pipeline resolve_pipeline_      = nullptr;
     vk::DescriptorSet set_              = nullptr;
     render_target light_{};
-    render_target visibility_{};
 };
 
 }  // namespace vw::gfx

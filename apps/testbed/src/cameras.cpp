@@ -49,7 +49,7 @@ constexpr auto entry_for(
             }};
 }
 
-const std::array<camera_entry, 9> camera_table{{
+const std::array<camera_entry, 10> camera_table{{
     entry_for<parked_rig>("parked"),
     entry_for<spin_rig>("spin"),
     entry_for<walk_rig>("walk"),
@@ -58,6 +58,7 @@ const std::array<camera_entry, 9> camera_table{{
     entry_for<cave_rig>("cave"),
     entry_for<rise_rig>("rise"),
     entry_for<nod_rig>("nod"),
+    entry_for<sway_rig>("sway"),
     entry_for<free_rig>("free"),
 }};
 
@@ -323,6 +324,24 @@ auto nod_rig::drive(
     auto& camera = stand().camera();
     camera.set_position(risen_eye(stand(), hint, seconds_));
     camera.set_rotation(pitch, hint.yaw);
+}
+
+auto sway_rig::drive(
+    const camera_hint& hint, float32
+) -> void {
+    auto& camera = stand().camera();
+    camera.set_rotation(hint.pitch, hint.yaw);
+    const float32 along =
+        back_and_forth(static_cast<float32>(frame_) * voxels_per_frame, 2.0f * span_voxels) -
+        span_voxels;
+    const auto unit = static_cast<float32>(stand().world_units_per_voxel());
+    camera.set_position(
+        eye(stand(), hint) + (camera.get_right() * (along * unit)) -
+        (camera.get_forward() * (back_voxels * unit))
+    );
+    if (stand().is_bench_ready()) {
+        ++frame_;
+    }
 }
 
 auto free_rig::drive(

@@ -42,8 +42,5 @@ uint rayFlagsSet() {
     return push.extent.w;
 }
 
-uint sunTracedSide(int row, uint frame) {
-    return (uint(row) + frame) & 1u;
-}
 
 #include "ray_surface.glsl"

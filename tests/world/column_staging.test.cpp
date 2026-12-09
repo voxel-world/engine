@@ -1118,7 +1118,7 @@ TEST_CASE(
     settle_sky(w);
 
     const vec3i shaft{60, roof - 1, 32};
-    const vec3i hall{30, floor + 1, 32};
+    const vec3i hall{50, floor + 1, 32};
     REQUIRE(sky_at(grid, shaft) == light_field::max_level);
     REQUIRE(sky_at(grid, hall) > 0);
 
@@ -1182,6 +1182,57 @@ TEST_CASE(
     CHECK(light_at(grid, block, lamp_at) == 0);
     CHECK(light_at(grid, block, beside) == 0);
     CHECK(light_at(grid, block, further) == 0);
+}
+
+TEST_CASE(
+    "a pillar put beside a lamp leaves one shadow band and the lamp taken away leaves no light",
+    "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& grid        = *w.system<world_grid_system>().grid();
+    const auto levels = grid.column_levels(vec2i{0, 0});
+    REQUIRE_FALSE(levels.empty());
+
+    const auto block = vw::content::light_channel::block;
+    const int32 unit = grid.world_units_per_voxel();
+    const vec3i lamp_at{20, (levels.back() * 64) + 60, 15};
+    grid.set_voxel(lamp_at * unit, voxel{color_ids::amber[8], material_ids::lamp});
+    for (int32 y = -3; y <= 3; ++y) {
+        for (int32 z = 20; z <= 21; ++z) {
+            for (int32 x = 20; x <= 21; ++x) {
+                grid.set_voxel(vec3i{x, lamp_at.y + y, z} * unit, voxel{color_ids::gray[5]});
+            }
+        }
+    }
+    settle_sky(w);
+
+    for (int32 z = 22; z < 25; ++z) {
+        const vec3i row{0, lamp_at.y, z};
+        CHECK(light_at(grid, block, row + vec3i{21, 0, 0}) > 0);
+        CHECK(
+            light_at(grid, block, row + vec3i{21, 0, 0}) ==
+            light_at(grid, block, row + vec3i{20, 0, 0})
+        );
+        CHECK(
+            light_at(grid, block, row + vec3i{21, 0, 0}) ==
+            light_at(grid, block, row + vec3i{22, 0, 0})
+        );
+    }
+
+    grid.set_voxel(lamp_at * unit, color_ids::air);
+    settle_sky(w);
+
+    int32 lit = 0;
+    for (int32 z = 10; z < 30; ++z) {
+        for (int32 x = 10; x < 30; ++x) {
+            lit += light_at(grid, block, {x, lamp_at.y, z}) > 0 ? 1 : 0;
+        }
+    }
+    CHECK(lit == 0);
 }
 
 auto place_brazier(
@@ -1259,8 +1310,9 @@ TEST_CASE(
     const entity near = place_brazier(w, first, range);
     place_brazier(w, other, range);
     settle_sky(w);
+    REQUIRE(light_at(grid, block, first + vec3i{2, 0, 0}) == level - light_column::block_falloff);
     REQUIRE(
-        light_at(grid, block, first + vec3i{2, 0, 0}) == level - (2 * light_column::block_falloff)
+        light_at(grid, block, first + vec3i{2, 0, 1}) == level - (2 * light_column::block_falloff)
     );
 
     w.destroy(near);
@@ -1273,6 +1325,9 @@ TEST_CASE(
     CHECK(light_at(grid, block, first) == level - (4 * light_column::block_falloff));
     CHECK(
         light_at(grid, block, first - vec3i{1, 0, 0}) == level - (5 * light_column::block_falloff)
+    );
+    CHECK(
+        light_at(grid, block, first + vec3i{2, 0, 1}) == level - (3 * light_column::block_falloff)
     );
 }
 

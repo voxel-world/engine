@@ -127,7 +127,7 @@ struct ambient_settings {
     float32 convex_curve    = 2.0f;
 
     vec3f cave{0.004f, 0.0045f, 0.006f};
-    float32 cave_reach = 3.0f;
+    float32 cave_reach = 6.0f;
 
     float32 sky_curve = 1.0f;
 
@@ -195,7 +195,7 @@ enum class debug_view : uint32 {
     direct_light,
     direct_raw,
     point_light,
-    point_rays,
+    point_shadow,
 };
 
 inline constexpr std::array<std::string_view, 22> debug_view_names{
@@ -220,10 +220,10 @@ inline constexpr std::array<std::string_view, 22> debug_view_names{
     "direct light",
     "direct raw",
     "point light",
-    "point rays",
+    "point shadow",
 };
 
-static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::point_rays) + 1);
+static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::point_shadow) + 1);
 
 inline constexpr float32 overdraw_view_full_scale = 8.0f;
 
@@ -280,6 +280,18 @@ struct fog_settings {
     float32 near_distance{256.0f};
     float32 far_distance{512.0f};
     bool enabled{true};
+    float32 detail_share{0.5f};
+    bool fades_details{true};
+
+    [[nodiscard]] auto detail_near() const -> float32 {
+        return enabled && fades_details ? near_distance : std::numeric_limits<float32>::max();
+    }
+
+    [[nodiscard]] auto detail_far() const -> float32 {
+        return enabled && fades_details ?
+            near_distance + (std::max(far_distance - near_distance, 1.0f) * detail_share) :
+            std::numeric_limits<float32>::max();
+    }
 };
 
 struct grass_settings {

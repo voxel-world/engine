@@ -17,8 +17,7 @@ point_lights::point_lights(
     : context_(&context)
     , descriptor_pool_(descriptor_pool)
     , extent_(extent)
-    , shader_(context, "shaders/point_lights.comp.spv", shader_type::COMPUTE)
-    , resolve_shader_(context, "shaders/point_resolve.comp.spv", shader_type::COMPUTE) {
+    , shader_(context, "shaders/point_lights.comp.spv", shader_type::COMPUTE) {
     const vk::Device device = context_->get_device();
 
     sampler_ = vk_must(
@@ -52,12 +51,6 @@ point_lights::point_lights(
             .descriptorCount = 1,
             .stageFlags      = vk::ShaderStageFlagBits::eCompute,
         },
-        {
-            .binding         = 3,
-            .descriptorType  = vk::DescriptorType::eStorageImage,
-            .descriptorCount = 1,
-            .stageFlags      = vk::ShaderStageFlagBits::eCompute,
-        },
     }};
     set_layout_ = vk_must(
         device.createDescriptorSetLayout({
@@ -73,7 +66,6 @@ point_lights::point_lights(
         layouts.tiles,
         layouts.occupancy,
         layouts.models,
-        layouts.shadows
     };
     const vk::PushConstantRange push_range{
         .stageFlags = vk::ShaderStageFlagBits::eCompute,
@@ -95,12 +87,6 @@ point_lights::point_lights(
         ),
         "create point lights pipeline"
     );
-    resolve_pipeline_ = vk_must(
-        device.createComputePipeline(
-            nullptr, {.stage = resolve_shader_.get_stage_info(), .layout = layout_}
-        ),
-        "create point resolve pipeline"
-    );
 
     const std::vector<vk::DescriptorSet> allocated = vk_must(
         device.allocateDescriptorSets({
@@ -118,7 +104,6 @@ point_lights::~point_lights() {
     const vk::Device device = context_->get_device();
     destroy_targets_();
     std::ignore = device.freeDescriptorSets(descriptor_pool_, set_);
-    device.destroyPipeline(resolve_pipeline_);
     device.destroyPipeline(pipeline_);
     device.destroyPipelineLayout(layout_);
     device.destroyDescriptorSetLayout(set_layout_);
@@ -140,21 +125,9 @@ auto point_lights::make_targets_() -> void {
     light_               = make_render_target(
         *context_, extent_, light_format, usage, vk::ImageAspectFlagBits::eColor
     );
-    const vk::Extent2D cells{
-        .width  = (extent_.width + visibility_scale - 1) / visibility_scale,
-        .height = (extent_.height + visibility_scale - 1) / visibility_scale,
-    };
-    visibility_ = make_render_target(
-        *context_,
-        cells,
-        light_format,
-        vk::ImageUsageFlagBits::eStorage,
-        vk::ImageAspectFlagBits::eColor
-    );
 }
 
 auto point_lights::destroy_targets_() -> void {
-    destroy_render_target(*context_, visibility_);
     destroy_render_target(*context_, light_);
 }
 
@@ -177,7 +150,6 @@ auto point_lights::write_set_() -> void {
     }};
     const std::array<vk::DescriptorImageInfo, storage_bindings> stored{{
         {nullptr, light_.view, vk::ImageLayout::eGeneral},
-        {nullptr, visibility_.view, vk::ImageLayout::eGeneral},
     }};
     const std::array writes{
         vk::WriteDescriptorSet{
@@ -198,58 +170,26 @@ auto point_lights::write_set_() -> void {
     context_->get_device().updateDescriptorSets(writes, nullptr);
 }
 
-auto point_lights::bind_(
-    vk::CommandBuffer cmd,
-    vk::Pipeline pipeline,
-    const point_lights_sets& sets,
-    const light_tiles_push& push
+auto point_lights::record_trace(
+    vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
 ) const -> void {
-    cmd.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline);
+    cmd.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline_);
     cmd.bindDescriptorSets(
         vk::PipelineBindPoint::eCompute,
         layout_,
         0,
-        {sets.uniform, set_, sets.tiles, sets.occupancy, sets.models, sets.shadows},
+        {sets.uniform, set_, sets.tiles, sets.occupancy, sets.models},
         nullptr
     );
     cmd.pushConstants(
         layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(light_tiles_push), &push
     );
-}
-
-auto point_lights::record_trace(
-    vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
-) const -> void {
-    bind_(cmd, pipeline_, sets, push);
-    const uint32 scale   = std::max(push.lights.z, 1U);
-    const bool quads     = push.shadow.z == point_ratio_quads;
-    const uint32 step    = quads ? scale * 2U : scale;
+    const uint32 step    = push.shadow.x == point_ratio_quads ? 2U : 1U;
     const uint32 cells_x = (push.extent.x + step - 1) / step;
     const uint32 cells_y = (push.extent.y + step - 1) / step;
     cmd.dispatch(
         (cells_x + group_size - 1) / group_size, (cells_y + group_size - 1) / group_size, 1
     );
-}
-
-auto point_lights::record_resolve(
-    vk::CommandBuffer cmd, const point_lights_sets& sets, const light_tiles_push& push
-) const -> void {
-    if (push.lights.z <= 1) {
-        return;
-    }
-    cmd.pipelineBarrier(
-        vk::PipelineStageFlagBits::eComputeShader,
-        vk::PipelineStageFlagBits::eComputeShader,
-        {},
-        vk::MemoryBarrier{
-            .srcAccessMask = vk::AccessFlagBits::eShaderWrite,
-            .dstAccessMask = vk::AccessFlagBits::eShaderRead,
-        },
-        nullptr,
-        nullptr
-    );
-    bind_(cmd, resolve_pipeline_, sets, push);
-    cmd.dispatch(push.extent.z, (push.extent.y + light_tile_size - 1) / light_tile_size, 1);
 }
 
 }  // namespace vw::gfx

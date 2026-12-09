@@ -24,7 +24,11 @@ struct fog_data {
     alignas(4) float32 near_distance;
     alignas(4) float32 far_distance;
     alignas(4) uint32 enabled;
+    alignas(4) float32 detail_near;
+    alignas(4) float32 detail_far;
 };
+
+static_assert(sizeof(fog_data) == 32);
 
 struct corner_shading_data {
     alignas(4) float32 ao_strength;

@@ -35,7 +35,8 @@ void shade(ivec2 pixel, bool traces) {
     RaySurface surface = raySurfaceAt(pixel);
     vec3 toLight       = push.light.xyz;
 
-    if (!surface.present || voxelRayZone(surface.voxels) <= 0.0) {
+    if (!surface.present || voxelRayZone(surface.voxels) <= 0.0 ||
+        detailFade(surface.viewDepth) <= 0.0) {
         imageStore(sunTracedOut, pixel, vec4(1.0, 0.0, 0.0, 0.0));
         return;
     }
@@ -60,9 +61,11 @@ void shade(ivec2 pixel, bool traces) {
 }
 
 void main() {
-    ivec2 pair  = ivec2(gl_GlobalInvocationID.xy);
-    int traced  = int(sunTracedSide(pair.y, rayFrame()));
-    ivec2 first = ivec2(pair.x * 2, pair.y);
-    shade(first + ivec2(1 - traced, 0), sunTracesAll());
-    shade(first + ivec2(traced, 0), true);
+    ivec2 first  = ivec2(gl_GlobalInvocationID.xy) * 2;
+    ivec2 traced = rayQuadTurn(rayFrame());
+    bool all     = sunTracesAll();
+    for (int corner = 0; corner < 4; ++corner) {
+        ivec2 offset = ivec2(corner & 1, corner >> 1);
+        shade(first + offset, all || offset == traced);
+    }
 }

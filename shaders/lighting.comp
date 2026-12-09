@@ -49,14 +49,11 @@ const uint POINTS_RATIO    = 1u << 0u;
 const uint POINTS_DENOISED = 1u << 1u;
 
 vec3 pointsLit(ivec2 pixel) {
-    vec4 point = texelFetch(pointLight, pixel, 0);
-    if ((push.extent.w & POINTS_RATIO) == 0u) {
-        return point.rgb;
-    }
+    vec2 point = texelFetch(pointLight, pixel, 0).rg;
     if ((push.extent.w & POINTS_DENOISED) != 0u) {
-        return point.rgb * texelFetch(rayLight, pixel, 0).g;
+        return ubo.lamp_params.rgb * point.x * texelFetch(rayLight, pixel, 0).g;
     }
-    return point.rgb * (point.a < 0.0 ? 1.0 : point.a);
+    return ubo.lamp_params.rgb * point.x * (point.y < 0.0 ? 1.0 : point.y);
 }
 
 const uint VIEW_AMBIENT_OCCLUSION = 1u;
@@ -77,7 +74,7 @@ const uint VIEW_LIGHT_CANDIDATES  = 17u;
 const uint VIEW_DIRECT_LIGHT      = 18u;
 const uint VIEW_DIRECT_RAW        = 19u;
 const uint VIEW_POINT_LIGHT       = 20u;
-const uint VIEW_POINT_RAYS        = 21u;
+const uint VIEW_POINT_SHADOW      = 21u;
 
 const float LOCAL_LIGHT_TILES = 1.0;
 const float POINT_LIGHTS_LIVE = 0.5;
@@ -167,12 +164,14 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(vec3(1.0) - exp(-direct * 4.0));
     }
     if (ubo.debug_view == VIEW_POINT_LIGHT) {
-        vec3 point = push.rays.w > POINT_LIGHTS_LIVE ? texelFetch(pointLight, pixel, 0).rgb : vec3(0.0);
+        vec3 point = push.rays.w > POINT_LIGHTS_LIVE ? ubo.lamp_params.rgb * texelFetch(pointLight, pixel, 0).r : vec3(0.0);
         return shown(vec3(1.0) - exp(-point * 4.0));
     }
-    if (ubo.debug_view == VIEW_POINT_RAYS) {
-        float rays = push.rays.w > POINT_LIGHTS_LIVE ? texelFetch(pointLight, pixel, 0).a : 0.0;
-        return shown(clusterHeat(uint(rays + 0.5), 32u));
+    if (ubo.debug_view == VIEW_POINT_SHADOW) {
+        vec2 point = push.rays.w > POINT_LIGHTS_LIVE ? texelFetch(pointLight, pixel, 0).rg : vec2(0.0);
+        float seen = (push.extent.w & POINTS_DENOISED) != 0u ? texelFetch(rayLight, pixel, 0).g
+                                                             : (point.y < 0.0 ? 1.0 : point.y);
+        return shown(point.x > 0.0 ? vec3(seen) : vec3(1.0, 0.0, 1.0));
     }
     if (ubo.debug_view == VIEW_LIGHT_CANDIDATES) {
         return shown(candidateEstimate(lightCandidatePoint(fragPos * ubo.light_grid.w, normal), normal));
@@ -196,7 +195,8 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(vec3(surface.exposure));
     }
 
-    float rayZone  = voxelRayZone(voxelsFromWorld(fragPos));
+    float detail   = detailFade(viewDepth);
+    float rayZone  = voxelRayZone(voxelsFromWorld(fragPos)) * detail;
     bool sunRays   = (push.extent.z & LIGHT_SUN_RAYS) != 0u;
     float traced   = texelFetch(rayLight, pixel, 0).r;
 
@@ -261,8 +261,8 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         vec3 filled = ubo.lamp_params.rgb * pow(field.y, ubo.lamp_params.w) * aoFactor;
         if (push.rays.z >= LOCAL_LIGHT_TILES) {
             points = filled;
-            if (push.rays.w > POINT_LIGHTS_LIVE) {
-                points += pointsLit(pixel);
+            if (push.rays.w > POINT_LIGHTS_LIVE && detail > 0.0) {
+                points = max(points, pointsLit(pixel) * detail);
             }
         } else {
             float near  = directZone(voxelsFromWorld(fragPos) - ubo.occupancy_eye.xyz);

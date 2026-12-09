@@ -175,7 +175,7 @@ auto debug_window::render_ambient_panel() -> void {
     ImGui::ColorEdit3("sky", &ambient.sky.x);
     ImGui::ColorEdit3("ground", &ambient.ground.x);
     ImGui::ColorEdit3("cave", &ambient.cave.x);
-    ImGui::SliderFloat("cave reach", &ambient.cave_reach, 0.0f, 8.0f, "%.1f");
+    ImGui::SliderFloat("cave reach", &ambient.cave_reach, 0.0f, 16.0f, "%.1f");
 
     ImGui::SeparatorText("corners");
     ImGui::SliderFloat("ao strength", &ambient.ao_strength, 0.0f, 1.0f, "%.2f");
@@ -213,9 +213,9 @@ auto debug_window::render_local_light_panel() -> void {
 
     ImGui::SeparatorText("point lights");
     auto& points = renderer.get_point_light_settings();
-    int shadows  = static_cast<int>(points.shadows.mode);
-    if (ImGui::Combo("shadows", &shadows, "rays\0maps\0check\0denoised\0")) {
-        points.shadows.mode = static_cast<light_shadow_mode>(shadows);
+    int shape    = points.field_shape ? 1 : 0;
+    if (ImGui::Combo("shape", &shape, "sphere\0like field\0")) {
+        points.field_shape = shape == 1;
     }
     int capacity = static_cast<int>(points.capacity);
     if (ImGui::SliderInt("capacity", &capacity, 1, static_cast<int>(point_light_capacity))) {
@@ -243,14 +243,6 @@ auto debug_window::render_local_light_panel() -> void {
         if (ImGui::Checkbox("tiled point lights", &tiled)) {
             points.mode = tiled ? local_light_mode::tiles : local_light_mode::reservoir;
         }
-        int most_rays = static_cast<int>(points.max_rays);
-        if (ImGui::SliderInt(
-                "rays a pixel (0 all)", &most_rays, 0, static_cast<int>(light_most_traced)
-            )) {
-            points.max_rays = static_cast<uint32>(most_rays);
-        }
-        ImGui::Checkbox("half-resolution shadows", &points.half_resolution);
-        ImGui::SliderFloat("shadow texel", &points.shadows.texel, 0.0625F, 1.0F, "%.3f");
         ImGui::SliderFloat("faintest", &points.min_contribution, 0.0F, 0.05F, "%.4f");
 
         const static_emitter_stats emitters = renderer.get_static_emitter_stats();
@@ -332,6 +324,8 @@ auto debug_window::render_post_panel() -> void {
     ImGui::ColorEdit3("colour##fog", &fog.color.x);
     ImGui::SliderFloat("near##fog", &fog.near_distance, 0.0f, 4096.0f, "%.0f");
     ImGui::SliderFloat("far##fog", &fog.far_distance, 0.0f, 8192.0f, "%.0f");
+    ImGui::Checkbox("fade details##fog", &fog.fades_details);
+    ImGui::SliderFloat("detail share##fog", &fog.detail_share, 0.0f, 1.0f, "%.2f");
     if (reset_button("reset##fog")) {
         fog = fog_settings{};
     }

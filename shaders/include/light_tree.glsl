@@ -2,9 +2,9 @@ const int LIGHT_TREE_TABLE_SIDE = 16;
 const int LIGHT_TREE_CHUNK      = 64;
 const uint EMITTER_NODE_LEAF    = 0x80000000u;
 const uint EMITTER_COUNT_MASK   = 0x7FFFFFFFu;
-const float FULL_EMISSION       = 255.0;
-const float LIGHT_TREE_FALLOFF  = 32.0;
-const float LIGHT_FULL_RANGE    = 255.0 / LIGHT_TREE_FALLOFF;
+const float FULL_EMISSION       = 16.0;
+const float LIGHT_TREE_FALLOFF  = 1.0;
+const float LIGHT_FULL_RANGE    = FULL_EMISSION / LIGHT_TREE_FALLOFF;
 
 struct EmitterNode {
     vec3 low;

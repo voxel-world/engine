@@ -60,6 +60,10 @@ public:
 
     [[nodiscard]] auto get_stats() const -> showcase_stats;
 
+    [[nodiscard]] auto extent() const -> vk::Extent2D {
+        return extent_;
+    }
+
 private:
     struct target_image {
         vk::Image image         = nullptr;

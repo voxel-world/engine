@@ -42,7 +42,7 @@ public:
     static constexpr int32 street_spacing = 12;
     static constexpr int32 street_columns = 8;
     static constexpr int32 crowd_radius   = 10;
-    static constexpr float32 torch_range  = 8.0F;
+    static constexpr float32 torch_range  = 16.0F;
 
 private:
     struct walker {

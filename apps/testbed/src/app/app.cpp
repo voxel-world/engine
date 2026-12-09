@@ -150,22 +150,6 @@ testbed_app::testbed_app(
         renderer.get_point_light_settings().capacity =
             gfx::point_light_capacity_of(args.count("--light-capacity", gfx::point_light_capacity));
     }
-    if (args.text("--max-light-rays")) {
-        renderer.get_point_light_settings().max_rays = args.count("--max-light-rays", 0);
-    }
-    if (const auto shadows = args.text("--light-shadows")) {
-        const auto found = std::ranges::find(gfx::light_shadow_mode_names, *shadows);
-        if (found != gfx::light_shadow_mode_names.end()) {
-            renderer.get_point_light_settings().shadows.mode =
-                static_cast<gfx::light_shadow_mode>(found - gfx::light_shadow_mode_names.begin());
-        }
-    }
-    if (args.text("--shadow-texel")) {
-        renderer.get_point_light_settings().shadows.texel = args.real("--shadow-texel", 0.25F);
-    }
-    if (args.text("--light-half")) {
-        renderer.get_point_light_settings().half_resolution = args.count("--light-half", 1) != 0;
-    }
 
     if (const auto wanted = args.text("--debug-view")) {
         const auto found = std::ranges::find(gfx::debug_view_names, *wanted);

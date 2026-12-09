@@ -24,6 +24,7 @@ enum class edit_tool : int32 {
     place,
     remove,
     state,
+    torch,
 };
 
 struct voxel_choice {
@@ -31,13 +32,14 @@ struct voxel_choice {
     voxel id;
 };
 
-constexpr std::array<voxel_choice, 14> voxel_menu{{
-    {"glowstone (emits 14)", voxel{color_ids::amber[8], material_ids::lamp}},
-    {"blue lamp", voxel{color_ids::blue[8], material_ids::lamp}},
-    {"green lamp", voxel{color_ids::green[8], material_ids::lamp}},
-    {"purple lamp", voxel{color_ids::purple[8], material_ids::lamp}},
-    {"white lamp", voxel{color_ids::white, material_ids::lamp}},
-    {"lava (emits 15)", voxel{color_ids::red[8], material_ids::lava}},
+constexpr std::array<voxel_choice, 15> voxel_menu{{
+    {"amber lamp (light 14)", voxel{color_ids::amber[8], material_ids::lamp}},
+    {"blue lamp (light 14)", voxel{color_ids::blue[8], material_ids::lamp}},
+    {"green lamp (light 14)", voxel{color_ids::green[8], material_ids::lamp}},
+    {"purple lamp (light 14)", voxel{color_ids::purple[8], material_ids::lamp}},
+    {"white lamp (light 14)", voxel{color_ids::white, material_ids::lamp}},
+    {"fire (light 16)", voxel{color_ids::amber[9], material_ids::fire}},
+    {"lava (light 12)", voxel{color_ids::red[8], material_ids::lava}},
     {"crystal (glows)", voxel{color_ids::blue[8], material_ids::glow}},
     {"leaves (sway)", voxel{color_ids::green[4], material_ids::leaves}},
     {"stone", color_ids::gray[10]},
@@ -138,6 +140,8 @@ private:
     auto tick_day_night_(float32 delta_time) -> void;
 
     auto set_torch_(bool on) -> void;
+    auto place_torch_(vec3i cell) -> void;
+    auto clear_placed_torches_() -> void;
     auto tick_torch_(const vec3f& at) -> void;
 
     [[nodiscard]] auto pick_voxel_() const -> std::optional<voxel_pick>;
@@ -164,11 +168,13 @@ private:
 
     std::string drop_status_;
     ecs::entity torch_ = ecs::invalid_entity;
+    std::vector<ecs::entity> placed_torches_;
+    float32 placed_range_ = 16.0F;
 
     edit_tool tool_     = edit_tool::none;
     int32 place_choice_ = 0;
     int32 state_bits_   = 1;
-    int32 reach_voxels_ = 12;
+    int32 reach_voxels_ = 48;
     int32 edit_clicks_  = 0;
     std::optional<voxel_pick> hovered_;
 

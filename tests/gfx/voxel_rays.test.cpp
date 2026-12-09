@@ -265,20 +265,23 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "sun rays trace one pixel of each pair in a checkerboard that flips every frame", "[rays]"
+    "rays trace one pixel of each 2x2 quad and visit every corner in four frames", "[rays]"
 ) {
-    const vec2<uint32> pairs = gfx::sun_pairs_of(vec2<uint32>{9, 7});
-    CHECK(pairs.x == 5);
-    CHECK(pairs.y == 7);
+    const vec2<uint32> quads = gfx::ray_quads_of(vec2<uint32>{9, 7});
+    CHECK(quads.x == 5);
+    CHECK(quads.y == 4);
 
+    std::set<std::pair<uint32, uint32>> seen;
     for (uint32 frame = 0; frame < 4; ++frame) {
-        for (int32 row = 0; row < 4; ++row) {
-            const uint32 side = gfx::sun_traced_side(row, frame);
-            CHECK(side < 2);
-            CHECK(gfx::sun_traced_side(row + 1, frame) != side);
-            CHECK(gfx::sun_traced_side(row, frame + 1) != side);
-        }
+        const vec2<uint32> turn = gfx::ray_quad_turn(frame);
+        CHECK(turn.x < 2);
+        CHECK(turn.y < 2);
+        CHECK(gfx::ray_quad_turn(frame + 4) == turn);
+        const vec2<uint32> next = gfx::ray_quad_turn(frame + 1);
+        CHECK((turn.x != next.x || turn.y != next.y));
+        seen.insert({turn.x, turn.y});
     }
+    CHECK(seen.size() == 4);
 }
 
 TEST_CASE(
@@ -401,4 +404,23 @@ TEST_CASE(
     CHECK(dusk.x == Approx(2.0F * 0.3F * 0.5F));
     CHECK(dusk.y == Approx(2.0F * 0.3F * 0.5F * 0.5F));
     CHECK(dusk.z == Approx(2.0F * 0.3F * 0.5F * 0.2F));
+}
+
+TEST_CASE(
+    "details fade from the start of the fog to the share of its band", "[rays][fog]"
+) {
+    gfx::fog_settings fog{};
+    fog.near_distance = 200.0F;
+    fog.far_distance  = 400.0F;
+    fog.detail_share  = 0.5F;
+    CHECK(fog.detail_near() == Approx(200.0F));
+    CHECK(fog.detail_far() == Approx(300.0F));
+
+    fog.fades_details = false;
+    CHECK(fog.detail_near() == std::numeric_limits<float32>::max());
+    CHECK(fog.detail_far() == std::numeric_limits<float32>::max());
+
+    fog.fades_details = true;
+    fog.enabled       = false;
+    CHECK(fog.detail_far() == std::numeric_limits<float32>::max());
 }

@@ -15,7 +15,7 @@ namespace {
 constexpr int32 side  = vw::content::voxel_occupancy::side;
 constexpr uint8 full  = light_column::max_level;
 constexpr uint8 sky   = light_column::sky_falloff;
-constexpr uint8 torch = 255;
+constexpr uint8 torch = light_column::max_level;
 
 class world_fixture {
 public:
@@ -152,6 +152,27 @@ public:
                     level[to] = child;
                     buckets[child].push_back(to);
                 }
+
+                if (channel != light_channel::block || solid_at(x, y, z)) {
+                    continue;
+                }
+                for (const auto& step : steps) {
+                    const int32 mx = x + step[0];
+                    const int32 my = y + step[1];
+                    const int32 mz = z + step[2];
+                    const int32 fx = mx + step[0];
+                    const int32 fy = my + step[1];
+                    const int32 fz = mz + step[2];
+                    if (solid_at(mx, my, mz) || solid_at(fx, fy, fz)) {
+                        continue;
+                    }
+                    const auto middle = flat(mx, my, mz);
+                    if (level[middle] >= value || level[flat(fx, fy, fz)] < value) {
+                        continue;
+                    }
+                    level[middle] = static_cast<uint8>(value);
+                    buckets[static_cast<std::size_t>(value)].push_back(middle);
+                }
             }
         }
         return level;
@@ -239,10 +260,10 @@ TEST_CASE(
 ) {
     world_fixture holed{2};
     holed.floor_at(40);
-    holed.fill_solid(0, 50, 0, world_fixture::wide - 1, 50, 29);
-    holed.fill_solid(0, 50, 34, world_fixture::wide - 1, 50, world_fixture::wide - 1);
-    holed.fill_solid(0, 50, 30, 29, 50, 33);
-    holed.fill_solid(34, 50, 30, world_fixture::wide - 1, 50, 33);
+    holed.fill_solid(0, 50, 0, world_fixture::wide - 1, 50, 55);
+    holed.fill_solid(0, 50, 60, world_fixture::wide - 1, 50, world_fixture::wide - 1);
+    holed.fill_solid(0, 50, 56, 55, 50, 59);
+    holed.fill_solid(60, 50, 56, world_fixture::wide - 1, 50, 59);
 
     const auto light = holed.light();
     CHECK(middle_mismatches(light, holed, light_channel::sky) == 0);
@@ -304,13 +325,67 @@ TEST_CASE(
     room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
     room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
     room.emit(side - 5, 15, side + 10, torch);
-    room.emit(side + side + 30, 15, side + side + 30, 200);
+    room.emit(side + side + 30, 15, side + side + 30, 12);
     room.emit(5, 12, 5, torch);
 
     const auto light = room.light();
     CHECK(
-        light.level_at(light_channel::block, 0, 15, 10) ==
-        torch - (5 * light_column::block_falloff)
+        light.level_at(light_channel::block, 0, 15, 10) == torch - (5 * light_column::block_falloff)
+    );
+    CHECK(middle_mismatches(light, room, light_channel::block) == 0);
+}
+
+TEST_CASE(
+    "neighbour emitters at the edge of their reach still light the middle", "[light_column]"
+) {
+    world_fixture room{1};
+    room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
+    room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
+    room.emit(side - 15, 15, side + 30, torch);
+    room.emit(side - 8, 12, side - 7, torch);
+    room.emit(side + side + 15, 15, side + 50, torch);
+
+    const auto light = room.light();
+    CHECK(light.level_at(light_channel::block, 0, 15, 30) == 1);
+    CHECK(light.level_at(light_channel::block, 0, 12, 0) == 1);
+    CHECK(light.level_at(light_channel::block, side - 1, 15, 50) == 0);
+    CHECK(middle_mismatches(light, room, light_channel::block) == 0);
+}
+
+TEST_CASE(
+    "the shadow of a pillar two voxels wide is one band without a groove", "[light_column]"
+) {
+    world_fixture room{1};
+    room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
+    room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
+    room.emit(side + 20, 12, side + 15, torch);
+    room.fill_solid(side + 20, 10, side + 20, side + 21, 20, side + 21);
+
+    const auto light = room.light();
+    const auto at    = [&](int32 x, int32 z) -> int32 {
+        return light.level_at(light_channel::block, x, 10, z);
+    };
+    for (int32 z = 22; z < 26; ++z) {
+        CHECK(at(21, z) == at(20, z));
+        CHECK(at(21, z) == at(22, z));
+        CHECK(at(21, z) < at(19, z));
+    }
+    CHECK(middle_mismatches(light, room, light_channel::block) == 0);
+}
+
+TEST_CASE(
+    "the shadow of a pillar one voxel wide fills behind it", "[light_column]"
+) {
+    world_fixture room{1};
+    room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
+    room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
+    room.emit(side + 20, 12, side + 15, torch);
+    room.fill_solid(side + 20, 10, side + 20, side + 20, 20, side + 20);
+
+    const auto light = room.light();
+    CHECK(
+        light.level_at(light_channel::block, 20, 10, 22) ==
+        light.level_at(light_channel::block, 21, 10, 22)
     );
     CHECK(middle_mismatches(light, room, light_channel::block) == 0);
 }
@@ -323,7 +398,7 @@ TEST_CASE(
     for (int32 z = side; z < side + 16; ++z) {
         for (int32 x = side; x < side + 16; ++x) {
             if (((x + z) % 2) == 0) {
-                field.emit(x, 10, z, 208);
+                field.emit(x, 10, z, 13);
             }
         }
     }
@@ -337,7 +412,7 @@ TEST_CASE(
             }
         }
     }
-    CHECK(brightest == 208 - light_column::block_falloff);
+    CHECK(brightest == 13 - light_column::block_falloff);
     CHECK(middle_mismatches(light, field, light_channel::block) == 0);
 }
 

@@ -19,7 +19,6 @@ export namespace vw::gfx {
 inline constexpr uint32 light_tile_size       = 16;
 inline constexpr uint32 light_tile_most_words = 8;
 inline constexpr uint32 light_bucket_count    = 8;
-inline constexpr uint32 light_most_traced     = 4;
 
 namespace light_counter {
 
@@ -29,7 +28,7 @@ inline constexpr uint32 most      = 2;
 inline constexpr uint32 tiles     = 3;
 inline constexpr uint32 buckets   = 4;
 inline constexpr uint32 first_ray = buckets + light_bucket_count;
-inline constexpr uint32 ray_stats = 10;
+inline constexpr uint32 ray_stats = 8;
 inline constexpr uint32 count     = first_ray + ray_stats;
 
 }  // namespace light_counter
@@ -60,18 +59,11 @@ struct light_tile_stats {
     uint64 model_nodes   = 0;
     uint64 model_tests   = 0;
     uint64 model_entries = 0;
-    uint64 map_reads     = 0;
-    uint64 map_wrong     = 0;
 };
 
 [[nodiscard]] auto light_tiles_of(vec2<uint32> extent) -> vec2<uint32>;
 [[nodiscard]] auto light_tiles_push_of(
-    vec2<uint32> extent,
-    uint32 words,
-    uint32 lights,
-    uint32 max_rays,
-    uint32 scale,
-    float32 min_contribution
+    vec2<uint32> extent, uint32 words, uint32 lights, float32 min_contribution
 ) -> light_tiles_push;
 [[nodiscard]] auto light_bucket_of(uint32 count) -> uint32;
 [[nodiscard]] auto light_bucket_floor(uint32 bucket) -> uint32;

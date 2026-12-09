@@ -11,6 +11,8 @@ struct FogData {
     float near_distance;
     float far_distance;
     uint enabled;
+    float detail_near;
+    float detail_far;
 };
 
 struct CornerShadingData {
@@ -70,3 +72,14 @@ const uint SKIPS_CORNERS      = 1u << 0u;
 const uint SKIPS_SKY_LIGHT    = 1u << 1u;
 const uint SKIPS_POINT_LIGHTS = 1u << 2u;
 const uint SKIPS_BLOB_SHADOWS = 1u << 3u;
+
+float detailFade(float viewDepth) {
+    if (viewDepth <= ubo.fog.detail_near) {
+        return 1.0;
+    }
+    if (viewDepth >= ubo.fog.detail_far) {
+        return 0.0;
+    }
+    float left = (ubo.fog.detail_far - viewDepth) / (ubo.fog.detail_far - ubo.fog.detail_near);
+    return left * left * (3.0 - (2.0 * left));
+}

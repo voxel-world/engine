@@ -56,7 +56,7 @@ void main() {
     uint tile  = gl_WorkGroupID.y * push.extent.z + gl_WorkGroupID.x;
     uint words = lightTileWords();
 
-    if (tileSeen != 0u) {
+    if (tileSeen != 0u && -floatOfOrdered(tileHigh[2]) < ubo.fog.detail_far) {
         vec3 low  = vec3(floatOfOrdered(tileLow[0]), floatOfOrdered(tileLow[1]), floatOfOrdered(tileLow[2]));
         vec3 high = vec3(floatOfOrdered(tileHigh[0]), floatOfOrdered(tileHigh[1]), floatOfOrdered(tileHigh[2]));
         mat3 toView = mat3(ubo.view);

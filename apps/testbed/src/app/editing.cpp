@@ -112,7 +112,8 @@ auto testbed_app::draw_hover_() -> void {
 
     outline(hovered_->solid_voxel_pos, colors::white);
 
-    if (tool_ == edit_tool::place && hovered_->empty_voxel_pos != hovered_->solid_voxel_pos) {
+    if ((tool_ == edit_tool::place || tool_ == edit_tool::torch) &&
+        hovered_->empty_voxel_pos != hovered_->solid_voxel_pos) {
         outline(hovered_->empty_voxel_pos, colors::green_8);
     }
 }
@@ -136,6 +137,14 @@ auto testbed_app::apply_tool_() -> void {
             voxel_state{static_cast<uint8>(state_bits_)}
         );
         ++edit_clicks_;
+        return;
+    }
+
+    if (tool_ == edit_tool::torch) {
+        if (hovered_->empty_voxel_pos != hovered_->solid_voxel_pos) {
+            place_torch_(hovered_->empty_voxel_pos);
+            ++edit_clicks_;
+        }
         return;
     }
 

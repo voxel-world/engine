@@ -300,10 +300,10 @@ TEST_CASE(
 
     REQUIRE(glow.light_range == 0);
     REQUIRE(glow.glow > 0);
-    REQUIRE(lamp.light_range == 7);
+    REQUIRE(lamp.light_range == 14);
     REQUIRE(fire.light_range == light_range_max);
     REQUIRE(fire.glow > lamp.glow);
-    REQUIRE(table.get(material_ids::lava).light_range == 6);
+    REQUIRE(table.get(material_ids::lava).light_range == 12);
     REQUIRE(table.find("lava") == material_ids::lava);
 
     for (const material_def& row : table.all()) {
@@ -323,7 +323,7 @@ TEST_CASE(
     REQUIRE_FALSE(table.known(material_id{200}));
     REQUIRE(table.get(material_id{200}).name.empty());
     REQUIRE(table.emission()[200] == 0);
-    REQUIRE(table.emission()[material_ids::lamp.value] == 7 * light_level_step);
+    REQUIRE(table.emission()[material_ids::lamp.value] == 14 * light_level_step);
     REQUIRE(table.emission()[material_ids::fire.value] == 255);
 }
 
@@ -384,7 +384,7 @@ TEST_CASE(
     CHECK(catalog.materials.known(material_id{200}));
     CHECK(catalog.colors.get(color_id{200}).value == vw::colors::blue_10);
     CHECK(catalog.materials.get(material_id{200}).glow == 128);
-    CHECK(catalog.materials.emission()[200] == 255);
+    CHECK(catalog.materials.emission()[200] == light_level_of(9.0F));
     CHECK(catalog.materials.swaying().test(200));
 }
 

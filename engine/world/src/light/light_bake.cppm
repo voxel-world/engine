@@ -42,6 +42,8 @@ struct light_settings {
 
 class light_baker {
 public:
+    static constexpr uint32 concurrent_bakes = 4;
+
     light_baker(task_executor& jobs, const material_levels& emission);
     ~light_baker();
 
@@ -78,9 +80,12 @@ private:
         uint64 seeds_serial = 0;
     };
 
-    auto bake_(uint32 worker, bake_job& job) -> void;
+    auto bake_(bake_job& job) -> void;
+    [[nodiscard]] auto take_scratch_() -> std::unique_ptr<worker_scratch>;
+    auto return_scratch_(std::unique_ptr<worker_scratch> space) -> void;
 
-    std::vector<std::unique_ptr<worker_scratch>> scratch_;
+    std::vector<std::unique_ptr<worker_scratch>> idle_scratch_;
+    std::mutex scratch_mutex_;
     std::queue<light_bake_result> completed_;
     mutable std::mutex completed_mutex_;
     std::unordered_set<vec2i> pending_;
@@ -133,6 +138,7 @@ private:
     [[nodiscard]] auto level_(world_grid& grid, channel lit, vec3i voxel) -> std::optional<uint8>;
     [[nodiscard]] auto voxel_(world_grid& grid, vec3i at) -> voxel;
     [[nodiscard]] auto seed_(channel lit, vec3i at) const -> uint8;
+    [[nodiscard]] auto bridged_(world_grid& grid, vec3i at, vec3i along) -> uint8;
     auto put_(world_grid& grid, channel lit, vec3i voxel, uint8 level) -> void;
     auto check_(world_grid& grid, channel lit, vec3i voxel) -> void;
     auto dim_(world_grid& grid, channel lit, uint32& consumed, uint32 budget) -> void;

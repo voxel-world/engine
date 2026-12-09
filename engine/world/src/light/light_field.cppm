@@ -18,7 +18,7 @@ public:
     static constexpr int32 page_count  = pages_side * pages_side * pages_side;
     static constexpr int32 page_voxels = page * page * page;
     static constexpr int32 page_bytes  = page_voxels;
-    static constexpr uint8 max_level   = 255;
+    static constexpr uint8 max_level   = light_range_max;
 
     using page_type = std::array<uint8, page_bytes>;
 

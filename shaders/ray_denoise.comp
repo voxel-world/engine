@@ -31,7 +31,8 @@ const float POINT_CLIP_SLACK    = 0.0;
 const float POINT_UNDECIDED     = 0.02;
 const float POINT_RADIUS        = 1.5;
 
-const int SUN_TILE_SPAN = 10;
+const int SUN_TILE_BORDER = 2;
+const int SUN_TILE_SPAN   = (8 + (2 * SUN_TILE_BORDER)) / 2;
 const vec3 SUN_OUTSIDE  = vec3(1.0, RAY_SUN_SKIPPED, 0.0);
 
 shared vec3 sunTile[SUN_TILE_SPAN * SUN_TILE_SPAN];
@@ -44,23 +45,40 @@ ivec2 groupOrigin() {
     return ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy);
 }
 
+vec3 sunFetched(ivec2 tap) {
+    bool inside = all(greaterThanEqual(tap, ivec2(0))) && all(lessThan(uvec2(tap), push.extent.xy));
+    vec2 traced = inside ? texelFetch(sunTraced, tap, 0).rg : SUN_OUTSIDE.xy;
+    return vec3(max(traced.x, 0.0), traced.y, traced.x < 0.0 ? 1.0 : 0.0);
+}
+
 void loadTiles() {
     uint index = gl_LocalInvocationIndex;
     uint count = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
     if (flagged(RAYS_SUN) && !flagged(RAYS_SUN_IDLE)) {
         for (uint slot = index; slot < uint(SUN_TILE_SPAN * SUN_TILE_SPAN); slot += count) {
-            ivec2 tap = groupOrigin() - 1 + ivec2(int(slot) % SUN_TILE_SPAN, int(slot) / SUN_TILE_SPAN);
-            bool inside = all(greaterThanEqual(tap, ivec2(0))) && all(lessThan(uvec2(tap), push.extent.xy));
-            vec2 traced  = inside ? texelFetch(sunTraced, tap, 0).rg : SUN_OUTSIDE.xy;
-            sunTile[slot] = vec3(max(traced.x, 0.0), traced.y, traced.x < 0.0 ? 1.0 : 0.0);
+            ivec2 quad  = ivec2(int(slot) % SUN_TILE_SPAN, int(slot) / SUN_TILE_SPAN);
+            ivec2 tap   = groupOrigin() - SUN_TILE_BORDER + (quad * 2) + rayQuadTurn(rayFrame());
+            sunTile[slot] = sunFetched(tap);
         }
     }
     barrier();
 }
 
-vec3 sunAt(ivec2 pixel) {
-    ivec2 at = pixel - groupOrigin() + 1;
-    return sunTile[(at.y * SUN_TILE_SPAN) + at.x];
+ivec2 sunQuadBelow(ivec2 pixel) {
+    return (pixel - groupOrigin() + SUN_TILE_BORDER - rayQuadTurn(rayFrame())) >> 1;
+}
+
+ivec2 sunQuadPixel(ivec2 quad) {
+    return groupOrigin() - SUN_TILE_BORDER + (quad * 2) + rayQuadTurn(rayFrame());
+}
+
+vec3 sunQuad(ivec2 quad) {
+    return sunTile[(quad.y * SUN_TILE_SPAN) + quad.x];
+}
+
+ivec2 sunQuadFirst(ivec2 pixel, int reach) {
+    ivec2 odd = (pixel - rayQuadTurn(rayFrame())) & 1;
+    return sunQuadBelow(pixel) - (reach - 1) + (odd * (reach - 1));
 }
 
 struct PixelReads {
@@ -112,12 +130,17 @@ vec4 reprojected(ivec2 pixel, RaySurface centre, PixelReads reads, out bool seen
 }
 
 vec2 sunAround(ivec2 pixel, float before) {
-    float sum = 0.0;
-    int count = 0;
-    int agree = 0;
+    float sum   = 0.0;
+    int count   = 0;
+    int agree   = 0;
+    ivec2 first = sunQuadFirst(pixel, 2);
+    ivec2 last  = sunQuadBelow(pixel) + 1;
     for (int index = 0; index < 9; ++index) {
-        ivec2 tap = pixel + ivec2((index % 3) - 1, (index / 3) - 1);
-        vec2 traced = sunAt(tap).rg;
+        ivec2 quad = first + ivec2(index % 3, index / 3);
+        if (any(greaterThan(quad, last))) {
+            continue;
+        }
+        vec2 traced = sunQuad(quad).rg;
         if (traced.y == RAY_SUN_SKIPPED) {
             continue;
         }
@@ -130,9 +153,15 @@ vec2 sunAround(ivec2 pixel, float before) {
 }
 
 vec4 sunNearby(ivec2 pixel) {
-    vec4 near = vec4(1.0, 0.0, 0.0, 0.0);
+    vec4 near   = vec4(1.0, 0.0, 0.0, 0.0);
+    ivec2 first = sunQuadFirst(pixel, 2);
+    ivec2 last  = sunQuadBelow(pixel) + 1;
     for (int index = 0; index < 9; ++index) {
-        vec3 traced = sunAt(pixel + ivec2((index % 3) - 1, (index / 3) - 1));
+        ivec2 quad = first + ivec2(index % 3, index / 3);
+        if (any(greaterThan(quad, last))) {
+            continue;
+        }
+        vec3 traced = sunQuad(quad);
         if (traced.y < 0.0) {
             continue;
         }
@@ -142,23 +171,34 @@ vec4 sunNearby(ivec2 pixel) {
 }
 
 vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
-    const ivec2 CROSS[4] = ivec2[4](ivec2(-1, 0), ivec2(1, 0), ivec2(0, -1), ivec2(0, 1));
+    ivec2 odd   = (pixel - rayQuadTurn(rayFrame())) & 1;
+    ivec2 below = sunQuadBelow(pixel);
+    ivec2 span  = odd + 1;
+    ivec2 taps[4];
     vec2 taken[4];
-    int count  = 0;
-    float low  = 1.0;
-    float high = 0.0;
+    int wanted   = span.x * span.y;
+    int count    = 0;
+    float low    = 1.0;
+    float high   = 0.0;
+    float reachSum = 0.0;
+    float blocks   = 0.0;
     for (int index = 0; index < 4; ++index) {
-        taken[index] = sunAt(pixel + CROSS[index]).rg;
+        ivec2 step   = ivec2(index & 1, index >> 1);
+        taps[index]  = sunQuadPixel(below + step);
+        bool used    = all(lessThan(step, span));
+        taken[index] = used ? sunQuad(below + step).rg : SUN_OUTSIDE.xy;
         if (taken[index].y != RAY_SUN_SKIPPED) {
             count += 1;
             low  = min(low, taken[index].x);
             high = max(high, taken[index].x);
+            if (taken[index].y > 0.0) {
+                reachSum += taken[index].y;
+                blocks   += 1.0;
+            }
         }
     }
-    if (count == 4 && low == high) {
-        vec4 reaches = vec4(taken[0].y, taken[1].y, taken[2].y, taken[3].y);
-        float blocks = dot(vec4(greaterThan(reaches, vec4(0.0))), vec4(1.0));
-        return vec2(low, blocks > 0.0 ? dot(reaches, vec4(1.0)) / blocks : 0.0);
+    if (count == wanted && low == high) {
+        return vec2(low, blocks > 0.0 ? reachSum / blocks : 0.0);
     }
 
     float sum     = 0.0;
@@ -166,7 +206,7 @@ vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
     float reach   = 0.0;
     float blocked = 0.0;
     for (int index = 0; index < 4; ++index) {
-        ivec2 tap = pixel + CROSS[index];
+        ivec2 tap = taps[index];
         if (taken[index].y == RAY_SUN_SKIPPED || any(lessThan(tap, ivec2(0))) ||
             any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
             continue;
@@ -211,9 +251,19 @@ float pointOnFace(float stored, uint face) {
 
 PointNear pointNear(ivec2 pixel, uint face) {
     PointNear near = PointNear(1.0, 0.0, 0.0, 0.0);
-    for (int index = 0; index < 9; ++index) {
-        ivec2 tap = clamp(pixel + ivec2((index % 3) - 1, (index / 3) - 1), ivec2(0), ivec2(push.extent.xy) - 1);
-        float ratio = pointOnFace(texelFetch(pointTraced, tap, 0).a, face);
+    ivec2 odd      = (pixel - rayQuadTurn(rayFrame())) & 1;
+    ivec2 first    = pixel - odd;
+    ivec2 span     = (odd * 2) + 1;
+    for (int index = 0; index < 4; ++index) {
+        ivec2 step = ivec2(index & 1, index >> 1);
+        if (any(greaterThanEqual(step, span))) {
+            continue;
+        }
+        ivec2 tap = first + (step * 2);
+        if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, ivec2(push.extent.xy)))) {
+            continue;
+        }
+        float ratio = pointOnFace(texelFetch(pointTraced, tap, 0).g, face);
         if (ratio < 0.0) {
             continue;
         }
@@ -254,7 +304,7 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     Plane plane   = planeOf(pixel, markedDepth(centre), centre.normal);
     bool sunIdle  = flagged(RAYS_SUN_IDLE);
     bool sunFresh = flagged(RAYS_SUN_FRESH);
-    vec2 sunRead  = flagged(RAYS_SUN) && !sunIdle ? sunAt(pixel).rg : vec2(1.0, 0.0);
+    vec2 sunRead  = flagged(RAYS_SUN) && !sunIdle ? sunFetched(pixel).rg : vec2(1.0, 0.0);
     vec2 sunNow   = !flagged(RAYS_SUN)             ? vec2(1.0, 0.0)
                   : sunIdle                        ? vec2(1.0, RAY_SUN_KEPT)
                   : sunRead.y == RAY_SUN_SKIPPED   ? sunFilled(pixel, plane, centre.normal)
@@ -292,7 +342,7 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     float point = 1.0;
     if (flagged(RAYS_POINTS)) {
         uint face        = pointFaceOf(centre.normal, centre.rayFlags);
-        float pointNow   = pointOnFace(texelFetch(pointTraced, pixel, 0).a, face);
+        float pointNow   = pointOnFace(texelFetch(pointTraced, pixel, 0).g, face);
         PointNear near   = pointNear(pixel, face);
         float pointFill  = near.count > 0.0 ? near.sum / near.count : -1.0;
         float pointTaken = pointNow >= 0.0 ? pointNow : pointFill;

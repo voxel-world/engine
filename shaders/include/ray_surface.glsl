@@ -87,6 +87,10 @@ float planeWeight(Plane plane, ivec2 pixel, float marked) {
 
 const float POINT_FACE_STRIDE = 2.0;
 
+ivec2 rayQuadTurn(uint frame) {
+    return ivec2(int(((frame + 1u) >> 1u) & 1u), int(frame & 1u));
+}
+
 uint pointFaceOf(vec3 normal, uint rayFlags) {
     vec3 along = abs(normal);
     uint axis  = along.x > along.y ? (along.x > along.z ? 0u : 2u) : (along.y > along.z ? 1u : 2u);

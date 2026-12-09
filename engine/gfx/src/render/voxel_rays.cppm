@@ -17,7 +17,7 @@ export namespace vw::gfx {
 struct ray_settings {
     bool sun_shadows        = true;
     bool show_raw           = false;
-    float32 sun_disc_radius = 0.0175F;
+    float32 sun_disc_radius = 0.005F;
     float32 sun_reach       = 384.0F;
     uint32 history_frames   = 32;
 };
@@ -62,8 +62,8 @@ struct ray_frame {
 [[nodiscard]] auto voxel_rays_push_of(
     const ray_settings& settings, const ray_frame& frame, vec2<uint32> extent
 ) -> voxel_rays_push;
-[[nodiscard]] auto sun_pairs_of(vec2<uint32> extent) -> vec2<uint32>;
-[[nodiscard]] auto sun_traced_side(int32 row, uint32 frame) -> uint32;
+[[nodiscard]] auto ray_quads_of(vec2<uint32> extent) -> vec2<uint32>;
+[[nodiscard]] auto ray_quad_turn(uint32 frame) -> vec2<uint32>;
 [[nodiscard]] auto penumbra_spread(float32 disc_radius) -> float32;
 [[nodiscard]] auto extent_of(vk::Extent2D extent) -> vec2<uint32>;
 

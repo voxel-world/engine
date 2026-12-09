@@ -7,8 +7,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 1, binding = 0) uniform sampler2D depthMap;
 layout(set = 1, binding = 1) uniform sampler2D normalMap;
-layout(set = 1, binding = 2, rgba16f) uniform writeonly image2D pointLightOut;
-layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D pointVisibilityOut;
+layout(set = 1, binding = 2, rg16f) uniform writeonly image2D pointLightOut;
 
 #define LIGHT_TILES_SET 2
 #include "light_tiles.glsl"
@@ -26,100 +25,26 @@ layout(set = 1, binding = 3, rgba16f) uniform writeonly image2D pointVisibilityO
 #include "ray_surface.glsl"
 #include "point_shadow.glsl"
 
-#define LIGHT_SHADOW_SET 5
-#include "light_shadow_maps.glsl"
-
-const uint POINT_RATIO_EVERY = 2u;
-const uint POINT_RATIO_QUADS = 3u;
-
-const uint POINT_SHADOWS_RAYS  = 0u;
-const uint POINT_SHADOWS_MAPS  = 1u;
-const uint POINT_SHADOWS_CHECK = 2u;
-
-uint pointMapRays  = 0u;
-uint pointMapWrong = 0u;
-
-float pointVisible(RaySurface surface, PointLight source, uint light) {
-    uint mode = push.shadow.x;
-    if (mode == POINT_SHADOWS_RAYS) {
-        return pointShadowed(surface, source.position, light) ? 0.0 : 1.0;
-    }
-    vec3 lamp    = source.position - vec3(ubo.occupancy_base.xyz * 64);
-    VoxelRay ray = voxelRayFrom(surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w,
-                                surface.rayFlags);
-    float mapped = lightShadowVisible(light, push.shadow.y, lamp, surface.voxels, surface.normal,
-                                      ray.origin, ray.skip);
-    ++pointMapRays;
-    if (mode == POINT_SHADOWS_MAPS) {
-        return mapped;
-    }
-    float traced   = pointShadowed(surface, source.position, light) ? 0.0 : 1.0;
-    pointMapWrong += (mapped >= 0.5) != (traced >= 0.5) ? 1u : 0u;
-    return traced;
-}
-
-const uint POINT_MOST_TRACED = 4u;
+const uint POINT_RATIO_QUADS = 1u;
 
 shared uint groupRays;
 shared uint groupStats[LIGHT_COUNTER_STATS];
 
 struct PointShade {
-    vec3 lit;
-    vec3 all;
+    float lit;
+    float all;
     uint rays;
 };
 
-PointShade shadeEvery(RaySurface surface, vec3 point, uint tile) {
-    PointShade shade = PointShade(vec3(0.0), vec3(0.0), 0u);
-    uint words       = lightTileWords();
-    for (uint word = 0u; word < words; ++word) {
-        uint bits = lightTileMasks.words[(tile * words) + word];
-        while (bits != 0u) {
-            uint bit = uint(findLSB(bits));
-            bits &= bits - 1u;
-            PointLight source = pointLights.items[(word << 5u) + bit];
-            vec3 arriving     = source.radiance * pointLightGeometry(source, point, surface.normal);
-            if (dot(arriving, POINT_LIGHT_LUMA) <= push.tune.x) {
-                continue;
-            }
-            shade.all += arriving;
-            ++shade.rays;
-            shade.lit += arriving * pointVisible(surface, source, (word << 5u) + bit);
-        }
-    }
-    return shade;
-}
+const uint POINT_SORTED_MOST = 4u;
 
-PointShade shadeUnshadowed(RaySurface surface, vec3 point, uint tile) {
-    PointShade shade = PointShade(vec3(0.0), vec3(0.0), 0u);
-    uint words       = lightTileWords();
-    for (uint word = 0u; word < words; ++word) {
-        uint bits = lightTileMasks.words[(tile * words) + word];
-        while (bits != 0u) {
-            uint bit = uint(findLSB(bits));
-            bits &= bits - 1u;
-            PointLight source = pointLights.items[(word << 5u) + bit];
-            vec3 arriving     = source.radiance * pointLightGeometry(source, point, surface.normal);
-            if (dot(arriving, POINT_LIGHT_LUMA) > push.tune.x) {
-                shade.all += arriving;
-            }
-        }
-    }
-    return shade;
-}
-
-bool pointRatioMode() {
-    return push.shadow.z != 0u;
-}
-
-const float POINT_RATIO_SKIPPED = -1.0;
-
-PointShade shadeStrongest(RaySurface surface, vec3 point, uint tile, uint most) {
-    uint picked[POINT_MOST_TRACED];
-    float weight[POINT_MOST_TRACED];
+PointShade shadeOrdered(RaySurface surface, vec3 point, uint tile, bool traces) {
+    uint picked[POINT_SORTED_MOST];
+    float weight[POINT_SORTED_MOST];
     uint kept = 0u;
 
-    PointShade shade = PointShade(vec3(0.0), vec3(0.0), 0u);
+    PointShade shade = PointShade(0.0, 0.0, 0u);
+    float lampLuma   = dot(ubo.lamp_params.rgb, POINT_LIGHT_LUMA);
     uint words       = lightTileWords();
     for (uint word = 0u; word < words; ++word) {
         uint bits = lightTileMasks.words[(tile * words) + word];
@@ -128,16 +53,16 @@ PointShade shadeStrongest(RaySurface surface, vec3 point, uint tile, uint most) 
             bits &= bits - 1u;
             uint index        = (word << 5u) + bit;
             PointLight source = pointLights.items[index];
-            vec3 arriving     = source.radiance * pointLightGeometry(source, point, surface.normal);
-            float luma        = dot(arriving, POINT_LIGHT_LUMA);
+            float arriving    = pointLightGeometry(source, point, surface.normal);
+            float luma        = arriving * lampLuma;
             if (luma <= push.tune.x) {
                 continue;
             }
-            shade.all += arriving;
-            if (kept == most && luma <= weight[most - 1u]) {
+            shade.all = max(shade.all, arriving);
+            if (!traces || (kept == POINT_SORTED_MOST && luma <= weight[POINT_SORTED_MOST - 1u])) {
                 continue;
             }
-            uint at = kept < most ? kept++ : most - 1u;
+            uint at = kept < POINT_SORTED_MOST ? kept++ : POINT_SORTED_MOST - 1u;
             while (at > 0u && weight[at - 1u] < luma) {
                 picked[at] = picked[at - 1u];
                 weight[at] = weight[at - 1u];
@@ -148,40 +73,36 @@ PointShade shadeStrongest(RaySurface surface, vec3 point, uint tile, uint most) 
         }
     }
 
-    vec3 traced = vec3(0.0);
     for (uint i = 0u; i < kept; ++i) {
         PointLight source = pointLights.items[picked[i]];
-        vec3 arriving     = source.radiance * pointLightGeometry(source, point, surface.normal);
-        traced += arriving;
-        shade.lit += arriving * pointVisible(surface, source, picked[i]);
+        ++shade.rays;
+        float seen = pointShadowed(surface, source.position, picked[i]) ? 0.0 : 1.0;
+        shade.lit  = max(shade.lit, pointLightGeometry(source, point, surface.normal) * seen);
+        if (seen >= 1.0) {
+            break;
+        }
     }
-    shade.rays = kept;
-
-    float tracedLuma = dot(traced, POINT_LIGHT_LUMA);
-    float share      = tracedLuma > 0.0 ? dot(shade.lit, POINT_LIGHT_LUMA) / tracedLuma : 1.0;
-    shade.lit += (shade.all - traced) * share;
     return shade;
 }
 
-const ivec2 POINT_QUAD_TURNS[4] = ivec2[4](ivec2(0, 0), ivec2(1, 1), ivec2(1, 0), ivec2(0, 1));
+const float POINT_RATIO_SKIPPED = -1.0;
 
-uint ratioShade(ivec2 pixel, uint tile, bool empty, bool traces) {
+uint ratioShade(ivec2 pixel, uint tile, bool empty, bool traces, bool onFace) {
     if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
         return 0u;
     }
     RaySurface surface = empty ? RaySurface(false, vec3(0.0), vec3(0.0, 1.0, 0.0), 0.0, 0u)
                                : raySurfaceAt(pixel);
-    PointShade shade   = PointShade(vec3(0.0), vec3(0.0), 0u);
-    if (surface.present) {
+    PointShade shade   = PointShade(0.0, 0.0, 0u);
+    if (surface.present && detailFade(surface.viewDepth) > 0.0) {
         vec3 point = surface.voxels + vec3(ubo.occupancy_base.xyz * 64);
-        shade      = traces ? shadeEvery(surface, point, tile) : shadeUnshadowed(surface, point, tile);
+        shade      = shadeOrdered(surface, point, tile, traces);
     }
-    float all   = dot(shade.all, POINT_LIGHT_LUMA);
-    float ratio = !traces || all <= 0.0 ? POINT_RATIO_SKIPPED : dot(shade.lit, POINT_LIGHT_LUMA) / all;
-    if (ratio >= 0.0) {
-        ratio = min(ratio, 1.0) + (POINT_FACE_STRIDE * float(pointFaceOf(surface.normal, surface.rayFlags)));
+    float ratio = !traces || shade.all <= 0.0 ? POINT_RATIO_SKIPPED : min(shade.lit / shade.all, 1.0);
+    if (ratio >= 0.0 && onFace) {
+        ratio += POINT_FACE_STRIDE * float(pointFaceOf(surface.normal, surface.rayFlags));
     }
-    imageStore(pointLightOut, pixel, vec4(shade.all, ratio));
+    imageStore(pointLightOut, pixel, vec4(shade.all, ratio, 0.0, 0.0));
     return shade.rays;
 }
 
@@ -195,56 +116,25 @@ void main() {
     barrier();
 
     uint rays = 0u;
-    if (push.shadow.z == POINT_RATIO_QUADS) {
+    if (push.shadow.x == POINT_RATIO_QUADS) {
         uint tile    = lightTileIndex(ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy) * 2);
         bool empty   = lightTileEmpty(tile);
         ivec2 first  = ivec2(gl_GlobalInvocationID.xy) * 2;
-        ivec2 traced = POINT_QUAD_TURNS[push.shadow.w & 3u];
+        ivec2 traced = rayQuadTurn(push.shadow.y);
         for (int corner = 0; corner < 4; ++corner) {
             ivec2 offset = ivec2(corner & 1, corner >> 1);
-            rays += ratioShade(first + offset, tile, empty, offset == traced);
+            rays += ratioShade(first + offset, tile, empty, offset == traced, true);
         }
     } else {
-
-    uint scale  = max(push.lights.z, 1u);
-    uint tile   = lightTileIndex(ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy * scale));
-    bool empty  = lightTileEmpty(tile);
-
-    ivec2 cell  = ivec2(gl_GlobalInvocationID.xy);
-    uvec2 cells = (push.extent.xy + uvec2(scale - 1u)) / scale;
-    if (all(lessThan(uvec2(cell), cells))) {
-        ivec2 pixel        = min(cell * int(scale), ivec2(push.extent.xy) - 1);
-        RaySurface surface = empty ? RaySurface(false, vec3(0.0), vec3(0.0, 1.0, 0.0), 0.0, 0u)
-                                   : raySurfaceAt(pixel);
-        PointShade shade   = PointShade(vec3(0.0), vec3(0.0), 0u);
-        if (surface.present) {
-            vec3 point = surface.voxels + vec3(ubo.occupancy_base.xyz * 64);
-            uint most  = min(push.lights.y, POINT_MOST_TRACED);
-            shade = most == 0u || pointRatioMode() ? shadeEvery(surface, point, tile)
-                                                   : shadeStrongest(surface, point, tile, most);
-        }
-        rays = shade.rays;
-        if (pointRatioMode()) {
-            float all   = dot(shade.all, POINT_LIGHT_LUMA);
-            float ratio = all <= 0.0 ? POINT_RATIO_SKIPPED : dot(shade.lit, POINT_LIGHT_LUMA) / all;
-            imageStore(pointLightOut, pixel, vec4(shade.all, ratio));
-        } else if (scale == 1u) {
-            imageStore(pointLightOut, pixel, vec4(shade.lit, float(rays)));
-        } else {
-            bool known   = dot(shade.all, POINT_LIGHT_LUMA) > 0.0;
-            vec3 visible = mix(vec3(1.0), shade.lit / max(shade.all, vec3(1.0e-6)),
-                               greaterThan(shade.all, vec3(1.0e-6)));
-            imageStore(pointVisibilityOut, cell, vec4(visible, known ? surface.viewDepth : -1.0));
-        }
-    }
+        uint tile = lightTileIndex(ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy));
+        rays      = ratioShade(ivec2(gl_GlobalInvocationID.xy), tile, lightTileEmpty(tile), true, false);
     }
 
     if (rays > 0u) {
         atomicAdd(groupRays, rays);
         uint stats[LIGHT_COUNTER_STATS] = uint[](pointRaysLit, pointRaysRock, pointRaysModel, pointRaySteps,
                                                  pointRayLitSteps, modelRayNodesVisited,
-                                                 modelRayVolumesTested, modelRayVolumesEntered,
-                                                 pointMapRays, pointMapWrong);
+                                                 modelRayVolumesTested, modelRayVolumesEntered);
         for (uint i = 0u; i < LIGHT_COUNTER_STATS; ++i) {
             if (stats[i] != 0u) {
                 atomicAdd(groupStats[i], stats[i]);

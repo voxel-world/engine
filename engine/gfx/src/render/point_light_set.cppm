@@ -12,7 +12,6 @@ import vw.world;
 import :frames_in_flight;
 import :gpu_buffers;
 import :resource.mirrored_array;
-import :render.light_shadow_maps;
 import vulkan;
 
 export namespace vw::gfx {
@@ -49,10 +48,8 @@ struct point_light_settings {
     uint32 capacity          = point_light_capacity;
     float32 hysteresis       = 1.25F;
     float32 min_contribution = 0.002F;
-    uint32 max_rays          = 2;
-    bool half_resolution     = true;
-    light_shadow_settings shadows;
-    bool enabled = true;
+    bool enabled             = true;
+    bool field_shape         = true;
 };
 
 struct point_light_candidate {

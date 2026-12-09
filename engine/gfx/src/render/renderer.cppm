@@ -207,14 +207,6 @@ public:
     [[nodiscard]] auto get_point_light_stats() const -> point_light_stats;
     [[nodiscard]] auto get_light_tile_stats() const -> light_tile_stats;
     [[nodiscard]] auto get_local_light_name() const -> std::string_view;
-    [[nodiscard]] auto get_light_shadow_name() const -> std::string_view;
-    [[nodiscard]] auto get_light_shadow_side() const -> uint32 {
-        return light_shadow_side_;
-    }
-    [[nodiscard]] auto get_light_shadow_bytes() const -> uint64;
-    [[nodiscard]] auto get_light_shadow_builds() const -> uint32 {
-        return light_shadow_builds_;
-    }
 
     [[nodiscard]] auto get_mesh_pool() -> mesh_pool& {
         return mesh_pool_;
@@ -303,12 +295,14 @@ private:
     static constexpr uint32 light_points_denoised = 1U << 1U;
 
     [[nodiscard]] auto trace_rays_(bool points) -> uint32;
-    [[nodiscard]] auto point_ratio_() const -> bool;
     auto gather_light_candidates_() -> void;
     auto trace_direct_() -> void;
-    auto build_light_shadows_(vk::CommandBuffer cmd) -> void;
     auto trace_point_lights_() -> bool;
     [[nodiscard]] auto tiles_lit_() const -> bool;
+    [[nodiscard]] auto direct_extent_() const -> vk::Extent2D;
+    auto settle_direct_rays_() -> void;
+    [[nodiscard]] auto showcase_extent_() const -> vk::Extent2D;
+    auto settle_showcase_() -> void;
     [[nodiscard]] auto taa_active_(const camera& camera) const -> bool;
     [[nodiscard]] auto composite_targets_() const -> target_formats;
     auto cover_(vk::Extent2D extent) -> void;
@@ -426,7 +420,6 @@ private:
     std::array<image_handle, direct_rays::history_count> direct_depth_targets_{};
     image_handle direct_light_target_;
     image_handle point_light_target_;
-    image_handle point_visibility_target_;
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
     buffer_handle draw_lists_;
@@ -497,6 +490,8 @@ private:
     std::unique_ptr<particle_renderer> particles_;
     std::unique_ptr<showcase_renderer> showcase_;
     sprite_sheet showcase_sheet_;
+    static constexpr uint32 showcase_kept_frames = 300;
+    uint32 showcase_idle_frames_                 = showcase_kept_frames;
     std::unique_ptr<model_occupancy_buffer> model_volumes_;
     std::unique_ptr<occupancy_clipmap> occupancy_;
     std::unique_ptr<occupancy_view> occupancy_view_;
@@ -509,13 +504,6 @@ private:
     std::unique_ptr<direct_rays> direct_rays_;
     std::unique_ptr<point_light_set> point_light_set_;
     std::unique_ptr<light_tiles> light_tiles_;
-    std::unique_ptr<light_shadow_maps> light_shadow_maps_;
-    uint32 light_shadow_side_ = 0;
-    light_shadow_cache light_shadow_cache_;
-    std::vector<light_shadow_key> light_shadow_keys_;
-    std::vector<light_shadow_box> light_shadow_dirty_;
-    std::vector<model_ray_entry> light_shadow_models_;
-    uint32 light_shadow_builds_ = 0;
     std::unique_ptr<point_lights> point_lights_;
     uint32 direct_frame_       = 0;
     bool direct_fresh_         = true;

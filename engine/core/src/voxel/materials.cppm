@@ -38,15 +38,15 @@ struct material_def {
     [[nodiscard]] constexpr auto operator==(const material_def&) const -> bool = default;
 };
 
-inline constexpr uint8 light_level_step = 32;
-inline constexpr uint8 light_range_max  = 8;
+inline constexpr uint8 light_level_step = 1;
+inline constexpr uint8 light_range_max  = 16;
 
 [[nodiscard]] constexpr auto light_level_of(
     float32 range
 ) -> uint8 {
     const float32 kept = std::clamp(range, 0.0F, static_cast<float32>(light_range_max));
     const auto level   = static_cast<int32>((kept * static_cast<float32>(light_level_step)) + 0.5F);
-    return static_cast<uint8>(std::min(level, 255));
+    return static_cast<uint8>(std::min(level, static_cast<int32>(light_range_max)));
 }
 
 namespace material_ids {
@@ -64,9 +64,9 @@ inline constexpr std::array default_material_defs = {
     material_catalog_entry{.id = 1, .name = "wood"},
     material_catalog_entry{.id = 2, .name = "leaves", .sways = true},
     material_catalog_entry{.id = 3, .name = "glow", .glow = 200},
-    material_catalog_entry{.id = 4, .name = "lamp", .glow = 200, .light_range = 7},
-    material_catalog_entry{.id = 5, .name = "fire", .glow = 255, .light_range = 8},
-    material_catalog_entry{.id = 6, .name = "lava", .glow = 255, .light_range = 6},
+    material_catalog_entry{.id = 4, .name = "lamp", .glow = 200, .light_range = 14},
+    material_catalog_entry{.id = 5, .name = "fire", .glow = 255, .light_range = 16},
+    material_catalog_entry{.id = 6, .name = "lava", .glow = 255, .light_range = 12},
 };
 
 struct voxel {

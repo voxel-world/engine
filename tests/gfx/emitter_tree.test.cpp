@@ -18,8 +18,8 @@ constexpr material_id ember{5};
 
 auto emission_table() -> material_levels {
     material_levels emission{};
-    emission[lamp.value]  = 255;
-    emission[ember.value] = 85;
+    emission[lamp.value]  = light_range_max;
+    emission[ember.value] = light_range_max / 2;
     return emission;
 }
 
@@ -70,7 +70,7 @@ TEST_CASE(
     CHECK(page.high == vec3i{11, 21, 31});
     CHECK(page.voxels == 1);
     CHECK(page.faces == 6);
-    CHECK(page.brightest == 255);
+    CHECK(page.brightest == light_range_max);
     for (const float32 power : page.power) {
         CHECK(power == Approx(1.0F));
     }
@@ -81,7 +81,7 @@ TEST_CASE(
     for (const uint32 packed : faces) {
         const gfx::emitter_face face = gfx::unpack_emitter_face(packed);
         CHECK(face.cell == vec3i{10, 20, 30});
-        CHECK(face.level == 255);
+        CHECK(face.level == light_range_max);
         CHECK(gfx::pack_emitter_face(face) == packed);
     }
     CHECK(tree.face_count() == 6);
@@ -132,9 +132,9 @@ TEST_CASE(
     const gfx::emitter_cluster& page = built_tree(*m).level(0)[0];
     CHECK(page.voxels == 2);
     CHECK(page.faces == 12);
-    CHECK(page.brightest == 255);
+    CHECK(page.brightest == light_range_max);
     for (const float32 power : page.power) {
-        CHECK(power == Approx(4.0F / 3.0F));
+        CHECK(power == Approx(1.5F));
     }
     CHECK(page.low == vec3i{0, 0, 0});
     CHECK(page.high == vec3i{5, 1, 1});

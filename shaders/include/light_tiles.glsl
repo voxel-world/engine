@@ -8,7 +8,7 @@ const uint LIGHT_COUNTER_TILES     = 3u;
 const uint LIGHT_COUNTER_BUCKETS   = 4u;
 const uint LIGHT_BUCKET_COUNT      = 8u;
 const uint LIGHT_COUNTER_FIRST_STAT = LIGHT_COUNTER_BUCKETS + LIGHT_BUCKET_COUNT;
-const uint LIGHT_COUNTER_STATS      = 10u;
+const uint LIGHT_COUNTER_STATS      = 8u;
 
 struct PointLight {
     vec3 position;
@@ -32,6 +32,14 @@ uint lightTileWords() {
 uint lightTileIndex(ivec2 pixel) {
     return (uint(pixel.y) / LIGHT_TILE_SIZE) * push.extent.z + (uint(pixel.x) / LIGHT_TILE_SIZE);
 }
+
+bool pointShapeField() {
+    return push.tune.y > 0.5;
+}
+#else
+bool pointShapeField() {
+    return false;
+}
 #endif
 
 uint lightBucketOf(uint count) {
@@ -52,8 +60,9 @@ layout(set = LIGHT_TILES_SET, binding = 2, std430) buffer LightCounters {
 } lightCounters;
 #endif
 
-const float POINT_FULL_RANGE = 255.0 / 32.0;
+const float POINT_FULL_RANGE = 16.0;
 const float POINT_FACING     = 0.5;
+const float POINT_FIELD_LIFT = 0.5;
 
 float pointLightGeometry(PointLight light, vec3 point, vec3 normal) {
     vec3 apart = light.position - point;
@@ -65,8 +74,15 @@ float pointLightGeometry(PointLight light, vec3 point, vec3 normal) {
     if (arriving <= 0.0) {
         return 0.0;
     }
-    float level = (light.range - far) / POINT_FULL_RANGE;
-    return mix(1.0, arriving, POINT_FACING) * level * level;
+    float reach  = far;
+    float facing = POINT_FACING;
+    if (pointShapeField()) {
+        vec3 fromAir = abs(apart - (normal * POINT_FIELD_LIFT));
+        reach        = fromAir.x + fromAir.y + fromAir.z;
+        facing       = 0.0;
+    }
+    float level = max(light.range - reach, 0.0) / POINT_FULL_RANGE;
+    return mix(1.0, arriving, facing) * level * level;
 }
 
 const vec3 POINT_LIGHT_LUMA = vec3(0.2126, 0.7152, 0.0722);

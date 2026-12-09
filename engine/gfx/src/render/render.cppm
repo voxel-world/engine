@@ -11,7 +11,6 @@ export import :render.voxel_rays;
 export import :render.direct_rays;
 export import :render.model_ray_set;
 export import :render.point_light_set;
-export import :render.light_shadow_maps;
 export import :render.light_tiles;
 export import :render.point_lights;
 export import :render.frame_probe;

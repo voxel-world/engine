@@ -23,21 +23,13 @@ auto light_tiles_of(
 }
 
 auto light_tiles_push_of(
-    vec2<uint32> extent,
-    uint32 words,
-    uint32 lights,
-    uint32 max_rays,
-    uint32 scale,
-    float32 min_contribution
+    vec2<uint32> extent, uint32 words, uint32 lights, float32 min_contribution
 ) -> light_tiles_push {
     const vec2<uint32> tiles = light_tiles_of(extent);
     return light_tiles_push{
         .extent = vec4<uint32>{extent.x, extent.y, tiles.x, std::min(words, light_tile_most_words)},
-        .lights =
-            vec4<uint32>{
-                lights, std::min(max_rays, light_most_traced), std::clamp(scale, 1U, 2U), 0
-            },
-        .tune = vec4f{min_contribution, 0.0F, 0.0F, 0.0F},
+        .lights = vec4<uint32>{lights, 0, 0, 0},
+        .tune   = vec4f{min_contribution, 0.0F, 0.0F, 0.0F},
     };
 }
 
@@ -376,8 +368,6 @@ auto light_tiles::collect_stats(
     stats_.model_nodes   = ray[5];
     stats_.model_tests   = ray[6];
     stats_.model_entries = ray[7];
-    stats_.map_reads     = ray[8];
-    stats_.map_wrong     = ray[9];
 }
 
 auto light_tiles::mark_idle() -> void {

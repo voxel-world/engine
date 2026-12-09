@@ -53,12 +53,8 @@ light_baker::light_baker(
     task_executor& jobs, const material_levels& emission
 )
     : emission_{emission}
-    , jobs_(jobs, [this](uint32 worker, bake_job& job) { bake_(worker, job); }) {
-    const uint32 workers = jobs.get_stats().workers;
-    scratch_.reserve(workers);
-    for (uint32 worker = 0; worker < workers; ++worker) {
-        scratch_.push_back(std::make_unique<worker_scratch>());
-    }
+    , jobs_(jobs, [this](uint32, bake_job& job) { bake_(job); }, concurrent_bakes) {
+    idle_scratch_.reserve(concurrent_bakes);
 }
 
 light_baker::~light_baker() {
@@ -135,11 +131,29 @@ auto light_baker::latency() const -> std::pair<float32, float32> {
     return {summary.p50_us, summary.p99_us};
 }
 
+auto light_baker::take_scratch_() -> std::unique_ptr<worker_scratch> {
+    std::scoped_lock lock(scratch_mutex_);
+    if (idle_scratch_.empty()) {
+        return std::make_unique<worker_scratch>();
+    }
+    auto space = std::move(idle_scratch_.back());
+    idle_scratch_.pop_back();
+    return space;
+}
+
+auto light_baker::return_scratch_(
+    std::unique_ptr<worker_scratch> space
+) -> void {
+    std::scoped_lock lock(scratch_mutex_);
+    idle_scratch_.push_back(std::move(space));
+}
+
 auto light_baker::bake_(
-    uint32 worker, bake_job& job
+    bake_job& job
 ) -> void {
     const auto started    = std::chrono::steady_clock::now();
-    worker_scratch& space = *scratch_[worker];
+    auto taken            = take_scratch_();
+    worker_scratch& space = *taken;
 
     light_column::neighbourhood around{};
     for (int32 dz = -1; dz <= 1; ++dz) {
@@ -219,6 +233,7 @@ auto light_baker::bake_(
     }
 
     space.flood = std::move(light).release();
+    return_scratch_(std::move(taken));
 
     {
         std::scoped_lock lock(stats_mutex_);
@@ -368,6 +383,11 @@ auto light_relight::check_(
             wanted = std::max(wanted, carried(lit, *there, step));
         }
     }
+    if (lit == channel::block) {
+        for (int32 step = 0; step < 6; step += 2) {
+            wanted = std::max(wanted, bridged_(grid, at, steps[static_cast<std::size_t>(step)]));
+        }
+    }
 
     if (wanted > *stored) {
         put_(grid, lit, at, wanted);
@@ -404,6 +424,7 @@ auto light_relight::dim_(
             }
 
             const bool fed = *stored < gone.level ||
+                (lit == channel::block && *stored == gone.level) ||
                 (lit == channel::sky && step == step_down && gone.level == open_sky &&
                  *stored == open_sky);
             if (fed) {
@@ -451,7 +472,34 @@ auto light_relight::brighten_(
             put_(grid, lit, next, child);
             queue.brightening.push_back(next);
         }
+
+        if (lit != channel::block || !voxel_(grid, from).is_empty()) {
+            continue;
+        }
+        for (const vec3i& step : steps) {
+            const vec3i next  = from + step;
+            const uint8 child = bridged_(grid, next, step);
+            const auto stored = level_(grid, lit, next);
+            if (!stored || child <= *stored || !voxel_(grid, next).is_empty()) {
+                continue;
+            }
+            put_(grid, lit, next, child);
+            queue.brightening.push_back(next);
+        }
     }
+}
+
+auto light_relight::bridged_(
+    world_grid& grid, vec3i at, vec3i along
+) -> uint8 {
+    const vec3i ahead  = at + along;
+    const vec3i behind = at - along;
+    if (!voxel_(grid, ahead).is_empty() || !voxel_(grid, behind).is_empty()) {
+        return 0;
+    }
+    const auto front = level_(grid, channel::block, ahead);
+    const auto back  = level_(grid, channel::block, behind);
+    return front && back ? std::min(*front, *back) : uint8{0};
 }
 
 auto light_relight::settle_touched_() -> void {

@@ -87,7 +87,6 @@ target_sources(vw_gfx
             src/render/model_ray_set.cppm
             src/render/point_light_set.cppm
             src/render/light_tiles.cppm
-            src/render/light_shadow_maps.cppm
             src/render/point_lights.cppm
             src/render/frame_probe.cppm
             src/render/cull_pipeline.cppm
@@ -158,7 +157,6 @@ target_sources(vw_gfx
         src/render/model_ray_set.cpp
         src/render/point_light_set.cpp
         src/render/light_tiles.cpp
-        src/render/light_shadow_maps.cpp
         src/render/point_lights.cpp
         src/render/frame_probe.cpp
         src/render/cull_pipeline.cpp

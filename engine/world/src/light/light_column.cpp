@@ -291,6 +291,34 @@ auto light_column::spread_(
             visit(x, y, z + 1, false);
             visit(x, y - 1, z, true);
             visit(x, y + 1, z, false);
+
+            if (channel != light_channel::block || is_solid_(x, y, z)) {
+                continue;
+            }
+
+            const auto bridge = [&](int32 dx, int32 dy, int32 dz) {
+                const int32 fx = x + (2 * dx);
+                const int32 fy = y + (2 * dy);
+                const int32 fz = z + (2 * dz);
+                if (fx < 0 || fx >= span || fz < 0 || fz >= span || fy < 0 || fy >= height_ ||
+                    is_solid_(x + dx, y + dy, z + dz) || is_solid_(fx, fy, fz)) {
+                    return;
+                }
+                const auto to = static_cast<std::size_t>(index_(x + dx, y + dy, z + dz));
+                if (levels[to] >= from ||
+                    levels[static_cast<std::size_t>(index_(fx, fy, fz))] < from) {
+                    return;
+                }
+                levels[to] = from;
+                buckets[from].push_back(static_cast<int32>(to));
+            };
+
+            bridge(-1, 0, 0);
+            bridge(1, 0, 0);
+            bridge(0, 0, -1);
+            bridge(0, 0, 1);
+            bridge(0, -1, 0);
+            bridge(0, 1, 0);
         }
         bucket.clear();
     }
