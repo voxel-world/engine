@@ -1086,6 +1086,67 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "a cave sealed by a filled box loses all sky light", "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& grid        = *w.system<world_grid_system>().grid();
+    const int32 units = grid.world_units_per_voxel();
+    const auto levels = grid.column_levels(vec2i{0, 0});
+    REQUIRE_FALSE(levels.empty());
+
+    const int32 top = (levels.back() * chunk::size) + chunk::size - 1;
+    int32 lowest    = top;
+    for (int32 x = 16; x <= 62; x += 2) {
+        for (int32 z = 28; z <= 36; z += 2) {
+            int32 surface = top;
+            while (surface > -150 && grid.get_voxel(vec3i{x, surface, z} * units).is_empty()) {
+                --surface;
+            }
+            lowest = std::min(lowest, surface);
+        }
+    }
+    REQUIRE(lowest > -120);
+
+    const int32 roof  = lowest - 8;
+    const int32 floor = roof - 6;
+    static_cast<void>(grid.fill_voxels({18, floor, 30}, {61, roof, 34}, voxel{}));
+    static_cast<void>(grid.fill_voxels({59, roof, 31}, {61, top, 33}, voxel{}));
+    settle_sky(w);
+
+    const vec3i shaft{60, roof - 1, 32};
+    const vec3i hall{30, floor + 1, 32};
+    REQUIRE(sky_at(grid, shaft) == light_field::max_level);
+    REQUIRE(sky_at(grid, hall) > 0);
+
+    static_cast<void>(
+        grid.fill_voxels({58, roof + 2, 30}, {62, roof + 4, 34}, voxel{color_ids::gray[8]})
+    );
+    settle_sky(w);
+
+    CHECK(sky_at(grid, shaft) == 0);
+    CHECK(sky_at(grid, hall) == 0);
+    CHECK(sky_at(grid, {60, roof + 1, 32}) == 0);
+
+    static_cast<void>(grid.fill_voxels({59, roof, 31}, {61, top, 33}, voxel{}));
+    settle_sky(w);
+    REQUIRE(sky_at(grid, hall) > 0);
+
+    for (int32 z = 31; z <= 33; ++z) {
+        for (int32 x = 59; x <= 61; ++x) {
+            grid.set_voxel(vec3i{x, roof + 3, z} * units, color_ids::gray[8]);
+        }
+    }
+    settle_sky(w);
+
+    CHECK(sky_at(grid, shaft) == 0);
+    CHECK(sky_at(grid, hall) == 0);
+}
+
+TEST_CASE(
     "a lamp put into the world lights the air around it and taking it away darkens it",
     "[world][grid][sky_light]"
 ) {

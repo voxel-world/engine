@@ -17,6 +17,7 @@ const float LIGHT_LEVELS    = 255.0;
 const vec2 LIGHT_OPEN       = vec2(1.0, 0.0);
 const float LIGHT_FIELD_SNAP = 0.01;
 const float LIGHT_AIR_SEEN   = 1.0e-3;
+const float LIGHT_AIR_WHOLE  = 0.999;
 
 ivec3 lightAtlasCorner(uint entry) {
     uint page = entry - LIGHT_FIRST_PAGE;
@@ -65,7 +66,7 @@ vec2 lightBlended(uint entry, float unknown, ivec3 low, vec3 blend, bool sky) {
     vec3 texel = vec3(lightAtlasCorner(entry) + (low & 7)) + blend + 0.5;
     vec2 mixed = sky ? textureLod(skyAtlas, texel / vec3(textureSize(skyAtlas, 0)), 0.0).rg
                      : textureLod(blockAtlas, texel / vec3(textureSize(blockAtlas, 0)), 0.0).rg;
-    return mixed.y > LIGHT_AIR_SEEN ? vec2(mixed.x / mixed.y, 1.0) : vec2(0.0);
+    return mixed.y > LIGHT_AIR_SEEN ? vec2(mixed.x / mixed.y, mixed.y) : vec2(0.0);
 }
 
 vec2 lightField(vec3 fromBase, vec3 normal) {
@@ -84,15 +85,35 @@ vec2 lightField(vec3 fromBase, vec3 normal) {
     if (inWindow && onePage) {
         vec2 sky   = lightBlended(entries.x, LIGHT_OPEN.x, low, blend, true);
         vec2 block = lightBlended(entries.y, LIGHT_OPEN.y, low, blend, false);
-        if (sky.y > 0.0 && block.y > 0.0) {
+#ifdef LIGHT_FIELD_AIR_ONLY
+        bool blended = min(sky.y, block.y) >= LIGHT_AIR_WHOLE;
+#else
+        bool blended = sky.y > 0.0 && block.y > 0.0;
+#endif
+        if (blended) {
             return vec2(sky.x, block.x);
         }
     }
 
 #ifdef LIGHT_FIELD_AIR_ONLY
-    ivec3 front    = ivec3(floor(face));
-    bool oneChunk  = all(equal(low >> 6, (low + 1) >> 6));
-    bool knowsLow  = lightFieldKnows(low);
+    ivec3 front   = ivec3(floor(face));
+    bool oneChunk = all(equal(low >> 6, (low + 1) >> 6));
+    bool knowsLow = lightFieldKnows(low);
+
+    uint open = 0u;
+    for (int corner = 0; corner < 8; ++corner) {
+        ivec3 voxel = low + ivec3(corner & 1, (corner >> 1) & 1, corner >> 2);
+        bool solid  = (oneChunk ? knowsLow : lightFieldKnows(voxel)) && lightFieldSolid(voxel);
+        open |= solid ? 0u : (1u << uint(corner));
+    }
+    ivec3 own    = clamp(front - low, ivec3(0), ivec3(1));
+    uint ownBit  = 1u << uint(own.x | (own.y << 1) | (own.z << 2));
+    uint reach   = (open & ownBit) != 0u ? ownBit : open;
+    for (int spread = 0; spread < 3; ++spread) {
+        reach |= ((reach & 0x55u) << 1u) | ((reach & 0xAAu) >> 1u) | ((reach & 0x33u) << 2u) |
+                 ((reach & 0xCCu) >> 2u) | ((reach & 0x0Fu) << 4u) | ((reach & 0xF0u) >> 4u);
+        reach &= open;
+    }
 #endif
 
     vec2 levels = vec2(0.0);
@@ -109,8 +130,7 @@ vec2 lightField(vec3 fromBase, vec3 normal) {
                     : onePage    ? lightLevelsOf(entries, voxel)
                                  : lightLevelsOf(lightEntriesAt(voxel), voxel);
 #ifdef LIGHT_FIELD_AIR_ONLY
-        bool solid = voxel != front && (oneChunk ? knowsLow : lightFieldKnows(voxel)) && lightFieldSolid(voxel);
-        weight     = solid ? 0.0 : weight;
+        weight = ((reach >> uint(corner)) & 1u) != 0u ? weight : 0.0;
 #endif
         levels += found * weight;
         mass   += weight;
