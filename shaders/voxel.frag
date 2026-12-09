@@ -41,6 +41,30 @@ float cornersAcross(uint around, vec2 at) {
     return mix(mix(c00, c10, at.x), mix(c01, c11, at.x), at.y) * (1.0 / 3.0);
 }
 
+vec3 tentShares(float at) {
+    float below = 0.5 * (1.0 - at) * (1.0 - at);
+    float above = 0.5 * at * at;
+    return vec3(below, 1.0 - below - above, above);
+}
+
+vec3 rowOf(uint around, uint row) {
+    uint bits = around >> (row * 3u);
+    return vec3(float(bits & 1u), float((bits >> 1u) & 1u), float((bits >> 2u) & 1u));
+}
+
+float occludedAcross(uint around, vec2 at) {
+    uint hidden = (((around >> 1u) & (around >> 3u)) & 1u) |
+                  ((((around >> 1u) & (around >> 5u)) & 1u) << 2u) |
+                  ((((around >> 3u) & (around >> 7u)) & 1u) << 6u) |
+                  ((((around >> 5u) & (around >> 7u)) & 1u) << 8u);
+    uint filled = (around | hidden) & ~0x10u;
+
+    vec3 across = tentShares(at.x);
+    vec3 along  = tentShares(at.y);
+    return (along.x * dot(across, rowOf(filled, 0u))) + (along.y * dot(across, rowOf(filled, 1u))) +
+           (along.z * dot(across, rowOf(filled, 2u)));
+}
+
 vec3 cornersFromOccupancy() {
     uint face = (fragConvexMask >> FACE_SHIFT) & 7u;
 
@@ -65,7 +89,7 @@ vec3 cornersFromOccupancy() {
 
         ivec3 within = ivec3(floor(fragGridPos - (0.5 * vec3(outward))));
 
-        float shaded = cornersAcross(modelPatch(volume, within + outward, alongU, alongV, 0u), at);
+        float shaded = occludedAcross(modelPatch(volume, within + outward, alongU, alongV, 0u), at);
         float raised = 0.0;
         if (wantsExposure) {
             raised = cornersAcross(~modelPatch(volume, within, alongU, alongV, 1u) & 0x1FFu, at);
@@ -91,7 +115,7 @@ vec3 cornersFromOccupancy() {
 
     float occlusion = 0.0;
     if ((ahead.packed & occupancyLayerBits(front[axis], axis)) != 0u) {
-        occlusion = cornersAcross(occupancyPatch(ahead, front[axis], axis), at);
+        occlusion = occludedAcross(occupancyPatch(ahead, front[axis], axis), at);
     }
 
     float exposure = 0.0;

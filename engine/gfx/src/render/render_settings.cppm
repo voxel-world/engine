@@ -120,8 +120,8 @@ struct ambient_settings {
     vec3f ground{0.16f, 0.14f, 0.13f};
     float32 strength{1.15f};
 
-    float32 ao_strength = 0.65f;
-    float32 ao_curve    = 2.0f;
+    float32 ao_strength = 0.6f;
+    float32 ao_curve    = 1.0f;
 
     float32 convex_strength = 0.35f;
     float32 convex_curve    = 2.0f;
