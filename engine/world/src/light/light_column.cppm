@@ -26,7 +26,7 @@ public:
     static constexpr int32 side          = voxel_occupancy::side;
     static constexpr uint8 max_level     = light_field::max_level;
     static constexpr uint8 sky_falloff   = 4;
-    static constexpr uint8 block_falloff = 4;
+    static constexpr uint8 block_falloff = light_level_step;
     static constexpr int32 apron         = 64;
     static constexpr int32 span          = side + (2 * apron);
 

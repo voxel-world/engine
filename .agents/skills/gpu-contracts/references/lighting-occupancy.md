@@ -25,7 +25,8 @@
   - `kind` — `light_source_kind::point` (1) ↔ `LIGHT_KIND_POINT`; `cluster` (0) ↔
     `LIGHT_KIND_CLUSTER` пока остаётся в перечислении и шейдерах.
   - `reach` — `range` сущности в вокселях; `reach <= 0` — пустая запись.
-  - `centre` — сама точка; `power` — `intensity`; `radiance` — цвет на яркость.
+  - `centre` — сама точка; `power` — 1; `radiance` — 1 (путь сравнения: у
+    `light_component` нет ни цвета, ни яркости).
 - Радиус влияния — `reach` плюс половина диагонали коробки вокруг её середины
   (`light_source_centre`, `light_source_reach` ↔ `lightSourceCentre`,
   `lightSourceCullRadius`); вес источника для страницы кандидатов нулевой, только если
@@ -89,7 +90,8 @@
     x, y, z в чанке по 6 бит, 18–20 — направление, 21–28 — уровень;
   - `emitter_face_light` ↔ `emitterFaceLight`: центр грани, `reach` = уровень /
     `block_falloff`, вклад = уровень/255 · cos выхода · cos входа · (1 − (d/reach)²)² /
-    max(d², 1); `LIGHT_TREE_FALLOFF` = 4 ↔ `light_column::block_falloff`
+    max(d², 1); `LIGHT_TREE_FALLOFF` = 32 ↔ `light_column::block_falloff`
+    (`light_level_step`)
     (`static_assert` в `static_emitter_set.cpp`);
   - `emitter_node_importance` ↔ `emitterNodeImportance`: ноль, если коробка дальше
     `reach`, целиком позади нормали приёмника или все её направления смотрят от точки,

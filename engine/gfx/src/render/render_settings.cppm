@@ -126,7 +126,8 @@ struct ambient_settings {
     float32 convex_strength = 0.35f;
     float32 convex_curve    = 2.0f;
 
-    vec3f cave{0.05f, 0.055f, 0.07f};
+    vec3f cave{0.004f, 0.0045f, 0.006f};
+    float32 cave_reach = 3.0f;
 
     float32 sky_curve = 1.0f;
 

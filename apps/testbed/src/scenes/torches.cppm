@@ -32,18 +32,17 @@ public:
     auto collect_report(gfx::report& out) const -> void override;
     auto ui() -> void override;
 
-    static constexpr int32 room_half_z      = 10;
-    static constexpr int32 room_low_x       = -14;
-    static constexpr int32 wall_x           = 11;
-    static constexpr int32 chamber_high_x   = 22;
-    static constexpr int32 room_height      = 10;
-    static constexpr int32 rock_above       = 12;
-    static constexpr uint32 door_period     = 240;
-    static constexpr int32 street_spacing   = 12;
-    static constexpr int32 street_columns   = 8;
-    static constexpr int32 crowd_radius     = 10;
-    static constexpr float32 torch_range    = 16.0F;
-    static constexpr float32 torch_strength = 10.0F;
+    static constexpr int32 room_half_z    = 10;
+    static constexpr int32 room_low_x     = -14;
+    static constexpr int32 wall_x         = 11;
+    static constexpr int32 chamber_high_x = 22;
+    static constexpr int32 room_height    = 10;
+    static constexpr int32 rock_above     = 12;
+    static constexpr uint32 door_period   = 240;
+    static constexpr int32 street_spacing = 12;
+    static constexpr int32 street_columns = 8;
+    static constexpr int32 crowd_radius   = 10;
+    static constexpr float32 torch_range  = 8.0F;
 
 private:
     struct walker {

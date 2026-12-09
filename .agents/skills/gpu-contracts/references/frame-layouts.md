@@ -15,7 +15,7 @@
   читают.
 - **Сторож:** `static_assert(offsetof(...))` на `directional_light` (144) и
   каждое поле от `corner_shading` (224) до `shading_skips` (496), включая
-  `cave_ambient` (240), `clusters` (384), `light_grid` (464) и `sky_window` (480), затем
+  `cave_ambient` (240; w — дальность света у камеры `cave_reach`), `clusters` (384), `light_grid` (464) и `sky_window` (480), затем
   `inverse_projection` (512) и `inverse_view` (576), `previous_view_projection` (640),
   `jitter` (704), `sizeof == 720` под структурой и размеры
   вложенных `directional_light_data` (48), `corner_shading_data` и `cluster_data`. Шейдер они не видят: сдвинул поле в C++ — сборка встала, это и

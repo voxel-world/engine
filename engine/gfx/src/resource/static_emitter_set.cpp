@@ -15,7 +15,7 @@ constexpr int32 cube_cells = cube_side * cube_side * cube_side;
 
 constexpr auto falloff = static_cast<float32>(ecs::light_column::block_falloff);
 
-static_assert(ecs::light_column::block_falloff == 4);
+static_assert(ecs::light_column::block_falloff == light_level_step);
 
 auto cube_cell(
     int32 index

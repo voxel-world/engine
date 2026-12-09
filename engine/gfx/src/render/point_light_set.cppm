@@ -52,7 +52,7 @@ struct point_light_settings {
     uint32 max_rays          = 2;
     bool half_resolution     = true;
     light_shadow_settings shadows;
-    bool enabled             = true;
+    bool enabled = true;
 };
 
 struct point_light_candidate {
@@ -101,7 +101,7 @@ public:
     auto operator=(point_light_set&&) -> point_light_set&      = delete;
     ~point_light_set()                                         = default;
 
-    auto update(world_type& world, const spatial::frustum& view, vec3f eye) -> void;
+    auto update(world_type& world, const spatial::frustum& view, vec3f eye, vec3f lamp) -> void;
     auto record_uploads(vk::CommandBuffer cmd, uint32 frame) -> void;
 
     [[nodiscard]] auto get_buffer() const -> vk::Buffer {

@@ -891,7 +891,12 @@ auto renderer::render(
         static_emitters_->record_uploads(cmd, current_frame_);
         light_sources_->update(world);
         light_sources_->record_uploads(cmd, current_frame_);
-        point_light_set_->update(world, camera.get_frustum(), camera.get_position());
+        point_light_set_->update(
+            world,
+            camera.get_frustum(),
+            camera.get_position(),
+            block_light_settings_.color * block_light_settings_.intensity
+        );
         const vec3f light_base{occupancy_->centre_chunk() * occupancy_clipmap_layout::chunk_voxels};
         model_ray_lights_.clear();
         for (const gpu_point_light& light : point_light_set_->mirror()) {
@@ -3201,8 +3206,12 @@ auto renderer::update_uniform_buffer(
         .convex_curve    = ambient_settings_.convex_curve,
     };
 
-    ubo.cave_ambient =
-        vec4f{ambient_settings_.cave.x, ambient_settings_.cave.y, ambient_settings_.cave.z, 0.0f};
+    ubo.cave_ambient = vec4f{
+        ambient_settings_.cave.x,
+        ambient_settings_.cave.y,
+        ambient_settings_.cave.z,
+        ambient_settings_.cave_reach
+    };
 
     ubo.sky_params = vec4f{ambient_settings_.sky_curve, ambient_settings_.sun_curve, 0.0f, 0.0f};
 

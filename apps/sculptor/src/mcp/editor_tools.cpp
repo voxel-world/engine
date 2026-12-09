@@ -213,7 +213,7 @@ constexpr std::string_view no_arguments =
                 {"index", row.id.value},
                 {"name", row.name},
                 {"glow", row.glow},
-                {"emission", row.emission},
+                {"light_range", row.light_range},
                 {"sways", row.sways},
             }
         );
@@ -410,8 +410,9 @@ auto make_editor_tools(
             .description =
                 "List the materials a voxel may be made of: index, name and what the material "
                 "does. "
-                "'glow' is how bright the voxel shines by itself (0-255), 'emission' the light it "
-                "casts on its surroundings (0-15), 'sways' whether it moves in the wind. A voxel "
+                "'glow' is how bright the voxel shines by itself (0-255), 'light_range' how many "
+                "voxels its light reaches around it (0-8), 'sways' whether it moves in the wind. A "
+                "voxel "
                 "is a colour from palette_list plus one of these; 'inert' does nothing.",
             .input_schema = no_arguments,
             .run          = [bindings](const json::value&) -> tool_outcome {

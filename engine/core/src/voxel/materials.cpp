@@ -22,7 +22,7 @@ material_catalog::material_catalog(
                 material_id{entry.id},
                 std::string{entry.name},
                 entry.glow,
-                entry.emission,
+                entry.light_range,
                 entry.sways
             }
         );
@@ -52,7 +52,7 @@ auto material_catalog::add_(
         by_name_.insert_or_assign(definition.name, definition.id);
     }
     swaying_.set(definition.id.value, definition.sways);
-    emission_[definition.id.value] = definition.emission;
+    emission_[definition.id.value] = light_level_of(definition.light_range);
 }
 
 auto material_catalog::find(

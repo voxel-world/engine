@@ -9,8 +9,6 @@ import vw.world;
 namespace vw::gfx {
 namespace {
 
-constexpr vec3f luma{0.2126F, 0.7152F, 0.0722F};
-
 auto key_of(
     ecs::entity ent
 ) -> uint64 {
@@ -114,7 +112,7 @@ point_light_set::point_light_set(
     : records_(context, deletion, point_light_capacity, point_light_capacity) {}
 
 auto point_light_set::update(
-    world_type& world, const spatial::frustum& view, vec3f eye
+    world_type& world, const spatial::frustum& view, vec3f eye, vec3f lamp
 ) -> void {
     const ecs::world_grid* grid = world.system<ecs::world_grid_system>().grid();
     if (grid == nullptr) {
@@ -130,19 +128,21 @@ auto point_light_set::update(
                 ecs::entity ent, const ecs::light_component& light, const ecs::transform_component&
             ) {
                 const vec3f at = ecs::shown_matrix_of(world, ent) * light.offset;
+                const float32 reach =
+                    std::clamp(light.range, 0.0F, static_cast<float32>(light_range_max));
                 candidates_.push_back({
                     .key      = key_of(ent),
                     .position = at,
-                    .range    = light.range,
-                    .strength = math::dot(light.color, luma) * light.intensity,
+                    .range    = reach / per_unit,
+                    .strength = reach,
                     .reserved = light.reserved,
                 });
                 const bool skips_own =
                     !light.cast_by_self && world.try_get<ecs::model_component>(ent) != nullptr;
                 shaped_.push_back({
                     .position   = at * per_unit,
-                    .range      = light.range * per_unit,
-                    .radiance   = light.color * light.intensity,
+                    .range      = reach,
+                    .radiance   = lamp,
                     .skip_model = skips_own ? ent.index + 1 : 0,
                 });
             }

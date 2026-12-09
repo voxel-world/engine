@@ -156,7 +156,6 @@ auto standing_lights_scene::drive_lights_(
 
     auto& world = stand().world();
 
-    const auto& lamp = stand().renderer().get_block_light_settings();
     const auto scale = static_cast<float32>(stand().world_units_per_voxel());
     const auto phase = static_cast<float32>(phase_);
 
@@ -188,12 +187,7 @@ auto standing_lights_scene::drive_lights_(
             .set_position({at_x * scale, y, at_z * scale});
 
         world.edit<ecs::light_component>(lights_[i]) = {
-            .color =
-                {lamp.color.x * lamp.intensity,
-                 lamp.color.y * lamp.intensity,
-                 lamp.color.z * lamp.intensity},
-            .intensity = 14.0f / 15.0f,
-            .range     = 14.0f * round_reach * scale,
+            .range = static_cast<float32>(light_range_max),
         };
     }
 }

@@ -49,16 +49,8 @@ auto testbed_app::tick_torch_(
     auto& world = get_engine().get_world();
     world.edit<ecs::transform_component>(torch_).set_position(at);
 
-    const auto& lamp = get_engine().get_renderer().get_block_light_settings();
-    const auto scale = static_cast<float32>(generator_params_.world_units_per_voxel);
-
     world.edit<ecs::light_component>(torch_) = {
-        .color =
-            {lamp.color.x * lamp.intensity,
-             lamp.color.y * lamp.intensity,
-             lamp.color.z * lamp.intensity},
-        .intensity = 14.0f / 15.0f,
-        .range     = 14.0f * round_reach * scale,
+        .range = static_cast<float32>(light_range_max),
     };
 }
 

@@ -90,10 +90,10 @@ auto light_source_pool::update(
                     .low      = at,
                     .kind     = light_source_kind::point,
                     .high     = at,
-                    .reach    = light.range * per_unit,
+                    .reach    = light.range,
                     .centre   = at,
-                    .power    = light.intensity,
-                    .radiance = light.color * light.intensity,
+                    .power    = 1.0F,
+                    .radiance = {1.0F, 1.0F, 1.0F},
                     .voxels   = 1,
                 }
             );

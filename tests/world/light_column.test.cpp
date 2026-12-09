@@ -274,7 +274,7 @@ TEST_CASE(
     world_fixture room{1};
     room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
     room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
-    room.emit(side + 20, 15, side + 20, torch);
+    room.emit(side + 27, 15, side + 20, torch);
 
     SECTION("a solid wall") {
         room.fill_solid(side + 30, 10, 0, side + 30, 20, world_fixture::wide - 1);
@@ -284,9 +284,9 @@ TEST_CASE(
         CHECK(middle_mismatches(light, room, light_channel::block) == 0);
     }
 
-    SECTION("a door far along the wall") {
-        room.fill_solid(side + 30, 10, 0, side + 30, 20, side + 35);
-        room.fill_solid(side + 30, 10, side + 40, side + 30, 20, world_fixture::wide - 1);
+    SECTION("a door along the wall") {
+        room.fill_solid(side + 30, 10, 0, side + 30, 20, side + 20);
+        room.fill_solid(side + 30, 10, side + 22, side + 30, 20, world_fixture::wide - 1);
         const auto light = room.light();
         CHECK(light.level_at(light_channel::block, 31, 15, 20) > 0);
         CHECK(
@@ -303,14 +303,14 @@ TEST_CASE(
     world_fixture room{1};
     room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
     room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
-    room.emit(side - 20, 15, side + 10, torch);
+    room.emit(side - 5, 15, side + 10, torch);
     room.emit(side + side + 30, 15, side + side + 30, 200);
     room.emit(5, 12, 5, torch);
 
     const auto light = room.light();
     CHECK(
         light.level_at(light_channel::block, 0, 15, 10) ==
-        torch - (20 * light_column::block_falloff)
+        torch - (5 * light_column::block_falloff)
     );
     CHECK(middle_mismatches(light, room, light_channel::block) == 0);
 }

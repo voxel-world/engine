@@ -34,9 +34,7 @@ constexpr vec3i body_size{10, 24, 6};
 constexpr vec3i arm_size{4, 4, 14};
 constexpr vec3f shoulder{8.0F, 19.0F, 4.0F};
 constexpr vec3f hand{0.0F, 2.0F, 12.0F};
-constexpr uint8 brazier_level = 220;
-constexpr vec3f torch_color{1.0F, 0.62F, 0.3F};
-constexpr vec3f lantern_color{0.55F, 0.75F, 1.0F};
+constexpr float32 brazier_range = 8.0F;
 
 auto fill(
     vw::content::model_draft& draft, vec3i low, vec3i high, voxel value
@@ -105,12 +103,9 @@ auto torch_scene::world_at_(
 auto torch_scene::torch_light_(
     bool reserved
 ) const -> ecs::light_component {
-    const auto scale = static_cast<float32>(stand().world_units_per_voxel());
     return {
-        .color     = torch_color,
-        .intensity = torch_strength,
-        .range     = torch_range * scale,
-        .reserved  = reserved,
+        .range    = torch_range,
+        .reserved = reserved,
     };
 }
 
@@ -191,7 +186,7 @@ auto torch_scene::place_brazier_(
         {static_cast<float32>(foot.x), static_cast<float32>(foot.y), static_cast<float32>(foot.z)}
     ));
     world.edit<ecs::light_seed_component>(brazier) = {
-        .level  = brazier_level,
+        .range  = brazier_range,
         .offset = brazier_flame - world.get<ecs::model_component>(brazier).get_pivot(),
     };
     ++braziers_;
@@ -200,8 +195,7 @@ auto torch_scene::place_brazier_(
 auto torch_scene::place_lantern_(
     vec3i at
 ) -> ecs::entity {
-    auto& world      = stand().world();
-    const auto scale = static_cast<float32>(stand().world_units_per_voxel());
+    auto& world = stand().world();
     const auto lantern =
         world.create().with<ecs::transform_component>().with<ecs::light_component>().get_entity();
     world.edit<ecs::transform_component>(lantern).set_position(world_at_(
@@ -209,11 +203,7 @@ auto torch_scene::place_lantern_(
          static_cast<float32>(at.y) + 0.5F,
          static_cast<float32>(at.z) + 0.5F}
     ));
-    world.edit<ecs::light_component>(lantern) = {
-        .color     = lantern_color,
-        .intensity = torch_strength,
-        .range     = torch_range * scale,
-    };
+    world.edit<ecs::light_component>(lantern) = {.range = torch_range};
     ++lanterns_;
     return lantern;
 }

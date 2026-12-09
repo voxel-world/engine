@@ -61,7 +61,7 @@ auto light_seed_system::update(
                 static_cast<int32>(std::floor(at.y / per_voxel)),
                 static_cast<int32>(std::floor(at.z / per_voxel)),
             };
-            seeds.place(ent, light_seed{.at = voxel, .level = seed.level});
+            seeds.place(ent, light_seed{.at = voxel, .level = light_level_of(seed.range)});
             seen_.push_back(ent);
         }
     );

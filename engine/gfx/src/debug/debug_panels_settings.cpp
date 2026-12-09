@@ -175,6 +175,7 @@ auto debug_window::render_ambient_panel() -> void {
     ImGui::ColorEdit3("sky", &ambient.sky.x);
     ImGui::ColorEdit3("ground", &ambient.ground.x);
     ImGui::ColorEdit3("cave", &ambient.cave.x);
+    ImGui::SliderFloat("cave reach", &ambient.cave_reach, 0.0f, 8.0f, "%.1f");
 
     ImGui::SeparatorText("corners");
     ImGui::SliderFloat("ao strength", &ambient.ao_strength, 0.0f, 1.0f, "%.2f");

@@ -52,10 +52,12 @@ layout(set = LIGHT_TILES_SET, binding = 2, std430) buffer LightCounters {
 } lightCounters;
 #endif
 
+const float POINT_FULL_RANGE = 255.0 / 32.0;
+const float POINT_FACING     = 0.5;
+
 float pointLightGeometry(PointLight light, vec3 point, vec3 normal) {
-    vec3 apart   = light.position - point;
-    float square = dot(apart, apart);
-    float far    = sqrt(square);
+    vec3 apart = light.position - point;
+    float far  = length(apart);
     if (far >= light.range || far <= 0.0) {
         return 0.0;
     }
@@ -63,9 +65,8 @@ float pointLightGeometry(PointLight light, vec3 point, vec3 normal) {
     if (arriving <= 0.0) {
         return 0.0;
     }
-    float fraction = far / light.range;
-    float fade     = 1.0 - (fraction * fraction);
-    return arriving * fade * fade / max(square, 1.0);
+    float level = (light.range - far) / POINT_FULL_RANGE;
+    return mix(1.0, arriving, POINT_FACING) * level * level;
 }
 
 const vec3 POINT_LIGHT_LUMA = vec3(0.2126, 0.7152, 0.0722);

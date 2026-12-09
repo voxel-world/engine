@@ -16,11 +16,11 @@ TEST_CASE(
 
     REQUIRE(levels[material_ids::inert.value] == 0);
     REQUIRE(levels[material_ids::leaves.value] == 0);
-    REQUIRE(levels[material_ids::lamp.value] == 224);
+    REQUIRE(levels[material_ids::lamp.value] == 7 * light_level_step);
     REQUIRE(levels[material_ids::fire.value] == 255);
 
     for (std::size_t row = 0; row < table.all().size(); ++row) {
-        REQUIRE(levels[row] == table.all()[row].emission);
+        REQUIRE(levels[row] == light_level_of(table.all()[row].light_range));
     }
 }
 

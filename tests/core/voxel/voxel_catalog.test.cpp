@@ -298,16 +298,16 @@ TEST_CASE(
     const material_def& lamp = table.get(material_ids::lamp);
     const material_def& fire = table.get(material_ids::fire);
 
-    REQUIRE(glow.emission == 0);
+    REQUIRE(glow.light_range == 0);
     REQUIRE(glow.glow > 0);
-    REQUIRE(lamp.emission == 224);
-    REQUIRE(fire.emission == 255);
+    REQUIRE(lamp.light_range == 7);
+    REQUIRE(fire.light_range == light_range_max);
     REQUIRE(fire.glow > lamp.glow);
-    REQUIRE(table.get(material_ids::lava).emission == 208);
+    REQUIRE(table.get(material_ids::lava).light_range == 6);
     REQUIRE(table.find("lava") == material_ids::lava);
 
     for (const material_def& row : table.all()) {
-        REQUIRE((row.emission == 0 || row.glow > 0));
+        REQUIRE((row.light_range == 0 || row.glow > 0));
     }
 }
 
@@ -323,7 +323,8 @@ TEST_CASE(
     REQUIRE_FALSE(table.known(material_id{200}));
     REQUIRE(table.get(material_id{200}).name.empty());
     REQUIRE(table.emission()[200] == 0);
-    REQUIRE(table.emission()[material_ids::lamp.value] == 224);
+    REQUIRE(table.emission()[material_ids::lamp.value] == 7 * light_level_step);
+    REQUIRE(table.emission()[material_ids::fire.value] == 255);
 }
 
 TEST_CASE(
@@ -332,7 +333,7 @@ TEST_CASE(
     const std::string expected(96, 'm');
     material_catalog copied;
     {
-        auto rows = std::array{material_def{.name = expected, .emission = 7, .sways = true}};
+        auto rows = std::array{material_def{.name = expected, .light_range = 7, .sways = true}};
         const material_catalog source{rows};
         rows[0].name.assign(96, 'x');
         REQUIRE(source.get(material_id{0}).name == expected);
@@ -341,7 +342,7 @@ TEST_CASE(
     const material_catalog moved{std::move(copied)};
     REQUIRE(moved.find(expected) == material_id{0});
     REQUIRE(moved.get(material_id{0}).name == expected);
-    REQUIRE(moved.emission()[0] == 7);
+    REQUIRE(moved.emission()[0] == light_level_of(7.0F));
     REQUIRE(moved.swaying().test(0));
 }
 
@@ -369,7 +370,11 @@ TEST_CASE(
 ) {
     const auto colors = std::array{color_def{color_id{200}, "custom.color", vw::colors::blue_10}};
     const auto materials = std::array{material_def{
-        .id = material_id{200}, .name = "custom.material", .glow = 128, .emission = 9, .sways = true
+        .id          = material_id{200},
+        .name        = "custom.material",
+        .glow        = 128,
+        .light_range = 9,
+        .sways       = true
     }};
     const voxel_catalog catalog{colors, materials};
 
@@ -379,7 +384,7 @@ TEST_CASE(
     CHECK(catalog.materials.known(material_id{200}));
     CHECK(catalog.colors.get(color_id{200}).value == vw::colors::blue_10);
     CHECK(catalog.materials.get(material_id{200}).glow == 128);
-    CHECK(catalog.materials.emission()[200] == 9);
+    CHECK(catalog.materials.emission()[200] == 255);
     CHECK(catalog.materials.swaying().test(200));
 }
 
@@ -390,16 +395,16 @@ TEST_CASE(
     const auto first_colors    = std::array{color_def{color_id{200}, "first", colors::blue_10}};
     const auto second_colors   = std::array{color_def{color_id{200}, "second", colors::red_6}};
     const auto first_materials = std::array{
-        material_def{.id = material_id{200}, .name = "first", .emission = 3, .sways = true}
+        material_def{.id = material_id{200}, .name = "first", .light_range = 3, .sways = true}
     };
     const auto second_materials =
-        std::array{material_def{.id = material_id{200}, .name = "second", .emission = 12}};
+        std::array{material_def{.id = material_id{200}, .name = "second", .light_range = 2}};
     const voxel_catalog first{first_colors, first_materials};
     const voxel_catalog second{second_colors, second_materials};
 
     CHECK(first.colors.get(color_id{200}).value != second.colors.get(color_id{200}).value);
-    CHECK(first.materials.emission()[200] == 3);
-    CHECK(second.materials.emission()[200] == 12);
+    CHECK(first.materials.emission()[200] == light_level_of(3.0F));
+    CHECK(second.materials.emission()[200] == light_level_of(2.0F));
     CHECK(first.materials.swaying().test(200));
     CHECK_FALSE(second.materials.swaying().test(200));
     CHECK_FALSE(first.colors.find("second"));
@@ -412,9 +417,9 @@ TEST_CASE(
     "[voxels][catalog]"
 ) {
     const auto definitions = std::array{
-        material_def{.id = material_ids::leaves, .name = "fixed.leaves", .emission = 7},
+        material_def{.id = material_ids::leaves, .name = "fixed.leaves", .light_range = 7},
         material_def{.id = material_id{200}, .name = "old.name", .sways = true},
-        material_def{.id = material_id{200}, .name = "new.name", .emission = 4},
+        material_def{.id = material_id{200}, .name = "new.name", .light_range = 4},
     };
     const material_catalog catalog{definitions};
 
@@ -423,8 +428,8 @@ TEST_CASE(
     CHECK(catalog.find("new.name") == material_id{200});
     CHECK_FALSE(catalog.swaying().test(material_ids::leaves.value));
     CHECK_FALSE(catalog.swaying().test(200));
-    CHECK(catalog.emission()[material_ids::leaves.value] == 7);
-    CHECK(catalog.emission()[200] == 4);
+    CHECK(catalog.emission()[material_ids::leaves.value] == light_level_of(7.0F));
+    CHECK(catalog.emission()[200] == light_level_of(4.0F));
 }
 
 TEST_CASE(

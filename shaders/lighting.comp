@@ -248,8 +248,11 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     float blob = (skips & SKIPS_BLOB_SHADOWS) == 0u ? blobShadow(fragPos, normal, centre, viewDepth)
                                                     : 1.0;
 
-    vec3 sky     = mix(ubo.cave_ambient.rgb, calculateHemisphereAmbient(normal), skyReach);
-    vec3 ambient = sky * aoFactor;
+    float fromEye = length(voxelsFromWorld(fragPos) - ubo.occupancy_eye.xyz);
+    float held    = max(ubo.cave_ambient.w - fromEye, 0.0) / LIGHT_FULL_RANGE;
+    vec3 carried  = ubo.lamp_params.rgb * (held * held) * (1.0 - skyReach);
+    vec3 sky      = mix(ubo.cave_ambient.rgb, calculateHemisphereAmbient(normal), skyReach);
+    vec3 ambient  = (sky + carried) * aoFactor;
 
     vec3 directional = calculateDirectionalLight(normal) * sunShadow;
 

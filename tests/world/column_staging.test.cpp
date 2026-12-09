@@ -1162,7 +1162,7 @@ TEST_CASE(
     const auto block = vw::content::light_channel::block;
     const vec3i lamp_at{32, (levels.back() * 64) + 60, 32};
     const vec3i beside  = lamp_at + vec3i{1, 0, 0};
-    const vec3i further = lamp_at + vec3i{0, -3, 5};
+    const vec3i further = lamp_at + vec3i{0, -2, 3};
     const uint8 lamp    = w.catalog().materials.emission()[material_ids::lamp.value];
     REQUIRE(lamp > 0);
     REQUIRE(light_at(grid, block, beside) == 0);
@@ -1174,7 +1174,7 @@ TEST_CASE(
 
     CHECK(light_at(grid, block, lamp_at) == lamp);
     CHECK(light_at(grid, block, beside) == lamp - ecs::light_column::block_falloff);
-    CHECK(light_at(grid, block, further) == lamp - (8 * ecs::light_column::block_falloff));
+    CHECK(light_at(grid, block, further) == lamp - (5 * ecs::light_column::block_falloff));
 
     grid.set_voxel(lamp_at * grid.world_units_per_voxel(), color_ids::air);
     settle_sky(w);
@@ -1185,7 +1185,7 @@ TEST_CASE(
 }
 
 auto place_brazier(
-    world& w, vec3i voxel, uint8 level
+    world& w, vec3i voxel, float32 range
 ) -> entity {
     const int32 unit = w.system<world_grid_system>().grid()->world_units_per_voxel();
     const entity brazier =
@@ -1198,7 +1198,7 @@ auto place_brazier(
         } * static_cast<float32>(unit) +
         vec3f{static_cast<float32>(unit) * 0.5F}
     );
-    w.edit<light_seed_component>(brazier).level = level;
+    w.edit<light_seed_component>(brazier).range = range;
     return brazier;
 }
 
@@ -1219,18 +1219,20 @@ TEST_CASE(
     settled_grid streamed{w, jobs};
     settle_sky(w);
 
-    auto& grid            = *w.system<world_grid_system>().grid();
-    const auto block      = vw::content::light_channel::block;
-    const vec3i flame     = top_air(grid);
-    const vec3i further   = flame + vec3i{0, -3, 5};
-    constexpr uint8 level = 200;
+    auto& grid              = *w.system<world_grid_system>().grid();
+    const auto block        = vw::content::light_channel::block;
+    const vec3i flame       = top_air(grid);
+    const vec3i further     = flame + vec3i{0, -2, 3};
+    constexpr float32 range = 7.0F;
+    constexpr uint8 level   = light_level_of(range);
 
-    const entity brazier = place_brazier(w, flame, level);
+    const entity brazier = place_brazier(w, flame, range);
     settle_sky(w);
 
     CHECK(light_at(grid, block, flame) == level);
     CHECK(light_at(grid, block, flame + vec3i{1, 0, 0}) == level - light_column::block_falloff);
-    CHECK(light_at(grid, block, further) == level - (8 * light_column::block_falloff));
+    CHECK(light_at(grid, block, further) == level - (5 * light_column::block_falloff));
+    CHECK(light_at(grid, block, flame + vec3i{0, 0, 7}) == 0);
 
     w.destroy(brazier);
     settle_sky(w);
@@ -1247,17 +1249,18 @@ TEST_CASE(
     settled_grid streamed{w, jobs};
     settle_sky(w);
 
-    auto& grid            = *w.system<world_grid_system>().grid();
-    const auto block      = vw::content::light_channel::block;
-    const vec3i first     = top_air(grid);
-    const vec3i other     = first + vec3i{6, 0, 0};
-    constexpr uint8 level = 160;
+    auto& grid              = *w.system<world_grid_system>().grid();
+    const auto block        = vw::content::light_channel::block;
+    const vec3i first       = top_air(grid);
+    const vec3i other       = first + vec3i{4, 0, 0};
+    constexpr float32 range = 6.0F;
+    constexpr uint8 level   = light_level_of(range);
 
-    const entity near = place_brazier(w, first, level);
-    place_brazier(w, other, level);
+    const entity near = place_brazier(w, first, range);
+    place_brazier(w, other, range);
     settle_sky(w);
     REQUIRE(
-        light_at(grid, block, first + vec3i{3, 0, 0}) == level - (3 * light_column::block_falloff)
+        light_at(grid, block, first + vec3i{2, 0, 0}) == level - (2 * light_column::block_falloff)
     );
 
     w.destroy(near);
@@ -1265,11 +1268,11 @@ TEST_CASE(
 
     CHECK(light_at(grid, block, other) == level);
     CHECK(
-        light_at(grid, block, first + vec3i{3, 0, 0}) == level - (3 * light_column::block_falloff)
+        light_at(grid, block, first + vec3i{2, 0, 0}) == level - (2 * light_column::block_falloff)
     );
-    CHECK(light_at(grid, block, first) == level - (6 * light_column::block_falloff));
+    CHECK(light_at(grid, block, first) == level - (4 * light_column::block_falloff));
     CHECK(
-        light_at(grid, block, first - vec3i{3, 0, 0}) == level - (9 * light_column::block_falloff)
+        light_at(grid, block, first - vec3i{1, 0, 0}) == level - (5 * light_column::block_falloff)
     );
 }
 
@@ -1282,13 +1285,14 @@ TEST_CASE(
     settled_grid streamed{w, jobs};
     settle_sky(w);
 
-    auto& grid            = *w.system<world_grid_system>().grid();
-    const auto block      = vw::content::light_channel::block;
-    const vec3i first     = top_air(grid);
-    const vec3i moved     = first + vec3i{12, 0, 0};
-    constexpr uint8 level = 180;
+    auto& grid              = *w.system<world_grid_system>().grid();
+    const auto block        = vw::content::light_channel::block;
+    const vec3i first       = top_air(grid);
+    const vec3i moved       = first + vec3i{4, 0, 0};
+    constexpr float32 range = 6.0F;
+    constexpr uint8 level   = light_level_of(range);
 
-    const entity brazier = place_brazier(w, first, level);
+    const entity brazier = place_brazier(w, first, range);
     settle_sky(w);
     REQUIRE(light_at(grid, block, first) == level);
 
@@ -1304,21 +1308,23 @@ TEST_CASE(
     settle_sky(w);
 
     CHECK(light_at(grid, block, moved) == level);
-    CHECK(light_at(grid, block, first) == level - (12 * light_column::block_falloff));
+    CHECK(light_at(grid, block, first) == level - (4 * light_column::block_falloff));
     CHECK(
-        light_at(grid, block, first - vec3i{4, 0, 0}) == level - (16 * light_column::block_falloff)
+        light_at(grid, block, first - vec3i{1, 0, 0}) == level - (5 * light_column::block_falloff)
     );
 
-    constexpr uint8 dimmed                      = 100;
-    w.edit<light_seed_component>(brazier).level = dimmed;
+    constexpr float32 dimmed                    = 3.0F;
+    w.edit<light_seed_component>(brazier).range = dimmed;
     settle_sky(w);
 
-    CHECK(light_at(grid, block, moved) == dimmed);
+    CHECK(light_at(grid, block, moved) == light_level_of(dimmed));
     CHECK(
-        light_at(grid, block, moved + vec3i{0, 0, 3}) == dimmed - (3 * light_column::block_falloff)
+        light_at(grid, block, moved + vec3i{0, 0, 2}) ==
+        light_level_of(dimmed) - (2 * light_column::block_falloff)
     );
+    CHECK(light_at(grid, block, moved + vec3i{0, 0, 3}) == 0);
 
-    w.edit<light_seed_component>(brazier).level = 0;
+    w.edit<light_seed_component>(brazier).range = 0.0F;
     settle_sky(w);
 
     CHECK(light_at(grid, block, moved) == 0);
@@ -1340,8 +1346,9 @@ TEST_CASE(
 
     task_executor jobs;
     world w;
-    constexpr uint8 level = 120;
-    const int32 unit      = 8;
+    constexpr float32 range = 4.0F;
+    constexpr uint8 level   = light_level_of(range);
+    const int32 unit        = 8;
 
     const entity brazier =
         w.create().with<transform_component>().with<light_seed_component>().get_entity();
@@ -1353,7 +1360,7 @@ TEST_CASE(
         } * static_cast<float32>(unit) +
         vec3f{static_cast<float32>(unit) * 0.5F}
     );
-    w.edit<light_seed_component>(brazier).level = level;
+    w.edit<light_seed_component>(brazier).range = range;
 
     settled_grid streamed{w, jobs};
     settle_sky(w);
