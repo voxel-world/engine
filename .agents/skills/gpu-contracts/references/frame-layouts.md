@@ -119,7 +119,7 @@
 |---|---|---|
 | 0 | кадровый uniform (`inverse_projection`, `inverse_view`, `viewPos`, `previous_view_projection` — для движения неба) | `UniformBufferObject` |
 | 1 | `temporal_aa::bind_inputs`, по набору на слот истории: 0 освещённый кадр, 1 глубина, 2 motion, 3 прошлая история (выборка); 4 изображение сцены, 5 своя история (`eGeneral`, запись) | `lit`, `depthMap`, `motionMap`, `history`, `resolved`, `historyOut` |
-| push | `taa_push` (32 байта): `extent.xy` — размер, `extent.z` ≠ 0 — кадр копируется без истории (TAA выключен или история пуста); `params.x` — вес истории | `TaaPush` |
+| push | `taa_push` (48 байт): `extent.xy` — размер окна, `extent.z` ≠ 0 — кадр копируется без истории (TAA выключен или история пуста); `params.x` — вес истории; `source.xy` — размер рендера (`render_extent_`), `source.z` ≠ 0 — кадр увеличивается до окна | `TaaPush` |
 
 - Истории — `temporal_aa::history_format` (`R16G16B16A16Sfloat`), как у сцены:
   `rgbOf`/`ycocgOf` и альфа (доля свечения для bloom) проходят без потерь. Слоты
