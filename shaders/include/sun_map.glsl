@@ -3,11 +3,11 @@ struct SunMapVersion {
     vec4 across;
     vec4 up;
     ivec4 anchor;
-    vec4 cascades[2];
+    vec4 cascades[4];
 };
 
 layout(set = SUN_MAP_SET, binding = 0) uniform SunMapParams {
-    SunMapVersion shown;
+    SunMapVersion viewed[2];
     SunMapVersion building;
     SunMapVersion models;
     vec4 blur;
@@ -21,7 +21,8 @@ layout(set = SUN_MAP_SET, binding = 2) uniform sampler2DArray sunMapLayers;
 
 const float SUN_MAP_EMPTY   = -1.0e30;
 const float SUN_MAP_GRAZE   = 0.15;
-const int SUN_MAP_CASCADES  = 2;
+const int SUN_MAP_CASCADES  = 4;
+const float SUN_MAP_BLEND   = 0.15;
 const float SUN_MAP_MARGIN  = 4.0;
 const float SUN_MAP_OFFSET  = 1.5;
 const float SUN_MAP_EDGE    = 1.5;
@@ -192,30 +193,47 @@ bool sunMapCovers(vec2 at, float margin, vec4 within) {
     return all(greaterThanEqual(at, within.xy + margin)) && all(lessThanEqual(at, within.zw - margin));
 }
 
-float sunWorldVisibility(vec3 voxels, vec3 normal, float slack, vec2 turn, SunFace face) {
-    SunMapVersion version = sunMap.shown;
+float sunCascadeRoom(vec4 grid, vec2 across) {
+    vec2 at     = (across - grid.xy) / grid.z;
+    vec2 room   = min(at, vec2(grid.w) - at);
+    float least = (sunMap.blur.y / grid.z) + SUN_MAP_MARGIN + SUN_MAP_OFFSET;
+    return min(room.x, room.y) - least;
+}
+
+float sunCascadeVisibility(SunMapVersion version, vec3 at, int cascade, vec3 normal, float slack, vec2 turn,
+                           SunFace face) {
+    vec4 grid      = version.cascades[cascade];
+    vec3 lifted    = sunMapLifted(version, at, normal, grid.z);
+    vec2 texel     = (sunMapAcross(version, lifted) - grid.xy) / grid.z;
+    SunPlane plane = sunPlaneOf(version, lifted, normal, slack);
+    float layer    = float(version.anchor.w + cascade);
+    mat2 spin      = sunSpin(turn);
+    if (!face.walled) {
+        SunSearch found = sunSearched(layer, grid, plane, texel, spin, sunNoLines());
+        return sunBlurred(layer, grid, plane, texel, spin, sunNoLines(), found);
+    }
+    SunLines lines  = sunLinesOf(version, grid, lifted, face);
+    SunSearch found = sunSearched(layer, grid, plane, texel, spin, lines);
+    return sunBlurred(layer, grid, plane, texel, spin, lines, found);
+}
+
+float sunWorldVisibility(SunMapVersion version, vec3 voxels, vec3 normal, float slack, vec2 turn, SunFace face,
+                         float pick) {
     vec3 at = voxels + sunMapShift(version);
     if (dot(at, version.toward.xyz) > version.toward.w) {
         return 1.0;
     }
     vec2 across = sunMapAcross(version, at);
     for (int cascade = 0; cascade < SUN_MAP_CASCADES; ++cascade) {
-        vec4 grid    = version.cascades[cascade];
-        float margin = (sunMap.blur.y / grid.z) + SUN_MAP_MARGIN + SUN_MAP_OFFSET;
-        if (sunMapCovers((across - grid.xy) / grid.z, margin, vec4(0.0, 0.0, grid.w, grid.w))) {
-            vec3 lifted    = sunMapLifted(version, at, normal, grid.z);
-            vec2 texel     = (sunMapAcross(version, lifted) - grid.xy) / grid.z;
-            SunPlane plane  = sunPlaneOf(version, lifted, normal, slack);
-            float layer     = float(version.anchor.w + cascade);
-            mat2 spin       = sunSpin(turn);
-            if (!face.walled) {
-                SunSearch found = sunSearched(layer, grid, plane, texel, spin, sunNoLines());
-                return sunBlurred(layer, grid, plane, texel, spin, sunNoLines(), found);
-            }
-            SunLines lines  = sunLinesOf(version, grid, lifted, face);
-            SunSearch found = sunSearched(layer, grid, plane, texel, spin, lines);
-            return sunBlurred(layer, grid, plane, texel, spin, lines, found);
+        vec4 grid  = version.cascades[cascade];
+        float room = sunCascadeRoom(grid, across);
+        if (room < 0.0) {
+            continue;
         }
+        int outer   = cascade + 1;
+        bool farther = room < grid.w * SUN_MAP_BLEND && pick * grid.w * SUN_MAP_BLEND > room &&
+                       outer < SUN_MAP_CASCADES && sunCascadeRoom(version.cascades[outer], across) >= 0.0;
+        return sunCascadeVisibility(version, at, farther ? outer : cascade, normal, slack, turn, face);
     }
     return 1.0;
 }
@@ -267,7 +285,7 @@ SunFace sunReceiverFace(vec3 voxels, vec3 normal, uint rayFlags, uint walls) {
 
 float sunMapShadow(vec3 voxels, vec3 surfaceNormal, uint rayFlags, uint walls, float viewDepth, ivec2 pixel,
                    vec3 toLight) {
-    if (sunMap.shown.up.w < 0.5) {
+    if (sunMap.viewed[0].up.w < 0.5) {
         return 1.0;
     }
     if (dot(surfaceNormal, toLight) <= 0.0) {
@@ -277,8 +295,10 @@ float sunMapShadow(vec3 voxels, vec3 surfaceNormal, uint rayFlags, uint walls, f
     VoxelRay ray = voxelRayFrom(voxels, normal, viewDepth * ubo.light_grid.w, rayFlags);
     float angle  = VOXEL_RAY_TAU * interleavedGradient(vec2(pixel) + (5.588238 * sunMap.blur.w));
     vec2 turn    = vec2(cos(angle), sin(angle));
-    float sun    = sunWorldVisibility(ray.origin, normal, ray.skip, turn,
-                                      sunReceiverFace(voxels, normal, rayFlags, walls));
+    float pick   = fract(interleavedGradient(vec2(pixel.yx) + (3.1415927 * sunMap.blur.w)) + 0.5);
+    int which    = pick < sunMap.viewed[1].up.w ? 1 : 0;
+    float sun    = sunWorldVisibility(sunMap.viewed[which], ray.origin, normal, ray.skip, turn,
+                                      sunReceiverFace(voxels, normal, rayFlags, walls), fract(pick * 7.0));
     if (sun > 0.0) {
         sun *= sunModelVisibility(ray.origin, normal, ray.skip, turn);
     }

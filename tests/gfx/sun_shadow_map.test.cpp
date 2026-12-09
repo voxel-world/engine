@@ -100,6 +100,9 @@ TEST_CASE(
     CHECK(built == gfx::sun_map_side);
     CHECK(schedule.shown_slot() != first.slot);
 
+    for (uint32 frame = 0; frame < gfx::sun_map_fade_frames; ++frame) {
+        CHECK(schedule.plan(false, true, 4).rows == 0);
+    }
     const auto restarted = schedule.plan(false, true, 4);
     CHECK(restarted.starts);
     const auto fresh = schedule.plan(true, false, 4);
@@ -109,6 +112,37 @@ TEST_CASE(
 
     schedule.forget();
     CHECK_FALSE(schedule.has_shown());
+}
+
+TEST_CASE(
+    "a finished sun map version fades in before the old one is rebuilt", "[sun-map]"
+) {
+    gfx::sun_map_schedule schedule;
+    std::ignore = schedule.plan(false, true, 2);
+    CHECK(schedule.fade_share() == Approx(0.0F));
+
+    std::ignore        = schedule.plan(false, true, 2);
+    const auto swapped = schedule.plan(false, true, 2);
+    CHECK(swapped.swaps);
+    const uint32 shown = schedule.shown_slot();
+
+    float32 before = 1.0F;
+    for (uint32 frame = 0; frame < gfx::sun_map_fade_frames; ++frame) {
+        const float32 share = schedule.fade_share();
+        CHECK(share > 0.0F);
+        CHECK(share < before);
+        before = share;
+        CHECK(schedule.plan(false, true, 2).rows == 0);
+    }
+    CHECK(schedule.fade_share() == Approx(0.0F));
+    CHECK(schedule.plan(false, true, 2).starts);
+    CHECK(schedule.shown_slot() == shown);
+
+    std::ignore = schedule.plan(false, true, 2);
+    std::ignore = schedule.plan(false, true, 2);
+    CHECK(schedule.fade_share() > 0.0F);
+    CHECK(schedule.plan(true, false, 2).swaps);
+    CHECK(schedule.fade_share() == Approx(0.0F));
 }
 
 TEST_CASE(
@@ -149,7 +183,7 @@ TEST_CASE(
     CHECK(gfx::sun_map_drifted(version, -toward));
 
     const auto near = static_cast<int32>(
-        static_cast<float32>(gfx::sun_map_side) * gfx::sun_map_texels[0] * gfx::sun_map_near_move
+        static_cast<float32>(gfx::sun_map_side) * gfx::sun_map_move_texel * gfx::sun_map_near_move
     );
     CHECK_FALSE(gfx::sun_map_moved(version, {near, 0, 0}, gfx::sun_map_near_move));
     CHECK(gfx::sun_map_moved(version, {0, near + 1, 0}, gfx::sun_map_near_move));
@@ -206,7 +240,7 @@ TEST_CASE(
     const gfx::gpu_sun_map_version version =
         gfx::sun_map_version_of(vec3f{0.0F, 1.0F, 0.0F}, {0, 0, 0}, 0);
     const auto reach = static_cast<int32>(
-        static_cast<float32>(gfx::sun_map_side) * gfx::sun_map_texels[0] * gfx::sun_map_far_move
+        static_cast<float32>(gfx::sun_map_side) * gfx::sun_map_move_texel * gfx::sun_map_far_move
     );
     CHECK_FALSE(gfx::sun_map_moved_far(version, {reach, 0, 0}));
     CHECK(gfx::sun_map_moved_far(version, {reach + 1, 0, 0}));

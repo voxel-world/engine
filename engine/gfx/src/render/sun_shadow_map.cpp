@@ -37,7 +37,7 @@ auto grid_of(
     float64 along, float32 texel
 ) -> float32 {
     const float64 corner = (std::floor(along / texel) * texel) - along -
-                           (static_cast<float64>(sun_map_side / 2) * texel);
+        (static_cast<float64>(sun_map_side / 2) * texel);
     return static_cast<float32>(corner);
 }
 
@@ -57,8 +57,7 @@ auto sun_map_version_of(
 
     const auto project = [&](vec3f axis) {
         return (static_cast<float64>(anchor.x) * axis.x) +
-               (static_cast<float64>(anchor.y) * axis.y) +
-               (static_cast<float64>(anchor.z) * axis.z);
+            (static_cast<float64>(anchor.y) * axis.y) + (static_cast<float64>(anchor.z) * axis.z);
     };
 
     gpu_sun_map_version version{
@@ -68,7 +67,7 @@ auto sun_map_version_of(
         .anchor = vec4<int32>{anchor.x, anchor.y, anchor.z, static_cast<int32>(first_layer)},
     };
     for (uint32 cascade = 0; cascade < sun_map_cascades; ++cascade) {
-        const float32 texel        = texels[cascade];
+        const float32 texel       = texels[cascade];
         version.cascades[cascade] = vec4f{
             grid_of(project(across), texel),
             grid_of(project(up), texel),
@@ -149,7 +148,7 @@ auto sun_map_union(
 auto sun_map_moved(
     const gpu_sun_map_version& version, vec3i eye, float32 share
 ) -> bool {
-    const float32 reach = static_cast<float32>(sun_map_side) * sun_map_texels[0] * share;
+    const float32 reach = static_cast<float32>(sun_map_side) * sun_map_move_texel * share;
     const vec3i apart{eye.x - version.anchor.x, eye.y - version.anchor.y, eye.z - version.anchor.z};
     return static_cast<float32>(std::abs(apart.x)) > reach ||
         static_cast<float32>(std::abs(apart.y)) > reach ||
@@ -187,12 +186,17 @@ auto sun_map_schedule::plan(
     if (fresh || !has_shown_) {
         shown_     = building;
         next_      = 0;
+        fade_      = 0;
         has_shown_ = true;
         return {
             .first_row = 0, .rows = sun_map_side, .swaps = true, .starts = true, .slot = building
         };
     }
 
+    if (next_ == 0 && fade_ > 0) {
+        --fade_;
+        return {.slot = building};
+    }
     if (next_ == 0 && !wanted) {
         return {.slot = building};
     }
@@ -208,12 +212,14 @@ auto sun_map_schedule::plan(
     next_ = taken.swaps ? 0 : next_ + slice;
     if (taken.swaps) {
         shown_ = building;
+        fade_  = sun_map_fade_frames;
     }
     return taken;
 }
 
 auto sun_map_schedule::forget() -> void {
     next_      = 0;
+    fade_      = 0;
     has_shown_ = false;
 }
 
@@ -296,7 +302,7 @@ sun_shadow_map::sun_shadow_map(
 
 sun_shadow_map::~sun_shadow_map() {
     const vk::Device device = context_->get_device();
-    std::ignore = device.freeDescriptorSets(descriptor_pool_, sets_);
+    std::ignore             = device.freeDescriptorSets(descriptor_pool_, sets_);
     device.destroyPipeline(pipeline_);
     device.destroyPipelineLayout(layout_);
     device.destroyDescriptorSetLayout(set_layout_);
@@ -317,9 +323,9 @@ auto sun_shadow_map::create_image_() -> void {
     image_info.format        = format;
     image_info.tiling        = vk::ImageTiling::eOptimal;
     image_info.initialLayout = vk::ImageLayout::eUndefined;
-    image_info.usage = vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled;
-    image_info.samples     = vk::SampleCountFlagBits::e1;
-    image_info.sharingMode = vk::SharingMode::eExclusive;
+    image_info.usage         = vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled;
+    image_info.samples       = vk::SampleCountFlagBits::e1;
+    image_info.sharingMode   = vk::SharingMode::eExclusive;
     image_ = vk_must(device.createImage(image_info), "create sun shadow map image");
 
     const vk::MemoryRequirements needs = device.getImageMemoryRequirements(image_);
@@ -393,14 +399,14 @@ auto sun_shadow_map::plan(
 ) -> void {
     jobs_.clear();
 
-    const bool far = schedule_.has_shown() && sun_map_moved_far(mirror_.shown, view.eye);
-    stale_         = stale_ || view.world_changed;
+    const bool far    = schedule_.has_shown() && sun_map_moved_far(mirror_.shown, view.eye);
+    stale_            = stale_ || view.world_changed;
     const bool wanted = stale_ || sun_map_drifted(mirror_.building, view.toward) ||
         sun_map_moved(mirror_.building, view.eye, sun_map_near_move);
     const auto taken = schedule_.plan(view.fresh || far, wanted, settings.frames);
 
     if (taken.starts) {
-        stale_ = false;
+        stale_           = false;
         mirror_.building = sun_map_version_of(view.toward, view.eye, taken.slot * sun_map_cascades);
     }
     if (taken.rows > 0) {
@@ -417,9 +423,11 @@ auto sun_shadow_map::plan(
         }
     }
     if (taken.swaps) {
+        mirror_.previous   = mirror_.shown;
         mirror_.shown      = mirror_.building;
         mirror_.shown.up.w = 1.0F;
     }
+    mirror_.previous.up.w = schedule_.fade_share();
 
     mirror_.models =
         sun_map_version_of(view.toward, view.eye, sun_map_models, sun_map_model_texels);
@@ -456,9 +464,7 @@ auto sun_shadow_map::plan(
 auto sun_shadow_map::record(
     vk::CommandBuffer cmd, const sun_map_sets& sets, uint32 frame
 ) -> void {
-    const vk::ImageSubresourceRange range{
-        vk::ImageAspectFlagBits::eColor, 0, 1, 0, sun_map_layers
-    };
+    const vk::ImageSubresourceRange range{vk::ImageAspectFlagBits::eColor, 0, 1, 0, sun_map_layers};
     if (!laid_out_) {
         const vk::ImageMemoryBarrier first{
             .srcAccessMask       = {},
