@@ -56,6 +56,7 @@ private:
     [[nodiscard]] auto build_room_() -> bool;
     [[nodiscard]] auto build_street_() -> bool;
     [[nodiscard]] auto build_crowd_() -> bool;
+    [[nodiscard]] auto build_slope_() -> bool;
     auto place_torch_on_post_(vec3i foot) -> void;
     auto place_hero_(vec3i foot) -> void;
     auto place_brazier_(vec3i foot) -> void;
@@ -64,6 +65,8 @@ private:
     auto swing_arm_() -> void;
     auto move_walkers_() -> void;
     auto walk_camera_() -> void;
+    auto swing_camera_() -> void;
+    [[nodiscard]] auto slope_pose_() const -> camera_hint;
 
     [[nodiscard]] auto world_at_(vec3f voxels) const -> vec3f;
     [[nodiscard]] auto torch_light_(bool reserved) const -> ecs::light_component;
@@ -76,6 +79,8 @@ private:
     bool door_cycles_      = true;
 
     std::optional<camera_hint> framing_;
+    float32 slope_turn_ = 0.1F;
+    vec3f slope_torch_{};
     vec3f walk_from_{};
     float32 walk_yaw_ = 0.0F;
 

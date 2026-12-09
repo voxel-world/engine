@@ -19,6 +19,15 @@ constexpr vec3i torch_size{2, 12, 2};
 constexpr vec3f torch_flame{1.0F, 11.5F, 1.0F};
 constexpr vec3i post_size{3, 28, 3};
 constexpr vec3f post_flame{1.5F, 27.5F, 1.5F};
+constexpr int32 slope_half    = 24;
+constexpr int32 slope_run     = 1;
+constexpr int32 slope_ring    = 6;
+constexpr int32 slope_depth   = 4;
+constexpr int32 slope_clear   = 24;
+constexpr float32 slope_lift  = 1.5F;
+constexpr float32 slope_back  = 9.0F;
+constexpr float32 slope_rise  = 6.0F;
+constexpr float32 slope_swing = 50.0F;
 constexpr vec3i brazier_size{16, 10, 16};
 constexpr vec3f brazier_flame{8.0F, 12.0F, 8.0F};
 constexpr vec3i body_size{10, 24, 6};
@@ -66,10 +75,11 @@ torch_scene::torch_scene(
     , torches_wanted_{args.count("--torches", layout == torch_layout::crowd ? 20U : 64U)}
     , bodies_wanted_{args.count("--bodies", 8)}
     , walk_{args.flag("--torch-walk")}
-    , door_cycles_{!args.flag("--door-still")} {
-    if (view_ != "room" && view_ != "door" && view_ != "brazier") {
+    , door_cycles_{!args.flag("--door-still")}
+    , slope_turn_{args.real("--slope-turn", 0.1F)} {
+    if (view_ != "room" && view_ != "door" && view_ != "brazier" && view_ != "slope") {
         throw std::runtime_error(
-            std::format("unknown --torch-view '{}'; known: room, door, brazier", view_)
+            std::format("unknown --torch-view '{}'; known: room, door, brazier, slope", view_)
         );
     }
 }
@@ -423,6 +433,92 @@ auto torch_scene::move_walkers_() -> void {
     }
 }
 
+auto torch_scene::build_slope_() -> bool {
+    auto& grid    = stand().grid();
+    int32 highest = std::numeric_limits<int32>::min();
+    for (int32 z = -slope_half; z <= slope_half; z += 4) {
+        for (int32 x = -slope_half; x <= slope_half; x += 4) {
+            const auto surface = grid.get_surface_voxel_y(x, z);
+            if (!surface) {
+                return false;
+            }
+            highest = std::max(highest, *surface);
+        }
+    }
+    floor_ = highest + 1;
+
+    const auto height = [this](int32 x, int32 z) -> int32 {
+        return floor_ + (((2 * slope_half) + x + z) / slope_run);
+    };
+    {
+        auto edit = grid.begin_edit();
+        if (!edit) {
+            return false;
+        }
+        const int32 top = height(slope_half, slope_half) + slope_clear;
+        if (!edit->carve(
+                {-slope_half, floor_ - slope_depth, -slope_half}, {slope_half, top, slope_half}
+            )) {
+            return false;
+        }
+        const voxel ground{color_ids::green[8]};
+        for (int32 z = -slope_half; z <= slope_half; ++z) {
+            for (int32 x = -slope_half; x <= slope_half; ++x) {
+                const auto written =
+                    edit->fill_voxels({x, floor_ - slope_depth, z}, {x, height(x, z), z}, ground);
+                if (!written) {
+                    return false;
+                }
+                voxels_ += *written;
+            }
+        }
+        if (!edit->commit()) {
+            return false;
+        }
+    }
+
+    const vec3i foot{0, height(0, 0) + 1, 0};
+    place_torch_on_post_(foot);
+    for (const vec2i around :
+         {vec2i{slope_ring, 0},
+          vec2i{-slope_ring, 0},
+          vec2i{0, slope_ring},
+          vec2i{0, -slope_ring}}) {
+        place_torch_on_post_({around.x, height(around.x, around.y) + 1, around.y});
+    }
+    slope_torch_ = {
+        static_cast<float32>(foot.x) + 0.5F,
+        static_cast<float32>(foot.y) + slope_lift,
+        static_cast<float32>(foot.z) + 0.5F,
+    };
+    return true;
+}
+
+auto torch_scene::slope_pose_() const -> camera_hint {
+    const float32 span   = 2.0F * slope_swing;
+    const float32 along  = std::fmod(static_cast<float32>(frames_) * slope_turn_, 2.0F * span);
+    const float32 swing  = (along < span ? along : (2.0F * span) - along) - slope_swing;
+    const float32 around = math::radians(225.0F + swing);
+    const vec3f back{std::cos(around) * slope_back, slope_rise, std::sin(around) * slope_back};
+    const vec3f eye = world_at_(slope_torch_ + back);
+    return camera_hint{
+        .offset = eye,
+        .pitch  = math::degrees(std::atan2(-back.y, slope_back)),
+        .yaw    = math::degrees(std::atan2(-back.x, -back.z)),
+        .target = eye,
+    };
+}
+
+auto torch_scene::swing_camera_() -> void {
+    if (layout_ != torch_layout::crowd || view_ != "slope" || slope_turn_ <= 0.0F) {
+        return;
+    }
+    const camera_hint pose = slope_pose_();
+    auto& camera           = stand().camera();
+    camera.set_position(pose.offset);
+    camera.set_rotation(pose.pitch, pose.yaw);
+}
+
 auto torch_scene::walk_camera_() -> void {
     if (!walk_) {
         return;
@@ -448,7 +544,7 @@ auto torch_scene::on_world_ready() -> void {
             done = build_street_();
             break;
         case torch_layout::crowd:
-            done = build_crowd_();
+            done = view_ == "slope" ? build_slope_() : build_crowd_();
             break;
     }
     if (!done) {
@@ -487,8 +583,11 @@ auto torch_scene::on_world_ready() -> void {
     }
     const vec3f at = world_at_(eye);
     framing_       = camera_hint{.offset = at, .pitch = pitch, .yaw = yaw, .target = at};
-    walk_from_     = at;
-    walk_yaw_      = yaw;
+    if (layout_ == torch_layout::crowd && view_ == "slope") {
+        framing_ = slope_pose_();
+    }
+    walk_from_ = at;
+    walk_yaw_  = yaw;
 }
 
 auto torch_scene::tick(
@@ -501,6 +600,7 @@ auto torch_scene::tick(
     swing_arm_();
     move_walkers_();
     walk_camera_();
+    swing_camera_();
     if (layout_ == torch_layout::room && door_cycles_ && frames_ % door_period == 0) {
         set_door_(!door_shut_);
     }
