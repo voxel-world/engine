@@ -25,6 +25,7 @@ struct ray_settings {
 namespace ray_flags {
 
 inline constexpr uint32 sun       = 1U << 0U;
+inline constexpr uint32 points    = 1U << 1U;
 inline constexpr uint32 raw       = 1U << 2U;
 inline constexpr uint32 fresh     = 1U << 3U;
 inline constexpr uint32 spatial   = 1U << 4U;
@@ -70,6 +71,7 @@ struct voxel_rays_inputs {
     vk::ImageView depth;
     vk::ImageView normal;
     vk::ImageView motion;
+    vk::ImageView points;
 };
 
 struct voxel_rays_sets {
@@ -83,7 +85,7 @@ class voxel_rays final {
 public:
     static constexpr uint32 group_size       = 8;
     static constexpr uint32 history_count    = 2;
-    static constexpr uint32 sampled_bindings = 8;
+    static constexpr uint32 sampled_bindings = 9;
     static constexpr uint32 storage_bindings = 4;
     static constexpr uint32 tiles_binding    = sampled_bindings + storage_bindings;
     static constexpr uint32 tile_header      = 4;
@@ -91,7 +93,7 @@ public:
     static constexpr vk::Format sun_format     = vk::Format::eR16G16Sfloat;
     static constexpr vk::Format history_format = vk::Format::eR16G16B16A16Sfloat;
     static constexpr vk::Format depth_format   = vk::Format::eR16Sfloat;
-    static constexpr vk::Format light_format   = vk::Format::eR8Unorm;
+    static constexpr vk::Format light_format   = vk::Format::eR8G8Unorm;
 
     voxel_rays(
         vulkan_context& context,

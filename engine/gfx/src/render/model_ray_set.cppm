@@ -47,6 +47,18 @@ struct model_ray_entry {
 struct model_ray_scene {
     std::vector<gpu_model_node> nodes;
     std::vector<gpu_model_ray> models;
+    std::vector<gpu_model_node> boxes;
+};
+
+struct model_ray_light {
+    vec3f centre{};
+    float32 radius    = 0.0F;
+    uint32 skip_model = 0;
+};
+
+struct model_ray_light_lists {
+    std::vector<vec2<uint32>> spans;
+    std::vector<gpu_model_node> boxes;
 };
 
 struct model_ray_stats {
@@ -55,10 +67,11 @@ struct model_ray_stats {
     uint32 depth  = 0;
 };
 
-inline constexpr uint32 model_ray_leaf_models = 2;
-inline constexpr uint32 model_ray_count_mask  = 0xFFU;
-inline constexpr uint32 model_ray_skip_shift  = 8;
-inline constexpr uint32 model_ray_skip_end    = 0xFFFFFFU;
+inline constexpr uint32 model_ray_leaf_models   = 2;
+inline constexpr float32 model_ray_light_margin = 1.0F;
+inline constexpr uint32 model_ray_count_mask    = 0xFFU;
+inline constexpr uint32 model_ray_skip_shift    = 8;
+inline constexpr uint32 model_ray_skip_end      = 0xFFFFFFU;
 
 [[nodiscard]] constexpr auto model_ray_node_models(
     const gpu_model_node& node
@@ -78,6 +91,20 @@ inline constexpr uint32 model_ray_skip_end    = 0xFFFFFFU;
     -> std::optional<model_ray_entry>;
 auto build_model_ray_scene(std::span<const model_ray_entry> entries, model_ray_scene& out)
     -> uint32;
+auto build_model_ray_light_lists(
+    const model_ray_scene& scene,
+    std::span<const model_ray_light> lights,
+    model_ray_light_lists& out
+) -> void;
+[[nodiscard]] auto trace_model_light_list(
+    const model_ray_scene& scene,
+    const model_ray_light_lists& lists,
+    std::span<const uint32> words,
+    uint32 light,
+    vec3f origin,
+    vec3f direction,
+    float32 reach
+) -> bool;
 [[nodiscard]] auto trace_model_volume(
     std::span<const uint32> words,
     const gpu_model_ray& model,
@@ -95,7 +122,7 @@ auto build_model_ray_scene(std::span<const model_ray_entry> entries, model_ray_s
 
 class model_ray_set {
 public:
-    static constexpr uint32 bindings       = 2;
+    static constexpr uint32 bindings       = 4;
     static constexpr uint32 first_capacity = 64;
     static constexpr float32 reach_voxels =
         static_cast<float32>(
@@ -115,6 +142,7 @@ public:
 
     auto update(std::span<const model_volume_instance> sources, vec4f grid, vec3f eye, uint32 frame)
         -> void;
+    auto update_lights(std::span<const model_ray_light> lights, uint32 frame) -> void;
 
     [[nodiscard]] auto get_layout() const -> vk::DescriptorSetLayout {
         return layout_;
@@ -130,16 +158,24 @@ public:
     [[nodiscard]] auto get_entries() const -> std::span<const model_ray_entry> {
         return entries_;
     }
+    [[nodiscard]] auto get_light_lists() const -> const model_ray_light_lists& {
+        return lists_;
+    }
 
 private:
     struct frame_buffers {
         std::unique_ptr<buffer> nodes;
         std::unique_ptr<buffer> models;
+        std::unique_ptr<buffer> spans;
+        std::unique_ptr<buffer> boxes;
         uint32 node_capacity  = 0;
         uint32 model_capacity = 0;
+        uint32 span_capacity  = 0;
+        uint32 box_capacity   = 0;
     };
 
     auto reserve_(uint32 frame, uint32 nodes, uint32 models) -> void;
+    auto reserve_lights_(uint32 frame, uint32 spans, uint32 boxes) -> void;
     auto write_set_(uint32 frame) -> void;
 
     vulkan_context* context_;
@@ -151,6 +187,7 @@ private:
 
     std::vector<model_ray_entry> entries_;
     model_ray_scene scene_;
+    model_ray_light_lists lists_;
     model_ray_stats stats_;
 };
 

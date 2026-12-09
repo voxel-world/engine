@@ -300,7 +300,10 @@ private:
     auto render_overlay_(bool onto_scene) -> void;
     auto bind_lighting_inputs_() -> void;
     auto resolve_taa_(bool active) -> void;
-    [[nodiscard]] auto trace_rays_() -> uint32;
+    static constexpr uint32 light_points_denoised = 1U << 1U;
+
+    [[nodiscard]] auto trace_rays_(bool points) -> uint32;
+    [[nodiscard]] auto point_ratio_() const -> bool;
     auto gather_light_candidates_() -> void;
     auto trace_direct_() -> void;
     auto build_light_shadows_(vk::CommandBuffer cmd) -> void;
@@ -527,6 +530,7 @@ private:
     std::unique_ptr<voxel_rays> rays_;
     std::unique_ptr<model_ray_set> model_rays_;
     std::vector<model_volume_instance> model_volume_instances_;
+    std::vector<model_ray_light> model_ray_lights_;
     ray_settings ray_settings_;
     uint32 ray_frame_ = 0;
     bool rays_fresh_  = true;

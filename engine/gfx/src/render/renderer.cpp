@@ -299,6 +299,7 @@ auto renderer::bind_lighting_inputs_() -> void {
             .depth  = depth_image_view_,
             .normal = gbuffer_->normal().view,
             .motion = gbuffer_->motion().view,
+            .points = point_lights_->light().view,
         }
     );
     taa_->bind_inputs(
@@ -363,7 +364,8 @@ renderer::~renderer() {
 }
 
 auto renderer::begin_frame() -> bool {
-    if (swapchain_stale_ || !has_drawable_surface()) {
+    if (swapchain_stale_ || framebuffer_resized_ || !has_drawable_surface()) {
+        framebuffer_resized_ = false;
         recreate_swapchain();
         if (swapchain_stale_) {
             return false;
@@ -634,6 +636,10 @@ auto renderer::get_local_light_name() const -> std::string_view {
     return local_light_mode_names[static_cast<std::size_t>(point_light_set_->get_settings().mode)];
 }
 
+auto renderer::point_ratio_() const -> bool {
+    return point_light_set_->get_settings().shadows.mode == light_shadow_mode::denoised;
+}
+
 auto renderer::tiles_lit_() const -> bool {
     return point_light_set_->get_settings().mode == local_light_mode::tiles;
 }
@@ -886,6 +892,16 @@ auto renderer::render(
         light_sources_->update(world);
         light_sources_->record_uploads(cmd, current_frame_);
         point_light_set_->update(world, camera.get_frustum(), camera.get_position());
+        const vec3f light_base{occupancy_->centre_chunk() * occupancy_clipmap_layout::chunk_voxels};
+        model_ray_lights_.clear();
+        for (const gpu_point_light& light : point_light_set_->mirror()) {
+            model_ray_lights_.push_back({
+                .centre     = light.position - light_base,
+                .radius     = light.range + model_ray_light_margin,
+                .skip_model = light.skip_model,
+            });
+        }
+        model_rays_->update_lights(model_ray_lights_, current_frame_);
         point_light_set_->record_uploads(cmd, current_frame_);
         if (shading_parts_.blob_shadows) {
             blob_buffer_->update(world, current_frame_);
@@ -1260,8 +1276,8 @@ auto renderer::set_render_scale(
     if (wanted == render_scale_) {
         return;
     }
-    render_scale_ = wanted;
-    recreate_swapchain();
+    render_scale_        = wanted;
+    framebuffer_resized_ = true;
 }
 
 auto renderer::upscales_() const -> bool {
@@ -2326,8 +2342,16 @@ auto renderer::render_deferred_(
     if (!tiled) {
         gather_light_candidates_();
     }
-    const uint32 traced    = trace_rays_();
-    const bool points_live = tiled && trace_point_lights_();
+    const bool points_live           = tiled && trace_point_lights_();
+    const bool points_kept           = points_live && point_ratio_();
+    const uint32 traced              = trace_rays_(points_kept);
+    constexpr uint32 points_ratio    = 1U << 0U;
+    constexpr uint32 points_denoised = 1U << 1U;
+    const uint32 point_bits          = !points_kept ?
+                 0U :
+                 (traced & light_points_denoised) != 0 ?
+                 points_ratio | points_denoised :
+                 points_ratio;
     if (!tiled) {
         trace_direct_();
     }
@@ -2356,8 +2380,14 @@ auto renderer::render_deferred_(
                 .light_map  = light_map_->get_set(),
             },
             lighting_push{
-                .sky    = sky,
-                .extent = vec4<uint32>{render_extent_.width, render_extent_.height, traced, 0},
+                .sky = sky,
+                .extent =
+                    vec4<uint32>{
+                        render_extent_.width,
+                        render_extent_.height,
+                        traced & ~light_points_denoised,
+                        point_bits,
+                    },
                 .rays = vec4f{0.0F, direct_bounce, tiled ? 1.0F : 0.0F, points_live ? 1.0F : 0.0F},
             }
         );
@@ -2404,7 +2434,7 @@ auto renderer::build_light_shadows_(
     light_shadow_side_                            = 0;
     light_shadow_builds_                          = 0;
     if (!tiles_lit_() || settings.shadows.mode == light_shadow_mode::rays ||
-        point_light_set_->count() == 0) {
+        settings.shadows.mode == light_shadow_mode::denoised || point_light_set_->count() == 0) {
         light_shadow_cache_.forget();
         light_shadow_models_.assign(models.begin(), models.end());
         return;
@@ -2471,19 +2501,23 @@ auto renderer::trace_point_lights_() -> bool {
     }
 
     const point_light_settings& settings = point_light_set_->get_settings();
+    const bool ratio                     = point_ratio_();
     light_tiles_push push                = light_tiles_push_of(
         extent_of(render_extent_),
         point_light_set_->mask_words(),
         point_light_set_->count(),
-        settings.max_rays,
-        settings.half_resolution ? point_lights::visibility_scale : 1U,
+        ratio ? 0U : settings.max_rays,
+        !ratio && settings.half_resolution ? point_lights::visibility_scale : 1U,
         settings.min_contribution
     );
     push.shadow = vec4<uint32>{
-        light_shadow_side_ == 0 ? 0U : static_cast<uint32>(settings.shadows.mode),
+        light_shadow_side_ == 0 || ratio ? 0U : static_cast<uint32>(settings.shadows.mode),
         light_shadow_side_,
-        0,
-        0,
+        !ratio ? 0U :
+            ray_settings_.sun_shadows ?
+                 point_lights::point_ratio_quads :
+                 point_lights::point_ratio_every,
+        ray_frame_,
     };
 
     const std::array tiled{
@@ -2618,7 +2652,9 @@ auto renderer::trace_direct_() -> void {
     direct_fresh_ = false;
 }
 
-auto renderer::trace_rays_() -> uint32 {
+auto renderer::trace_rays_(
+    bool points
+) -> uint32 {
     const vec3f radiance = directional_radiance(directional_light_settings_);
     const vec3f toward   = -directional_light_settings_.direction;
 
@@ -2655,6 +2691,9 @@ auto renderer::trace_rays_() -> uint32 {
     auto cmd = command_buffers_[current_frame_];
 
     constexpr uint32 light_sun_rays = 1U << 0U;
+    if (points) {
+        push.extent.w |= ray_flags::points;
+    }
 
     rays_->advance();
     const uint32 written = rays_->written_slot();
@@ -2685,6 +2724,7 @@ auto renderer::trace_rays_() -> uint32 {
         image_use{.image = ray_history_targets_[written], .how = accesses::compute_storage_write},
         image_use{.image = ray_depth_targets_[written], .how = accesses::compute_storage_write},
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_write},
+        image_use{.image = point_light_target_, .how = accesses::compute_storage_read},
     };
     const std::array settled{
         image_use{.image = depth_target_, .how = accesses::compute_sampled},
@@ -2696,6 +2736,7 @@ auto renderer::trace_rays_() -> uint32 {
         image_use{.image = ray_history_targets_[written], .how = accesses::compute_storage_read},
         image_use{.image = ray_depth_targets_[written], .how = accesses::compute_storage_read},
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_write},
+        image_use{.image = point_light_target_, .how = accesses::compute_storage_read},
     };
 
     gpu_timer_->begin(cmd, gpu_stage::ray_denoise);
@@ -2712,7 +2753,7 @@ auto renderer::trace_rays_() -> uint32 {
     ++ray_frame_;
     rays_fresh_ = false;
 
-    return light_sun_rays;
+    return points ? light_sun_rays | light_points_denoised : light_sun_rays;
 }
 
 auto renderer::render_overlay_(

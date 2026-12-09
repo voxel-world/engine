@@ -45,6 +45,20 @@ layout(push_constant) uniform LightingPush {
 
 const uint LIGHT_SUN_RAYS = 1u << 0u;
 
+const uint POINTS_RATIO    = 1u << 0u;
+const uint POINTS_DENOISED = 1u << 1u;
+
+vec3 pointsLit(ivec2 pixel) {
+    vec4 point = texelFetch(pointLight, pixel, 0);
+    if ((push.extent.w & POINTS_RATIO) == 0u) {
+        return point.rgb;
+    }
+    if ((push.extent.w & POINTS_DENOISED) != 0u) {
+        return point.rgb * texelFetch(rayLight, pixel, 0).g;
+    }
+    return point.rgb * (point.a < 0.0 ? 1.0 : point.a);
+}
+
 const uint VIEW_AMBIENT_OCCLUSION = 1u;
 const uint VIEW_NORMALS           = 2u;
 const uint VIEW_SKY_LIGHT         = 3u;
@@ -245,7 +259,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         if (push.rays.z >= LOCAL_LIGHT_TILES) {
             points = filled;
             if (push.rays.w > POINT_LIGHTS_LIVE) {
-                points += texelFetch(pointLight, pixel, 0).rgb;
+                points += pointsLit(pixel);
             }
         } else {
             float near  = directZone(voxelsFromWorld(fragPos) - ubo.occupancy_eye.xyz);

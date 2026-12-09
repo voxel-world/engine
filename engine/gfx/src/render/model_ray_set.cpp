@@ -88,6 +88,14 @@ auto safe_inverse(
     return {one(d.x), one(d.y), one(d.z)};
 }
 
+auto sphere_meets_box(
+    vec3f centre, float32 radius, vec3f low, vec3f high
+) -> bool {
+    const vec3f nearest = math::min(math::max(centre, low), high);
+    const vec3f apart   = nearest - centre;
+    return math::dot(apart, apart) <= radius * radius;
+}
+
 struct builder {
     std::span<const model_ray_entry> entries;
     std::vector<uint32> order;
@@ -223,6 +231,7 @@ auto build_model_ray_scene(
 ) -> uint32 {
     out.nodes.clear();
     out.models.clear();
+    out.boxes.clear();
     if (entries.empty()) {
         return 0;
     }
@@ -236,10 +245,77 @@ auto build_model_ray_scene(
     build.build(0, 0, static_cast<uint32>(entries.size()), 0, model_ray_skip_end);
 
     out.models.reserve(entries.size());
+    out.boxes.reserve(entries.size());
     for (const uint32 index : build.order) {
-        out.models.push_back(entries[index].ray);
+        const model_ray_entry& entry = entries[index];
+        out.boxes.push_back({
+            .low   = entry.low,
+            .first = static_cast<uint32>(out.models.size()),
+            .high  = entry.high,
+        });
+        out.models.push_back(entry.ray);
     }
     return build.depth;
+}
+
+auto build_model_ray_light_lists(
+    const model_ray_scene& scene,
+    std::span<const model_ray_light> lights,
+    model_ray_light_lists& out
+) -> void {
+    out.spans.clear();
+    out.boxes.clear();
+    out.spans.reserve(lights.size());
+    for (const model_ray_light& light : lights) {
+        const auto first = static_cast<uint32>(out.boxes.size());
+        uint32 at        = scene.nodes.empty() ? model_ray_skip_end : 0;
+        while (at != model_ray_skip_end) {
+            const gpu_model_node& node = scene.nodes[at];
+            const uint32 models        = model_ray_node_models(node);
+            if (!sphere_meets_box(light.centre, light.radius, node.low, node.high)) {
+                at = model_ray_node_skip(node);
+                continue;
+            }
+            if (models == 0) {
+                at = node.first;
+                continue;
+            }
+            at = model_ray_node_skip(node);
+            for (uint32 i = node.first; i < node.first + models; ++i) {
+                const gpu_model_node& box = scene.boxes[i];
+                const bool skipped =
+                    light.skip_model != 0 && scene.models[i].volume.z == light.skip_model;
+                if (!skipped && sphere_meets_box(light.centre, light.radius, box.low, box.high)) {
+                    out.boxes.push_back(box);
+                }
+            }
+        }
+        out.spans.push_back({first, static_cast<uint32>(out.boxes.size()) - first});
+    }
+}
+
+auto trace_model_light_list(
+    const model_ray_scene& scene,
+    const model_ray_light_lists& lists,
+    std::span<const uint32> words,
+    uint32 light,
+    vec3f origin,
+    vec3f direction,
+    float32 reach
+) -> bool {
+    if (light >= lists.spans.size()) {
+        return false;
+    }
+    const vec3f inv          = safe_inverse(direction);
+    const vec2<uint32>& span = lists.spans[light];
+    for (uint32 i = span.x; i < span.x + span.y; ++i) {
+        const gpu_model_node& box = lists.boxes[i];
+        if (box_entry(box.low, box.high, origin, inv, reach) &&
+            trace_model_volume(words, scene.models[box.first], origin, direction, reach)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 auto trace_model_volume(
@@ -390,6 +466,7 @@ model_ray_set::model_ray_set(
     std::ranges::copy(allocated, sets_.begin());
 
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
+        reserve_lights_(frame, first_capacity, first_capacity);
         reserve_(frame, first_capacity * 2, first_capacity);
         const vec4<uint32> empty{};
         buffers_[frame].nodes->copy_from(&empty, sizeof(empty));
@@ -422,8 +499,9 @@ auto model_ray_set::reserve_(
     auto fresh_nodes = std::make_unique<storage_buffer>(
         *context_, header_bytes + (held.node_capacity * sizeof(gpu_model_node))
     );
-    auto fresh_models =
-        std::make_unique<storage_buffer>(*context_, held.model_capacity * sizeof(gpu_model_ray));
+    auto fresh_models = std::make_unique<storage_buffer>(
+        *context_, held.model_capacity * sizeof(gpu_model_ray)
+    );
     if (held.nodes != nullptr) {
         deletion_->retire(std::exchange(held.nodes, std::move(fresh_nodes)));
         deletion_->retire(std::exchange(held.models, std::move(fresh_models)));
@@ -434,15 +512,58 @@ auto model_ray_set::reserve_(
     write_set_(frame);
 }
 
+auto model_ray_set::reserve_lights_(
+    uint32 frame, uint32 spans, uint32 boxes
+) -> void {
+    frame_buffers& held = buffers_[frame];
+    if (held.spans != nullptr && spans <= held.span_capacity && boxes <= held.box_capacity) {
+        return;
+    }
+
+    held.span_capacity = std::max({held.span_capacity, spans, first_capacity});
+    held.box_capacity  = std::max({held.box_capacity, boxes, first_capacity});
+    while (held.span_capacity < spans) {
+        held.span_capacity *= 2;
+    }
+    while (held.box_capacity < boxes) {
+        held.box_capacity *= 2;
+    }
+
+    auto fresh_spans = std::make_unique<storage_buffer>(
+        *context_, held.span_capacity * sizeof(vec2<uint32>)
+    );
+    auto fresh_boxes = std::make_unique<storage_buffer>(
+        *context_, held.box_capacity * sizeof(gpu_model_node)
+    );
+    if (held.spans != nullptr) {
+        deletion_->retire(std::exchange(held.spans, std::move(fresh_spans)));
+        deletion_->retire(std::exchange(held.boxes, std::move(fresh_boxes)));
+    } else {
+        held.spans = std::move(fresh_spans);
+        held.boxes = std::move(fresh_boxes);
+    }
+    write_set_(frame);
+}
+
 auto model_ray_set::write_set_(
     uint32 frame
 ) -> void {
+    const frame_buffers& held = buffers_[frame];
+    if (held.nodes == nullptr || held.spans == nullptr) {
+        return;
+    }
     const std::array infos{
         vk::DescriptorBufferInfo{
-            .buffer = buffers_[frame].nodes->get_buffer(), .offset = 0, .range = vk::WholeSize
+            .buffer = held.nodes->get_buffer(), .offset = 0, .range = vk::WholeSize
         },
         vk::DescriptorBufferInfo{
-            .buffer = buffers_[frame].models->get_buffer(), .offset = 0, .range = vk::WholeSize
+            .buffer = held.models->get_buffer(), .offset = 0, .range = vk::WholeSize
+        },
+        vk::DescriptorBufferInfo{
+            .buffer = held.spans->get_buffer(), .offset = 0, .range = vk::WholeSize
+        },
+        vk::DescriptorBufferInfo{
+            .buffer = held.boxes->get_buffer(), .offset = 0, .range = vk::WholeSize
         },
     };
     std::array<vk::WriteDescriptorSet, bindings> writes{};
@@ -491,6 +612,22 @@ auto model_ray_set::update(
     }
 
     stats_ = model_ray_stats{.models = models, .nodes = nodes, .depth = depth};
+}
+
+auto model_ray_set::update_lights(
+    std::span<const model_ray_light> lights, uint32 frame
+) -> void {
+    build_model_ray_light_lists(scene_, lights, lists_);
+    const auto spans = static_cast<uint32>(lists_.spans.size());
+    const auto boxes = static_cast<uint32>(lists_.boxes.size());
+    reserve_lights_(frame, spans, boxes);
+    frame_buffers& held = buffers_[frame];
+    if (spans > 0) {
+        held.spans->copy_from(lists_.spans.data(), spans * sizeof(vec2<uint32>));
+    }
+    if (boxes > 0) {
+        held.boxes->copy_from(lists_.boxes.data(), boxes * sizeof(gpu_model_node));
+    }
 }
 
 }  // namespace vw::gfx

@@ -68,7 +68,12 @@ point_lights::point_lights(
     );
 
     const std::array set_layouts{
-        layouts.uniform, set_layout_, layouts.tiles, layouts.occupancy, layouts.models, layouts.shadows
+        layouts.uniform,
+        set_layout_,
+        layouts.tiles,
+        layouts.occupancy,
+        layouts.models,
+        layouts.shadows
     };
     const vk::PushConstantRange push_range{
         .stageFlags = vk::ShaderStageFlagBits::eCompute,
@@ -217,8 +222,10 @@ auto point_lights::record_trace(
 ) const -> void {
     bind_(cmd, pipeline_, sets, push);
     const uint32 scale   = std::max(push.lights.z, 1U);
-    const uint32 cells_x = (push.extent.x + scale - 1) / scale;
-    const uint32 cells_y = (push.extent.y + scale - 1) / scale;
+    const bool quads     = push.shadow.z == point_ratio_quads;
+    const uint32 step    = quads ? scale * 2U : scale;
+    const uint32 cells_x = (push.extent.x + step - 1) / step;
+    const uint32 cells_y = (push.extent.y + step - 1) / step;
     cmd.dispatch(
         (cells_x + group_size - 1) / group_size, (cells_y + group_size - 1) / group_size, 1
     );

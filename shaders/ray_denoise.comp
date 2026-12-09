@@ -26,6 +26,10 @@ const float SUN_MOVING_FRAMES   = 3.0;
 const float SUN_CLIP_SLACK      = 0.1;
 const float SUN_CLIP_TAPS       = 2.0;
 const float BLOCKER_LEAST       = 0.01;
+const float POINT_FRAMES_LEAST  = 4.0;
+const float POINT_CLIP_SLACK    = 0.0;
+const float POINT_UNDECIDED     = 0.02;
+const float POINT_RADIUS        = 1.5;
 
 const int SUN_TILE_SPAN = 10;
 const vec3 SUN_OUTSIDE  = vec3(1.0, RAY_SUN_SKIPPED, 0.0);
@@ -190,9 +194,47 @@ vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
     return vec2(sum / mass, blocked > HISTORY_SEEN ? reach / blocked : 0.0);
 }
 
-bool settles(float sun, float blocker, float frames, float viewDepth) {
+struct PointNear {
+    float low;
+    float high;
+    float sum;
+    float count;
+};
+
+float pointOnFace(float stored, uint face) {
+    if (stored < 0.0) {
+        return -1.0;
+    }
+    float tapFace = floor(stored / POINT_FACE_STRIDE);
+    return uint(tapFace) == face ? stored - (POINT_FACE_STRIDE * tapFace) : -1.0;
+}
+
+PointNear pointNear(ivec2 pixel, uint face) {
+    PointNear near = PointNear(1.0, 0.0, 0.0, 0.0);
+    for (int index = 0; index < 9; ++index) {
+        ivec2 tap = clamp(pixel + ivec2((index % 3) - 1, (index / 3) - 1), ivec2(0), ivec2(push.extent.xy) - 1);
+        float ratio = pointOnFace(texelFetch(pointTraced, tap, 0).a, face);
+        if (ratio < 0.0) {
+            continue;
+        }
+        near.low   = min(near.low, ratio);
+        near.high  = max(near.high, ratio);
+        near.sum  += ratio;
+        near.count += 1.0;
+    }
+    return near;
+}
+
+float pointUndecided(float point) {
+    return point > POINT_UNDECIDED && point < (1.0 - POINT_UNDECIDED) ? 1.0 : 0.0;
+}
+
+bool settles(float sun, float blocker, float frames, float viewDepth, float point) {
     if (flagged(RAYS_RAW)) {
         return false;
+    }
+    if (flagged(RAYS_POINTS) && pointUndecided(point) > 0.0) {
+        return true;
     }
     float unsettled = max(SETTLED_FRAMES - frames, 0.0);
     bool undecided  = sun > SUN_UNDECIDED && sun < (1.0 - SUN_UNDECIDED);
@@ -247,17 +289,34 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     }
     blocker = near.w > 0.5 ? -max(blocker, BLOCKER_LEAST) : blocker;
 
-    vec4 stored = vec4(sun, 1.0, blocker, frames);
+    float point = 1.0;
+    if (flagged(RAYS_POINTS)) {
+        uint face        = pointFaceOf(centre.normal, centre.rayFlags);
+        float pointNow   = pointOnFace(texelFetch(pointTraced, pixel, 0).a, face);
+        PointNear near   = pointNear(pixel, face);
+        float pointFill  = near.count > 0.0 ? near.sum / near.count : -1.0;
+        float pointTaken = pointNow >= 0.0 ? pointNow : pointFill;
+        float pointBefore = near.count > 0.0 ? clamp(history.g, near.low - POINT_CLIP_SLACK,
+                                                     near.high + POINT_CLIP_SLACK)
+                                             : history.g;
+        float pointShare = max(1.0 / (seen ? min(history.a + 1.0, push.reach.z) : 1.0),
+                               1.0 / POINT_FRAMES_LEAST);
+        point = !seen            ? (pointTaken >= 0.0 ? pointTaken : 1.0)
+              : pointTaken < 0.0 ? pointBefore
+                                 : mix(pointBefore, pointTaken, pointShare);
+    }
+
+    vec4 stored = vec4(sun, point, blocker, frames);
     imageStore(historyOut, pixel, stored);
     imageStore(depthOut, pixel, vec4(markedDepth(centre)));
 
     vec4 held = vec4(unpackHalf2x16(packHalf2x16(stored.rg)), unpackHalf2x16(packHalf2x16(stored.ba)));
     float heldDepth = abs(unpackHalf2x16(packHalf2x16(vec2(markedDepth(centre), 0.0))).x);
-    if (settles(held.r, held.b, held.a, heldDepth)) {
+    if (settles(held.r, held.b, held.a, heldDepth, held.g)) {
         return true;
     }
     float kept = flagged(RAYS_SUN) || flagged(RAYS_RAW) ? held.r : 1.0;
-    imageStore(denoisedOut, pixel, vec4(kept));
+    imageStore(denoisedOut, pixel, vec4(kept, held.g, 0.0, 0.0));
     return false;
 }
 
@@ -267,7 +326,7 @@ vec2 vogel(int index, int taps, float turn) {
     return vec2(cos(angle), sin(angle)) * radius;
 }
 
-float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn) {
+float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn, int channel) {
     if (radius < 0.5) {
         return own;
     }
@@ -284,7 +343,7 @@ float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn) {
 
         float weight = planeWeight(plane, tap, texelFetch(depthNow, tap, 0).r) *
                        (1.0 - (0.5 * length(offset)));
-        sum  += texelFetch(historyNow, tap, 0).r * weight;
+        sum  += texelFetch(historyNow, tap, 0)[channel] * weight;
         mass += weight;
     }
     return sum / mass;
@@ -295,7 +354,7 @@ void settle(ivec2 pixel) {
     float marked    = texelFetch(depthNow, pixel, 0).r;
     float viewDepth = abs(marked);
     if (marked == 0.0 || flagged(RAYS_RAW)) {
-        imageStore(denoisedOut, pixel, vec4(own.r));
+        imageStore(denoisedOut, pixel, vec4(own.r, own.g, 0.0, 0.0));
         return;
     }
 
@@ -311,8 +370,11 @@ void settle(ivec2 pixel) {
     float penumbra  = abs(own.b) * push.reach.w / max(footprint, 1.0e-4);
     float sunRadius = undecided || unsettled > 0.0 ? min(penumbra + unsettled, SUN_RADIUS_MOST) : 0.0;
 
-    float sun = flagged(RAYS_SUN) ? filtered(pixel, plane, own.r, sunRadius, turn) : 1.0;
-    imageStore(denoisedOut, pixel, vec4(sun));
+    float sun   = flagged(RAYS_SUN) ? filtered(pixel, plane, own.r, sunRadius, turn, 0) : 1.0;
+    float point = flagged(RAYS_POINTS)
+                      ? filtered(pixel, plane, own.g, (POINT_RADIUS + unsettled) * pointUndecided(own.g), turn, 1)
+                      : own.g;
+    imageStore(denoisedOut, pixel, vec4(sun, point, 0.0, 0.0));
 }
 
 shared uint groupSettles;

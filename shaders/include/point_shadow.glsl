@@ -6,7 +6,7 @@ uint pointRaysModel   = 0u;
 uint pointRaySteps    = 0u;
 uint pointRayLitSteps = 0u;
 
-bool pointShadowed(RaySurface surface, vec3 target, uint skipModel) {
+bool pointShadowed(RaySurface surface, vec3 target, uint light) {
     vec3 base    = vec3(ubo.occupancy_base.xyz * 64);
     VoxelRay ray = voxelRayFrom(surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w,
                                 surface.rayFlags);
@@ -29,9 +29,7 @@ bool pointShadowed(RaySurface surface, vec3 target, uint skipModel) {
         return true;
     }
 
-    modelRaySkip = skipModel;
-    bool blocked = traceModelRaysUntil(start, direction, length, true) >= 0.0;
-    modelRaySkip = 0u;
+    bool blocked = modelLightBlocked(light, start, direction, length);
     if (blocked) {
         ++pointRaysModel;
     } else {

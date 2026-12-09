@@ -213,7 +213,7 @@ auto debug_window::render_local_light_panel() -> void {
     ImGui::SeparatorText("point lights");
     auto& points = renderer.get_point_light_settings();
     int shadows  = static_cast<int>(points.shadows.mode);
-    if (ImGui::Combo("shadows", &shadows, "rays\0maps\0check\0")) {
+    if (ImGui::Combo("shadows", &shadows, "rays\0maps\0check\0denoised\0")) {
         points.shadows.mode = static_cast<light_shadow_mode>(shadows);
     }
     int capacity = static_cast<int>(points.capacity);

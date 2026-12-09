@@ -240,6 +240,7 @@ auto voxel_rays::write_sets_() -> void {
             {sampler_, history_depths_[other].view, general},
             {sampler_, histories_[slot].view, general},
             {sampler_, history_depths_[slot].view, general},
+            {sampler_, inputs_.points, general},
         }};
         const std::array<vk::DescriptorImageInfo, storage_bindings> stored{{
             {nullptr, traced_sun_.view, general},

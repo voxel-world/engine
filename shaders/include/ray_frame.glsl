@@ -6,11 +6,12 @@ layout(set = 1, binding = 4) uniform sampler2D historyBefore;
 layout(set = 1, binding = 5) uniform sampler2D depthBefore;
 layout(set = 1, binding = 6) uniform sampler2D historyNow;
 layout(set = 1, binding = 7) uniform sampler2D depthNow;
-layout(set = 1, binding = 8, rg16f) uniform writeonly image2D sunTracedOut;
-layout(set = 1, binding = 9, rgba16f) uniform writeonly image2D historyOut;
-layout(set = 1, binding = 10, r16f) uniform writeonly image2D depthOut;
-layout(set = 1, binding = 11, r8) uniform writeonly image2D denoisedOut;
-layout(set = 1, binding = 12, std430) buffer SettleTiles {
+layout(set = 1, binding = 8) uniform sampler2D pointTraced;
+layout(set = 1, binding = 9, rg16f) uniform writeonly image2D sunTracedOut;
+layout(set = 1, binding = 10, rgba16f) uniform writeonly image2D historyOut;
+layout(set = 1, binding = 11, r16f) uniform writeonly image2D depthOut;
+layout(set = 1, binding = 12, rg8) uniform writeonly image2D denoisedOut;
+layout(set = 1, binding = 13, std430) buffer SettleTiles {
     uvec4 header;
     uint tiles[];
 } settleTiles;
@@ -22,6 +23,7 @@ layout(push_constant) uniform RayPush {
 } push;
 
 const uint RAYS_SUN     = 1u << 0u;
+const uint RAYS_POINTS  = 1u << 1u;
 const uint RAYS_RAW     = 1u << 2u;
 const uint RAYS_FRESH   = 1u << 3u;
 const uint RAYS_SPATIAL = 1u << 4u;

@@ -12,25 +12,28 @@ import vulkan;
 
 export namespace vw::gfx {
 
-inline constexpr uint32 light_shadow_faces       = 6;
-inline constexpr uint32 light_shadow_group       = 8;
-inline constexpr uint32 light_shadow_open        = 0x7FFFFFFFU;
-inline constexpr uint32 light_shadow_model       = 0x7FFFFFFEU;
-inline constexpr uint32 light_shadow_inside      = 0x7FFFFFFDU;
-inline constexpr int32 light_shadow_block_bias   = 256;
-inline constexpr uint32 light_shadow_lights      = 256;
-inline constexpr float32 light_shadow_reach      = 1.0F;
+inline constexpr uint32 light_shadow_faces     = 6;
+inline constexpr uint32 light_shadow_group     = 8;
+inline constexpr uint32 light_shadow_open      = 0x7FFFFFFFU;
+inline constexpr uint32 light_shadow_model     = 0x7FFFFFFEU;
+inline constexpr uint32 light_shadow_inside    = 0x7FFFFFFDU;
+inline constexpr int32 light_shadow_block_bias = 256;
+inline constexpr uint32 light_shadow_lights    = 256;
+inline constexpr float32 light_shadow_reach    = 1.0F;
 
 enum class light_shadow_mode : uint32 {
     rays,
     maps,
     check,
+    denoised,
 };
 
-inline constexpr std::array<std::string_view, 3> light_shadow_mode_names{"rays", "maps", "check"};
+inline constexpr std::array<std::string_view, 4> light_shadow_mode_names{
+    "rays", "maps", "check", "denoised"
+};
 
 struct light_shadow_settings {
-    light_shadow_mode mode = light_shadow_mode::maps;
+    light_shadow_mode mode = light_shadow_mode::denoised;
     float32 texel          = 0.25F;
     uint32 least_side      = 16;
     uint32 most_side       = 128;

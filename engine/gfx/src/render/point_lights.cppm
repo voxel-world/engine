@@ -31,11 +31,13 @@ struct point_lights_sets {
 
 class point_lights final {
 public:
-    static constexpr uint32 group_size       = 8;
-    static constexpr vk::Format light_format = vk::Format::eR16G16B16A16Sfloat;
-    static constexpr uint32 sampled_bindings = 2;
-    static constexpr uint32 storage_bindings = 2;
-    static constexpr uint32 visibility_scale = 2;
+    static constexpr uint32 group_size        = 8;
+    static constexpr vk::Format light_format  = vk::Format::eR16G16B16A16Sfloat;
+    static constexpr uint32 sampled_bindings  = 2;
+    static constexpr uint32 storage_bindings  = 2;
+    static constexpr uint32 visibility_scale  = 2;
+    static constexpr uint32 point_ratio_every = 2;
+    static constexpr uint32 point_ratio_quads = 3;
 
     point_lights(
         vulkan_context& context,

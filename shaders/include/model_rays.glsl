@@ -138,3 +138,29 @@ float traceModelRaysUntil(vec3 origin, vec3 direction, float reach, bool anyHit)
 float traceModelRays(vec3 origin, vec3 direction, float reach) {
     return traceModelRaysUntil(origin, direction, reach, false);
 }
+
+#ifdef MODEL_RAYS_LIGHTS
+layout(std430, set = MODEL_RAYS_SET, binding = 2) readonly buffer ModelLightSpans {
+    uvec2 items[];
+} modelLightSpans;
+
+layout(std430, set = MODEL_RAYS_SET, binding = 3) readonly buffer ModelLightBoxes {
+    ModelRayNode items[];
+} modelLightBoxes;
+
+bool modelLightBlocked(uint light, vec3 origin, vec3 direction, float reach) {
+    uvec2 span = modelLightSpans.items[light];
+    vec3 inv   = modelRayInverse(direction);
+    for (uint i = span.x; i < span.x + span.y; ++i) {
+        ModelRayNode box = modelLightBoxes.items[i];
+#ifdef MODEL_RAYS_COUNT
+        ++modelRayNodesVisited;
+#endif
+        if (modelRayBox(box.low, box.high, origin, inv, reach) >= 0.0 &&
+            traceModelVolume(modelRays.items[box.first], origin, direction, reach) >= 0.0) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif

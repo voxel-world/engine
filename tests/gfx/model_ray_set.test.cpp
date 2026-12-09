@@ -254,3 +254,104 @@ TEST_CASE(
         gfx::trace_model_scene(scene, {}, {0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, 10.0F).has_value()
     );
 }
+
+TEST_CASE(
+    "a light keeps the models its sphere reaches and answers like the whole tree", "[model_rays]"
+) {
+    volume_words volumes;
+    std::vector<gfx::model_ray_entry> entries;
+    std::mt19937 random{11};
+    std::uniform_real_distribution<float32> place{-40.0F, 40.0F};
+    std::uniform_int_distribution<int32> side{1, 5};
+
+    for (std::size_t i = 0; i < 61; ++i) {
+        const vec3i size{side(random), side(random), side(random)};
+        const auto corners = volumes.add(size);
+        for (int32 z = 0; z < size.z; ++z) {
+            for (int32 y = 0; y < size.y; ++y) {
+                for (int32 x = 0; x < size.x; ++x) {
+                    if (((x + y + z + static_cast<int32>(i)) % 2) == 0) {
+                        volumes.fill(i, {x, y, z});
+                    }
+                }
+            }
+        }
+        const mat4f transform =
+            math::translation_matrix({place(random), place(random), place(random)}) *
+            math::rotation_matrix_y(place(random) * 0.05F);
+        auto entry         = entry_of(transform, corners);
+        entry.ray.volume.z = static_cast<uint32>(i) + 1;
+        entries.push_back(entry);
+    }
+
+    gfx::model_ray_scene scene;
+    std::ignore = gfx::build_model_ray_scene(entries, scene);
+    REQUIRE(scene.boxes.size() == scene.models.size());
+
+    std::vector<gfx::model_ray_light> lights;
+    for (int32 i = 0; i < 24; ++i) {
+        lights.push_back({
+            .centre =
+                ((entries[(i * 5) % entries.size()].low + entries[(i * 5) % entries.size()].high) *
+                 0.5F) +
+                vec3f{3.0F, 2.0F, -3.0F},
+            .radius     = 6.0F + static_cast<float32>(i % 5) * 4.0F,
+            .skip_model = i % 3 == 0 ? static_cast<uint32>(i) + 1 : 0,
+        });
+    }
+    lights.push_back({.centre = {500.0F, 500.0F, 500.0F}, .radius = 4.0F});
+
+    gfx::model_ray_light_lists lists;
+    gfx::build_model_ray_light_lists(scene, lights, lists);
+    REQUIRE(lists.spans.size() == lights.size());
+    CHECK(lists.spans.back().y == 0);
+
+    std::uniform_real_distribution<float32> turn{-1.0F, 1.0F};
+    uint32 blocked = 0;
+    for (std::size_t light = 0; light < lights.size(); ++light) {
+        const gfx::model_ray_light& held = lights[light];
+        std::set<uint32> expected;
+        for (std::size_t i = 0; i < scene.models.size(); ++i) {
+            const gfx::gpu_model_node& box = scene.boxes[i];
+            const vec3f nearest            = math::min(math::max(held.centre, box.low), box.high);
+            const vec3f apart              = nearest - held.centre;
+            const bool reached             = math::dot(apart, apart) <= held.radius * held.radius;
+            const bool own = held.skip_model != 0 && scene.models[i].volume.z == held.skip_model;
+            if (reached && !own) {
+                expected.insert(static_cast<uint32>(i));
+            }
+        }
+        std::set<uint32> listed;
+        const vec2<uint32> span = lists.spans[light];
+        for (uint32 i = span.x; i < span.x + span.y; ++i) {
+            CHECK(listed.insert(lists.boxes[i].first).second);
+        }
+        CHECK(listed == expected);
+
+        for (int32 ray = 0; ray < 60; ++ray) {
+            const vec3f offset =
+                vec3f{turn(random), turn(random), turn(random)} * held.radius * 0.57F;
+            const vec3f from  = held.centre + offset;
+            const float32 far = math::length(held.centre - from);
+            if (far <= 1.0e-3F) {
+                continue;
+            }
+            const vec3f direction = (held.centre - from) / far;
+
+            bool whole = false;
+            for (std::size_t i = 0; i < scene.models.size() && !whole; ++i) {
+                const bool own =
+                    held.skip_model != 0 && scene.models[i].volume.z == held.skip_model;
+                whole = !own &&
+                    gfx::trace_model_volume(volumes.words(), scene.models[i], from, direction, far)
+                        .has_value();
+            }
+            const bool listed_hit = gfx::trace_model_light_list(
+                scene, lists, volumes.words(), static_cast<uint32>(light), from, direction, far
+            );
+            CHECK(listed_hit == whole);
+            blocked += whole ? 1 : 0;
+        }
+    }
+    CHECK(blocked > 10);
+}
