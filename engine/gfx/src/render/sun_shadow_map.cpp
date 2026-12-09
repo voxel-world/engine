@@ -146,16 +146,42 @@ auto sun_map_union(
     };
 }
 
+auto sun_map_moved(
+    const gpu_sun_map_version& version, vec3i eye, float32 share
+) -> bool {
+    const float32 reach = static_cast<float32>(sun_map_side) * sun_map_texels[0] * share;
+    const vec3i apart{eye.x - version.anchor.x, eye.y - version.anchor.y, eye.z - version.anchor.z};
+    return static_cast<float32>(std::abs(apart.x)) > reach ||
+        static_cast<float32>(std::abs(apart.y)) > reach ||
+        static_cast<float32>(std::abs(apart.z)) > reach;
+}
+
 auto sun_map_moved_far(
     const gpu_sun_map_version& version, vec3i eye
 ) -> bool {
-    const float32 reach = static_cast<float32>(sun_map_side) * sun_map_texels[0] * sun_map_far_move;
-    const vec3i apart{eye.x - version.anchor.x, eye.y - version.anchor.y, eye.z - version.anchor.z};
-    return std::abs(apart.x) > reach || std::abs(apart.y) > reach || std::abs(apart.z) > reach;
+    return sun_map_moved(version, eye, sun_map_far_move);
+}
+
+auto sun_map_drifted(
+    const gpu_sun_map_version& version, vec3f toward
+) -> bool {
+    const vec3f light = math::length(toward) > 0.0F ? math::normalize(toward) : vec3f{0, 1, 0};
+    const vec3f held{version.toward.x, version.toward.y, version.toward.z};
+    return math::dot(light, held) < 0.0F || math::length(math::cross(light, held)) > sun_map_drift;
+}
+
+auto sun_map_reaches(
+    vec3i eye, vec3i chunk, bool whole_column
+) -> bool {
+    const auto near = [](int32 at, int32 low) {
+        return at + sun_map_reach >= low && at - sun_map_reach < low + sun_map_chunk;
+    };
+    return near(eye.x, chunk.x * sun_map_chunk) && near(eye.z, chunk.z * sun_map_chunk) &&
+        (whole_column || near(eye.y, chunk.y * sun_map_chunk));
 }
 
 auto sun_map_schedule::plan(
-    bool fresh, uint32 frames
+    bool fresh, bool wanted, uint32 frames
 ) -> step {
     const uint32 building = 1 - shown_;
     if (fresh || !has_shown_) {
@@ -165,6 +191,10 @@ auto sun_map_schedule::plan(
         return {
             .first_row = 0, .rows = sun_map_side, .swaps = true, .starts = true, .slot = building
         };
+    }
+
+    if (next_ == 0 && !wanted) {
+        return {.slot = building};
     }
 
     const uint32 slice = (sun_map_side + std::max(frames, 1U) - 1) / std::max(frames, 1U);
@@ -363,10 +393,14 @@ auto sun_shadow_map::plan(
 ) -> void {
     jobs_.clear();
 
-    const bool far   = schedule_.has_shown() && sun_map_moved_far(mirror_.shown, view.eye);
-    const auto taken = schedule_.plan(view.fresh || far, settings.frames);
+    const bool far = schedule_.has_shown() && sun_map_moved_far(mirror_.shown, view.eye);
+    stale_         = stale_ || view.world_changed;
+    const bool wanted = stale_ || sun_map_drifted(mirror_.building, view.toward) ||
+        sun_map_moved(mirror_.building, view.eye, sun_map_near_move);
+    const auto taken = schedule_.plan(view.fresh || far, wanted, settings.frames);
 
     if (taken.starts) {
+        stale_ = false;
         mirror_.building = sun_map_version_of(view.toward, view.eye, taken.slot * sun_map_cascades);
     }
     if (taken.rows > 0) {
@@ -414,7 +448,7 @@ auto sun_shadow_map::plan(
         spread,
         std::max(settings.search, 0.0F),
         std::max(settings.sharpest, 0.0F),
-        static_cast<float32>(frame),
+        static_cast<float32>(view.tick & 63U),
     };
     params_[frame % frames_in_flight]->copy_from_struct(mirror_);
 }

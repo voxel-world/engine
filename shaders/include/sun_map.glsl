@@ -239,4 +239,49 @@ float sunModelVisibility(vec3 voxels, vec3 normal, float slack, vec2 turn) {
     SunSearch found = sunSearched(layer, grid, plane, texel, spin, sunNoLines());
     return sunBlurred(layer, grid, plane, texel, spin, sunNoLines(), found);
 }
+
+const float SUN_MAP_AXIAL = 0.999;
+
+vec3 sunReceiverNormal(vec3 normal, uint rayFlags) {
+    vec3 along = abs(normal);
+    if ((rayFlags & RAY_OFF_GRID) != 0u || max(along.x, max(along.y, along.z)) < SUN_MAP_AXIAL) {
+        return normal;
+    }
+    return round(normal);
+}
+
+SunFace sunReceiverFace(vec3 voxels, vec3 normal, uint rayFlags, uint walls) {
+    SunFace face = SunFace(false, 0, 0, ivec3(0), 0u);
+    vec3 along   = abs(normal);
+    if (walls == 0u || (rayFlags & RAY_OFF_GRID) != 0u || max(along.x, max(along.y, along.z)) < 0.5) {
+        return face;
+    }
+    int axis    = along.x > 0.5 ? 0 : (along.y > 0.5 ? 1 : 2);
+    face.u      = (axis + 1) % 3;
+    face.v      = (axis + 2) % 3;
+    face.host   = (ubo.occupancy_base.xyz << OCCUPANCY_CHUNK_SHIFT) + ivec3(floor(voxels - (0.5 * normal)));
+    face.walls  = walls;
+    face.walled = true;
+    return face;
+}
+
+float sunMapShadow(vec3 voxels, vec3 surfaceNormal, uint rayFlags, uint walls, float viewDepth, ivec2 pixel,
+                   vec3 toLight) {
+    if (sunMap.shown.up.w < 0.5) {
+        return 1.0;
+    }
+    if (dot(surfaceNormal, toLight) <= 0.0) {
+        return 0.0;
+    }
+    vec3 normal  = sunReceiverNormal(surfaceNormal, rayFlags);
+    VoxelRay ray = voxelRayFrom(voxels, normal, viewDepth * ubo.light_grid.w, rayFlags);
+    float angle  = VOXEL_RAY_TAU * interleavedGradient(vec2(pixel) + (5.588238 * sunMap.blur.w));
+    vec2 turn    = vec2(cos(angle), sin(angle));
+    float sun    = sunWorldVisibility(ray.origin, normal, ray.skip, turn,
+                                      sunReceiverFace(voxels, normal, rayFlags, walls));
+    if (sun > 0.0) {
+        sun *= sunModelVisibility(ray.origin, normal, ray.skip, turn);
+    }
+    return sun;
+}
 #endif

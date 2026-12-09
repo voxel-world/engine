@@ -106,7 +106,6 @@ renderer::renderer(
         occupancy_->get_descriptor_set_layout(),
         model_rays_->get_layout(),
         light_map_->get_layout(),
-        sun_map_->get_layout(),
         render_extent_
     );
     create_graphics_pipeline();
@@ -277,6 +276,7 @@ renderer::renderer(
             .emitters   = static_emitters_->get_layout(),
             .candidates = light_candidates_->get_read_layout(),
             .light_map  = light_map_->get_layout(),
+            .sun_map    = sun_map_->get_layout(),
         }
     );
     bind_lighting_inputs_();
@@ -915,7 +915,12 @@ auto renderer::render(
     });
     particles_->prepare(world.system<gfx::particle_system>().pool(), current_frame_);
 
+    const bool blobs_seen = shading_parts_.blob_shadows || debug_view_ == debug_view::blob_shadow ||
+        debug_view_ == debug_view::blob_complexity;
     stats_.timing.light_cull_ms = measure_ms([&] {
+        if (!blobs_seen) {
+            return;
+        }
         gpu_timer_->begin(cmd, gpu_stage::light_cull);
 
         light_grid_->set_grid(get_cluster_grid(camera), cluster_settings_.blob_cap);
@@ -2358,6 +2363,7 @@ auto renderer::render_deferred_(
                 .emitters   = static_emitters_->get_set(current_frame_),
                 .candidates = light_candidates_->get_read_set(),
                 .light_map  = light_map_->get_set(),
+                .sun_map    = sun_map_->get_set(current_frame_),
             },
             lighting_push{
                 .sky = sky,
@@ -2661,28 +2667,36 @@ auto renderer::trace_rays_() -> uint32 {
         return 0;
     }
 
-    rays_->advance();
     const voxel_rays_sets sets{
         .uniform   = descriptor_sets_[current_frame_],
         .occupancy = occupancy_->get_descriptor_set(current_frame_),
         .models    = model_rays_->get_set(current_frame_),
         .light_map = light_map_->get_set(),
-        .sun_map   = sun_map_->get_set(current_frame_),
     };
     auto cmd = command_buffers_[current_frame_];
 
     constexpr uint32 light_sun_rays = 1U << 0U;
     constexpr uint32 light_ao_rays  = 1U << 1U;
+    constexpr uint32 light_sun_map  = 1U << 2U;
 
     if (mapped) {
         constexpr int32 chunk_voxels = occupancy_clipmap_layout::chunk_voxels;
         const vec3i base_chunk       = occupancy_->centre_chunk();
+        const bool world_changed     = std::ranges::any_of(
+            occupancy_->packed_changes(), [&](const packed_change& packed) {
+                return sun_map_reaches(
+                    sun_map_eye_, packed.change.chunk, packed.change.whole_column
+                );
+            }
+        );
         sun_map_->plan(
             sun_map_view{
                 .eye    = sun_map_eye_,
                 .base   = base_chunk * chunk_voxels,
                 .toward = toward_light,
                 .fresh  = rays_fresh_ || frame.sun_turned,
+                .world_changed = world_changed,
+                .tick   = ray_frame_,
                 .models = model_rays_->get_entries(),
             },
             sun_map_settings_,
@@ -2701,22 +2715,12 @@ auto renderer::trace_rays_() -> uint32 {
         );
         gpu_timer_->end(cmd, gpu_stage::sun_map);
 
-        const std::array shaded{
-            image_use{.image = depth_target_, .how = accesses::compute_sampled},
-            image_use{.image = normal_target_, .how = accesses::compute_sampled},
-            image_use{.image = ray_light_target_, .how = accesses::compute_storage_write},
-        };
-        graph_.run(cmd, frame_pass{.name = "sun_map_shade", .images = shaded}, [&] {
-            gpu_timer_->begin(cmd, gpu_stage::sun_shade);
-            rays_->shade_sun_map(cmd, sets, push);
-            gpu_timer_->end(cmd, gpu_stage::sun_shade);
-        });
-
         ++ray_frame_;
         rays_fresh_ = false;
-        return light_sun_rays;
+        return light_sun_map;
     }
 
+    rays_->advance();
     const uint32 written = rays_->written_slot();
     const uint32 read    = rays_->read_slot();
     const std::array traced{

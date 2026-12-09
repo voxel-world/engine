@@ -19,13 +19,16 @@ bool lightFieldSolid(ivec3 voxel) {
 
 #define LIGHT_FIELD_AIR_ONLY
 #include "world_lighting.glsl"
-#include "voxel_ray_zone.glsl"
+#include "voxel_rays.glsl"
 
 #define LIGHT_TREE_SET 4
 #include "light_tree.glsl"
 
 #define LIGHT_CANDIDATES_SET 5
 #include "light_candidates.glsl"
+
+#define SUN_MAP_SET 7
+#include "sun_map.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D gAlbedo;
 layout(set = 1, binding = 1) uniform sampler2D gNormal;
@@ -45,6 +48,7 @@ layout(push_constant) uniform LightingPush {
 
 const uint LIGHT_SUN_RAYS = 1u << 0u;
 const uint LIGHT_AO_RAYS  = 1u << 1u;
+const uint LIGHT_SUN_MAP  = 1u << 2u;
 
 const uint VIEW_AMBIENT_OCCLUSION = 1u;
 const uint VIEW_NORMALS           = 2u;
@@ -185,9 +189,14 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     }
 
     float rayZone  = voxelRayZone(voxelsFromWorld(fragPos));
-    vec2 traced    = texelFetch(rayLight, pixel, 0).rg;
-    bool sunRays   = (push.extent.z & LIGHT_SUN_RAYS) != 0u;
+    bool sunMapped = (push.extent.z & LIGHT_SUN_MAP) != 0u;
+    bool sunRays   = (push.extent.z & (LIGHT_SUN_RAYS | LIGHT_SUN_MAP)) != 0u;
     bool aoRays    = (push.extent.z & LIGHT_AO_RAYS) != 0u;
+    vec2 traced    = sunMapped ? vec2(1.0) : texelFetch(rayLight, pixel, 0).rg;
+    if (sunMapped && rayZone > 0.0) {
+        traced.r = sunMapShadow(voxelsFromWorld(fragPos), normal, surface.rayFlags, surface.walls, viewDepth,
+                                pixel, normalize(-ubo.directional_light.direction));
+    }
     float rayOpen  = aoRays ? mix(1.0, traced.g, rayZone * push.rays.x) : 1.0;
 
     bool onGrid        = (surface.rayFlags & RAY_OFF_GRID) == 0u;

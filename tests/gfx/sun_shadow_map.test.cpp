@@ -79,7 +79,7 @@ TEST_CASE(
     gfx::sun_map_schedule schedule;
     CHECK_FALSE(schedule.has_shown());
 
-    const auto first = schedule.plan(false, 4);
+    const auto first = schedule.plan(false, true, 4);
     CHECK(first.starts);
     CHECK(first.swaps);
     CHECK(first.rows == gfx::sun_map_side);
@@ -88,7 +88,7 @@ TEST_CASE(
 
     uint32 built = 0;
     for (uint32 frame = 0; frame < 4; ++frame) {
-        const auto step = schedule.plan(false, 4);
+        const auto step = schedule.plan(false, true, 4);
         const bool elsewhere = step.slot != schedule.shown_slot();
         CHECK((elsewhere || step.swaps));
         CHECK(step.first_row == built);
@@ -99,15 +99,71 @@ TEST_CASE(
     CHECK(built == gfx::sun_map_side);
     CHECK(schedule.shown_slot() != first.slot);
 
-    const auto restarted = schedule.plan(false, 4);
+    const auto restarted = schedule.plan(false, true, 4);
     CHECK(restarted.starts);
-    const auto fresh = schedule.plan(true, 4);
+    const auto fresh = schedule.plan(true, false, 4);
     CHECK(fresh.swaps);
     CHECK(fresh.rows == gfx::sun_map_side);
     CHECK(schedule.shown_slot() == fresh.slot);
 
     schedule.forget();
     CHECK_FALSE(schedule.has_shown());
+}
+
+TEST_CASE(
+    "an idle sun map schedule builds nothing until a rebuild is wanted", "[sun-map]"
+) {
+    gfx::sun_map_schedule schedule;
+    const auto first = schedule.plan(false, false, 4);
+    CHECK(first.swaps);
+    CHECK(first.rows == gfx::sun_map_side);
+
+    const auto idle = schedule.plan(false, false, 4);
+    CHECK(idle.rows == 0);
+    CHECK_FALSE(idle.starts);
+    CHECK_FALSE(idle.swaps);
+    CHECK(schedule.shown_slot() == first.slot);
+
+    const auto started = schedule.plan(false, true, 4);
+    CHECK(started.starts);
+    CHECK(started.rows > 0);
+    CHECK(schedule.building());
+
+    uint32 built = started.rows;
+    while (schedule.building()) {
+        built += schedule.plan(false, false, 4).rows;
+    }
+    CHECK(built == gfx::sun_map_side);
+    CHECK(schedule.shown_slot() == started.slot);
+}
+
+TEST_CASE(
+    "the sun map wants a rebuild when the sun drifts or the eye walks off", "[sun-map]"
+) {
+    const vec3f toward{0.3F, 0.9F, 0.1F};
+    const gfx::gpu_sun_map_version version = gfx::sun_map_version_of(toward, {0, 0, 0}, 0);
+    CHECK_FALSE(gfx::sun_map_drifted(version, toward));
+    CHECK_FALSE(gfx::sun_map_drifted(version, toward * 2.0F));
+    CHECK(gfx::sun_map_drifted(version, toward + vec3f{0.01F, 0.0F, 0.0F}));
+    CHECK(gfx::sun_map_drifted(version, -toward));
+
+    const auto near = static_cast<int32>(
+        static_cast<float32>(gfx::sun_map_side) * gfx::sun_map_texels[0] * gfx::sun_map_near_move
+    );
+    CHECK_FALSE(gfx::sun_map_moved(version, {near, 0, 0}, gfx::sun_map_near_move));
+    CHECK(gfx::sun_map_moved(version, {0, near + 1, 0}, gfx::sun_map_near_move));
+}
+
+TEST_CASE(
+    "only chunks within the sun map reach mark it stale", "[sun-map]"
+) {
+    const vec3i eye{100, 40, -30};
+    CHECK(gfx::sun_map_reaches(eye, {1, 0, 0}, false));
+    CHECK(gfx::sun_map_reaches(eye, {-14, 0, -16}, false));
+    CHECK_FALSE(gfx::sun_map_reaches(eye, {20, 0, 0}, false));
+    CHECK_FALSE(gfx::sun_map_reaches(eye, {1, 40, 0}, false));
+    CHECK(gfx::sun_map_reaches(eye, {1, 40, 0}, true));
+    CHECK_FALSE(gfx::sun_map_reaches(eye, {1, 0, -40}, true));
 }
 
 TEST_CASE(

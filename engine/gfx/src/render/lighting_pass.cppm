@@ -30,6 +30,7 @@ struct lighting_layouts {
     vk::DescriptorSetLayout emitters;
     vk::DescriptorSetLayout candidates;
     vk::DescriptorSetLayout light_map;
+    vk::DescriptorSetLayout sun_map;
 };
 
 struct lighting_sets {
@@ -39,6 +40,7 @@ struct lighting_sets {
     vk::DescriptorSet emitters;
     vk::DescriptorSet candidates;
     vk::DescriptorSet light_map;
+    vk::DescriptorSet sun_map;
 };
 
 struct lighting_inputs {

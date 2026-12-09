@@ -76,6 +76,7 @@ lighting_pass::lighting_pass(
         layouts.emitters,
         layouts.candidates,
         layouts.light_map,
+        layouts.sun_map,
     };
     const vk::PushConstantRange push_range{
         .stageFlags = vk::ShaderStageFlagBits::eCompute,
@@ -177,7 +178,8 @@ auto lighting_pass::dispatch(
          sets.lights,
          sets.emitters,
          sets.candidates,
-         sets.light_map},
+         sets.light_map,
+         sets.sun_map},
         nullptr
     );
     cmd.pushConstants(layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(lighting_push), &push);

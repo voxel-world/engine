@@ -24,7 +24,11 @@ inline constexpr std::array<float32, sun_map_cascades> sun_map_texels{0.25F, 0.5
 inline constexpr std::array<float32, sun_map_cascades> sun_map_model_texels{0.0625F, 0.0625F};
 inline constexpr float32 sun_map_above    = 384.0F;
 inline constexpr float32 sun_map_below    = 512.0F;
-inline constexpr float32 sun_map_far_move = 0.25F;
+inline constexpr float32 sun_map_far_move  = 0.25F;
+inline constexpr float32 sun_map_near_move = 0.0625F;
+inline constexpr float32 sun_map_drift     = 3.5e-4F;
+inline constexpr int32 sun_map_chunk       = 64;
+inline constexpr int32 sun_map_reach       = 1024;
 inline constexpr uint32 sun_map_group     = 8;
 
 struct sun_map_settings {
@@ -81,7 +85,9 @@ struct sun_map_view {
     vec3i eye{};
     vec3i base{};
     vec3f toward{0.0F, 1.0F, 0.0F};
-    bool fresh = false;
+    bool fresh         = false;
+    bool world_changed = false;
+    uint32 tick        = 0;
     std::span<const model_ray_entry> models;
 };
 
@@ -111,6 +117,9 @@ struct sun_map_sets {
 ) -> sun_map_rect;
 [[nodiscard]] auto sun_map_union(sun_map_rect a, sun_map_rect b) -> sun_map_rect;
 [[nodiscard]] auto sun_map_moved_far(const gpu_sun_map_version& version, vec3i eye) -> bool;
+[[nodiscard]] auto sun_map_moved(const gpu_sun_map_version& version, vec3i eye, float32 share) -> bool;
+[[nodiscard]] auto sun_map_drifted(const gpu_sun_map_version& version, vec3f toward) -> bool;
+[[nodiscard]] auto sun_map_reaches(vec3i eye, vec3i chunk, bool whole_column) -> bool;
 
 class sun_map_schedule final {
 public:
@@ -122,7 +131,7 @@ public:
         uint32 slot      = 0;
     };
 
-    auto plan(bool fresh, uint32 frames) -> step;
+    auto plan(bool fresh, bool wanted, uint32 frames) -> step;
     auto forget() -> void;
 
     [[nodiscard]] auto shown_slot() const -> uint32 {
@@ -130,6 +139,9 @@ public:
     }
     [[nodiscard]] auto has_shown() const -> bool {
         return has_shown_;
+    }
+    [[nodiscard]] auto building() const -> bool {
+        return next_ > 0;
     }
 
 private:
@@ -190,6 +202,7 @@ private:
     std::vector<sun_map_job> jobs_;
     sun_map_rect models_written_{{0, 0}, {static_cast<int32>(sun_map_side), static_cast<int32>(sun_map_side)}};
     bool laid_out_ = false;
+    bool stale_    = false;
 };
 
 }  // namespace vw::gfx

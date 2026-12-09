@@ -84,7 +84,6 @@ struct voxel_rays_sets {
     vk::DescriptorSet occupancy;
     vk::DescriptorSet models;
     vk::DescriptorSet light_map;
-    vk::DescriptorSet sun_map;
 };
 
 class voxel_rays final {
@@ -109,7 +108,6 @@ public:
         vk::DescriptorSetLayout occupancy_layout,
         vk::DescriptorSetLayout models_layout,
         vk::DescriptorSetLayout light_map_layout,
-        vk::DescriptorSetLayout sun_map_layout,
         vk::Extent2D extent
     );
     ~voxel_rays();
@@ -133,9 +131,6 @@ public:
         -> void;
     auto settle(vk::CommandBuffer cmd, const voxel_rays_sets& sets, voxel_rays_push push) const
         -> void;
-    auto shade_sun_map(
-        vk::CommandBuffer cmd, const voxel_rays_sets& sets, const voxel_rays_push& push
-    ) const -> void;
 
     [[nodiscard]] auto traced_sun() const -> const render_target& {
         return traced_sun_;
@@ -182,14 +177,12 @@ private:
     shader sun_shader_;
     shader ambient_shader_;
     shader denoise_shader_;
-    shader sun_map_shader_;
     vk::Sampler sampler_                = nullptr;
     vk::DescriptorSetLayout set_layout_ = nullptr;
     vk::PipelineLayout layout_          = nullptr;
     vk::Pipeline sun_pipeline_          = nullptr;
     vk::Pipeline ambient_pipeline_      = nullptr;
     vk::Pipeline denoise_pipeline_      = nullptr;
-    vk::Pipeline sun_map_pipeline_      = nullptr;
     std::array<vk::DescriptorSet, history_count> sets_{};
     render_target traced_sun_{};
     render_target traced_ambient_{};
