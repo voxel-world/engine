@@ -94,9 +94,9 @@ renderer::renderer(
         *context_,
         descriptor_pool_,
         sun_map_layouts{
-            .uniform   = uniform_descriptor_set_layout_,
-            .occupancy = occupancy_->get_descriptor_set_layout(),
-            .models    = model_rays_->get_layout(),
+               .uniform   = uniform_descriptor_set_layout_,
+               .occupancy = occupancy_->get_descriptor_set_layout(),
+               .models    = model_rays_->get_layout(),
         }
     );
     rays_ = std::make_unique<voxel_rays>(
@@ -235,11 +235,7 @@ renderer::renderer(
         render_extent_
     );
     light_tiles_ = std::make_unique<light_tiles>(
-        *context_,
-        deletion_queue_,
-        descriptor_pool_,
-        uniform_descriptor_set_layout_,
-        render_extent_
+        *context_, deletion_queue_, descriptor_pool_, uniform_descriptor_set_layout_, render_extent_
     );
     light_tiles_->bind_lights(point_light_set_->get_buffer());
     light_shadow_maps_ = std::make_unique<light_shadow_maps>(
@@ -1257,8 +1253,13 @@ auto renderer::create_swapchain() -> void {
     swapchain_image_format_ = surface_format.format;
     swapchain_extent_       = extent;
     render_extent_          = vk::Extent2D{
-        std::max(static_cast<uint32>(std::lround(static_cast<float32>(extent.width) * render_scale_)), 1U),
-        std::max(static_cast<uint32>(std::lround(static_cast<float32>(extent.height) * render_scale_)), 1U),
+        std::max(
+            static_cast<uint32>(std::lround(static_cast<float32>(extent.width) * render_scale_)), 1U
+        ),
+        std::max(
+            static_cast<uint32>(std::lround(static_cast<float32>(extent.height) * render_scale_)),
+            1U
+        ),
     };
 }
 
@@ -2366,15 +2367,9 @@ auto renderer::render_deferred_(
                 .sun_map    = sun_map_->get_set(current_frame_),
             },
             lighting_push{
-                .sky = sky,
-                .extent =
-                    vec4<uint32>{render_extent_.width, render_extent_.height, traced, 0},
-                .rays = vec4f{
-                    std::clamp(ray_settings_.ao_strength, 0.0F, 1.0F),
-                    direct_bounce,
-                    tiled ? 1.0F : 0.0F,
-                    points_live ? 1.0F : 0.0F
-                },
+                .sky    = sky,
+                .extent = vec4<uint32>{render_extent_.width, render_extent_.height, traced, 0},
+                .rays = vec4f{0.0F, direct_bounce, tiled ? 1.0F : 0.0F, points_live ? 1.0F : 0.0F},
             }
         );
         gpu_timer_->end(cmd, gpu_stage::lighting);
@@ -2414,11 +2409,11 @@ auto renderer::gather_light_candidates_() -> void {
 auto renderer::build_light_shadows_(
     vk::CommandBuffer cmd
 ) -> void {
-    constexpr int32 chunk_voxels         = occupancy_clipmap_layout::chunk_voxels;
-    const point_light_settings& settings = point_light_set_->get_settings();
+    constexpr int32 chunk_voxels                  = occupancy_clipmap_layout::chunk_voxels;
+    const point_light_settings& settings          = point_light_set_->get_settings();
     const std::span<const model_ray_entry> models = model_rays_->get_entries();
-    light_shadow_side_                   = 0;
-    light_shadow_builds_                 = 0;
+    light_shadow_side_                            = 0;
+    light_shadow_builds_                          = 0;
     if (!tiles_lit_() || settings.shadows.mode == light_shadow_mode::rays ||
         point_light_set_->count() == 0) {
         light_shadow_cache_.forget();
@@ -2451,8 +2446,9 @@ auto renderer::build_light_shadows_(
     light_shadow_moved_models(light_shadow_models_, models, offset, light_shadow_dirty_);
     light_shadow_models_.assign(models.begin(), models.end());
 
-    const light_shadow_plan* plan =
-        &light_shadow_cache_.plan(light_shadow_keys_, light_shadow_side_, base, light_shadow_dirty_);
+    const light_shadow_plan* plan = &light_shadow_cache_.plan(
+        light_shadow_keys_, light_shadow_side_, base, light_shadow_dirty_
+    );
     if (light_shadow_maps_->grow(plan->capacity, light_shadow_side_)) {
         light_shadow_cache_.forget();
         plan = &light_shadow_cache_.plan(
@@ -2652,17 +2648,16 @@ auto renderer::trace_rays_() -> uint32 {
     const uint32 flags = push.extent.w;
     const bool sun     = (flags & ray_flags::sun) != 0;
     const bool lit     = sun && (flags & ray_flags::sun_idle) == 0;
-    const bool ambient = (flags & ray_flags::ambient) != 0;
     if (!sun) {
         sun_traced_toward_.reset();
     } else if (lit) {
         sun_traced_toward_ = toward_light;
     }
-    const bool mapped = sun && !ambient && ray_settings_.sun_map;
+    const bool mapped = sun && ray_settings_.sun_map;
     if (!mapped) {
         sun_map_->forget();
     }
-    if ((!sun && !ambient) || (mapped && !lit)) {
+    if (!sun || (mapped && !lit)) {
         rays_fresh_ = true;
         return 0;
     }
@@ -2676,28 +2671,26 @@ auto renderer::trace_rays_() -> uint32 {
     auto cmd = command_buffers_[current_frame_];
 
     constexpr uint32 light_sun_rays = 1U << 0U;
-    constexpr uint32 light_ao_rays  = 1U << 1U;
     constexpr uint32 light_sun_map  = 1U << 2U;
 
     if (mapped) {
         constexpr int32 chunk_voxels = occupancy_clipmap_layout::chunk_voxels;
         const vec3i base_chunk       = occupancy_->centre_chunk();
-        const bool world_changed     = std::ranges::any_of(
-            occupancy_->packed_changes(), [&](const packed_change& packed) {
+        const bool world_changed =
+            std::ranges::any_of(occupancy_->packed_changes(), [&](const packed_change& packed) {
                 return sun_map_reaches(
                     sun_map_eye_, packed.change.chunk, packed.change.whole_column
                 );
-            }
-        );
+            });
         sun_map_->plan(
             sun_map_view{
-                .eye    = sun_map_eye_,
-                .base   = base_chunk * chunk_voxels,
-                .toward = toward_light,
-                .fresh  = rays_fresh_ || frame.sun_turned,
+                .eye           = sun_map_eye_,
+                .base          = base_chunk * chunk_voxels,
+                .toward        = toward_light,
+                .fresh         = rays_fresh_ || frame.sun_turned,
                 .world_changed = world_changed,
-                .tick   = ray_frame_,
-                .models = model_rays_->get_entries(),
+                .tick          = ray_frame_,
+                .models        = model_rays_->get_entries(),
             },
             sun_map_settings_,
             penumbra_spread(ray_settings_.sun_disc_radius),
@@ -2730,18 +2723,12 @@ auto renderer::trace_rays_() -> uint32 {
         image_use{.image = ray_history_targets_[read], .how = accesses::compute_storage_read},
         image_use{.image = ray_depth_targets_[read], .how = accesses::compute_storage_read},
         image_use{.image = traced_sun_target_, .how = accesses::compute_storage_write},
-        image_use{.image = traced_ambient_target_, .how = accesses::compute_storage_write},
     };
     graph_.run(cmd, frame_pass{.name = "trace_rays", .images = traced}, [&] {
         if (lit) {
             gpu_timer_->begin(cmd, gpu_stage::sun_rays);
             rays_->trace_sun(cmd, sets, push);
             gpu_timer_->end(cmd, gpu_stage::sun_rays);
-        }
-        if (ambient) {
-            gpu_timer_->begin(cmd, gpu_stage::ao_rays);
-            rays_->trace_ambient(cmd, sets, push);
-            gpu_timer_->end(cmd, gpu_stage::ao_rays);
         }
     });
 
@@ -2750,7 +2737,6 @@ auto renderer::trace_rays_() -> uint32 {
         image_use{.image = normal_target_, .how = accesses::compute_sampled},
         image_use{.image = motion_target_, .how = accesses::compute_sampled},
         image_use{.image = traced_sun_target_, .how = accesses::compute_storage_read},
-        image_use{.image = traced_ambient_target_, .how = accesses::compute_storage_read},
         image_use{.image = ray_history_targets_[read], .how = accesses::compute_storage_read},
         image_use{.image = ray_depth_targets_[read], .how = accesses::compute_storage_read},
         image_use{.image = ray_history_targets_[written], .how = accesses::compute_storage_write},
@@ -2762,7 +2748,6 @@ auto renderer::trace_rays_() -> uint32 {
         image_use{.image = normal_target_, .how = accesses::compute_sampled},
         image_use{.image = motion_target_, .how = accesses::compute_sampled},
         image_use{.image = traced_sun_target_, .how = accesses::compute_storage_read},
-        image_use{.image = traced_ambient_target_, .how = accesses::compute_storage_read},
         image_use{.image = ray_history_targets_[read], .how = accesses::compute_storage_read},
         image_use{.image = ray_depth_targets_[read], .how = accesses::compute_storage_read},
         image_use{.image = ray_history_targets_[written], .how = accesses::compute_storage_read},
@@ -2784,7 +2769,7 @@ auto renderer::trace_rays_() -> uint32 {
     ++ray_frame_;
     rays_fresh_ = false;
 
-    return (sun ? light_sun_rays : 0U) | (ambient ? light_ao_rays : 0U);
+    return light_sun_rays;
 }
 
 auto renderer::render_overlay_(
@@ -2953,8 +2938,6 @@ auto renderer::track_frame_resources_() -> void {
     lit_target_     = graph_.add_image(lit_.image, vk::ImageAspectFlagBits::eColor);
     traced_sun_target_ =
         graph_.add_image(rays_->traced_sun().image, vk::ImageAspectFlagBits::eColor);
-    traced_ambient_target_ =
-        graph_.add_image(rays_->traced_ambient().image, vk::ImageAspectFlagBits::eColor);
     for (uint32 slot = 0; slot < voxel_rays::history_count; ++slot) {
         ray_history_targets_[slot] =
             graph_.add_image(rays_->history(slot).image, vk::ImageAspectFlagBits::eColor);
@@ -3276,7 +3259,7 @@ auto renderer::update_uniform_buffer(
         (eye.z - voxel_grid.z) * voxel_grid.w,
         0.0f,
     };
-    ubo.occupancy_base = vec4<int32>{base_chunk.x, base_chunk.y, base_chunk.z, 0};
+    ubo.occupancy_base           = vec4<int32>{base_chunk.x, base_chunk.y, base_chunk.z, 0};
     constexpr int32 chunk_voxels = occupancy_clipmap_layout::chunk_voxels;
     sun_map_eye_                 = vec3i{
         (base_chunk.x * chunk_voxels) + static_cast<int32>(std::floor(ubo.occupancy_eye.x)),
@@ -3290,9 +3273,7 @@ auto renderer::update_uniform_buffer(
     ubo.fog.near_distance  = fog_settings_.near_distance;
     ubo.fog.far_distance   = fog_settings_.far_distance;
     ubo.fog.enabled        = fog_settings_.enabled ? 1u : 0u;
-    ubo.shading_skips      = vec4<uint32>{
-        shading_parts_.skips(), ray_settings_.ambient_rays ? 1U : 0U, 0, 0
-    };
+    ubo.shading_skips      = vec4<uint32>{shading_parts_.skips(), 0, 0, 0};
 
     uniform_buffers_[current_frame_]->copy_from_struct(ubo);
 }

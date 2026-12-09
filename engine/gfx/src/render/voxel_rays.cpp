@@ -12,8 +12,6 @@ namespace {
 constexpr uint32 storage_first = voxel_rays::sampled_bindings;
 constexpr uint32 binding_count = voxel_rays::sampled_bindings + voxel_rays::storage_bindings;
 
-constexpr std::array<vec2i, 4> ambient_order{{{0, 0}, {1, 1}, {1, 0}, {0, 1}}};
-
 auto groups_of(
     uint32 size
 ) -> uint32 {
@@ -33,9 +31,6 @@ auto voxel_rays_flags(
         } else if (frame.sun_turned) {
             flags |= ray_flags::sun_fresh;
         }
-    }
-    if (settings.ambient_rays) {
-        flags |= ray_flags::ambient;
     }
     if (settings.show_raw) {
         flags |= ray_flags::raw;
@@ -74,7 +69,7 @@ auto voxel_rays_push_of(
             },
         .reach = vec4f{
             std::max(settings.sun_reach, 0.0F),
-            std::max(settings.ao_reach, 0.0F),
+            0.0F,
             frames,
             penumbra_spread(settings.sun_disc_radius)
         },
@@ -91,22 +86,6 @@ auto sun_traced_side(
     int32 row, uint32 frame
 ) -> uint32 {
     return (static_cast<uint32>(row) + frame) & 1U;
-}
-
-auto ambient_extent_of(
-    vec2<uint32> extent
-) -> vec2<uint32> {
-    return vec2<uint32>{(extent.x + 1) / 2, (extent.y + 1) / 2};
-}
-
-auto ambient_pixel_of(
-    vec2i cell, uint32 frame, vec2<uint32> extent
-) -> vec2i {
-    const vec2i shift = ambient_order[frame & 3U];
-    return vec2i{
-        std::min((cell.x * 2) + shift.x, static_cast<int32>(extent.x) - 1),
-        std::min((cell.y * 2) + shift.y, static_cast<int32>(extent.y) - 1),
-    };
 }
 
 auto extent_of(
@@ -128,7 +107,6 @@ voxel_rays::voxel_rays(
     , descriptor_pool_(descriptor_pool)
     , extent_(extent)
     , sun_shader_(context, "shaders/sun_rays.comp.spv", shader_type::COMPUTE)
-    , ambient_shader_(context, "shaders/ao_rays.comp.spv", shader_type::COMPUTE)
     , denoise_shader_(context, "shaders/ray_denoise.comp.spv", shader_type::COMPUTE) {
     const vk::Device device = context_->get_device();
 
@@ -196,7 +174,6 @@ voxel_rays::voxel_rays(
         );
     };
     sun_pipeline_     = pipeline_of(sun_shader_, "create sun rays pipeline");
-    ambient_pipeline_ = pipeline_of(ambient_shader_, "create ambient rays pipeline");
     denoise_pipeline_ = pipeline_of(denoise_shader_, "create ray denoise pipeline");
 
     const std::array<vk::DescriptorSetLayout, history_count> layouts{set_layout_, set_layout_};
@@ -218,7 +195,6 @@ voxel_rays::~voxel_rays() {
     destroy_targets_();
     std::ignore = device.freeDescriptorSets(descriptor_pool_, sets_);
     device.destroyPipeline(denoise_pipeline_);
-    device.destroyPipeline(ambient_pipeline_);
     device.destroyPipeline(sun_pipeline_);
     device.destroyPipelineLayout(layout_);
     device.destroyDescriptorSetLayout(set_layout_);
@@ -260,7 +236,6 @@ auto voxel_rays::write_sets_() -> void {
             {sampler_, inputs_.normal, read_only},
             {sampler_, inputs_.motion, read_only},
             {sampler_, traced_sun_.view, general},
-            {sampler_, traced_ambient_.view, general},
             {sampler_, histories_[other].view, general},
             {sampler_, history_depths_[other].view, general},
             {sampler_, histories_[slot].view, general},
@@ -268,7 +243,6 @@ auto voxel_rays::write_sets_() -> void {
         }};
         const std::array<vk::DescriptorImageInfo, storage_bindings> stored{{
             {nullptr, traced_sun_.view, general},
-            {nullptr, traced_ambient_.view, general},
             {nullptr, histories_[slot].view, general},
             {nullptr, history_depths_[slot].view, general},
             {nullptr, light_.view, general},
@@ -330,13 +304,6 @@ auto voxel_rays::trace_sun(
     run_(cmd, sun_pipeline_, sets, push, vk::Extent2D{pairs.x, pairs.y});
 }
 
-auto voxel_rays::trace_ambient(
-    vk::CommandBuffer cmd, const voxel_rays_sets& sets, const voxel_rays_push& push
-) const -> void {
-    const vec2<uint32> cells = ambient_extent_of(extent_of(extent_));
-    run_(cmd, ambient_pipeline_, sets, push, vk::Extent2D{cells.x, cells.y});
-}
-
 auto voxel_rays::accumulate(
     vk::CommandBuffer cmd, const voxel_rays_sets& sets, voxel_rays_push push
 ) const -> void {
@@ -392,10 +359,7 @@ auto voxel_rays::create_targets_() -> void {
         vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled;
     constexpr vk::ImageAspectFlags color = vk::ImageAspectFlagBits::eColor;
 
-    traced_sun_              = make_render_target(*context_, extent_, sun_format, usage, color);
-    const vec2<uint32> cells = ambient_extent_of(extent_of(extent_));
-    traced_ambient_ =
-        make_render_target(*context_, vk::Extent2D{cells.x, cells.y}, ambient_format, usage, color);
+    traced_sun_ = make_render_target(*context_, extent_, sun_format, usage, color);
     for (uint32 slot = 0; slot < history_count; ++slot) {
         histories_[slot] = make_render_target(*context_, extent_, history_format, usage, color);
         history_depths_[slot] = make_render_target(*context_, extent_, depth_format, usage, color);
@@ -413,7 +377,6 @@ auto voxel_rays::create_targets_() -> void {
 
 auto voxel_rays::destroy_targets_() -> void {
     destroy_render_target(*context_, traced_sun_);
-    destroy_render_target(*context_, traced_ambient_);
     for (uint32 slot = 0; slot < history_count; ++slot) {
         destroy_render_target(*context_, histories_[slot]);
         destroy_render_target(*context_, history_depths_[slot]);

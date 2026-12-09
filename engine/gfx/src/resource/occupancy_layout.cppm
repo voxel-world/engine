@@ -323,15 +323,6 @@ inline constexpr float32 voxel_ray_tau = 6.28318530718F;
     );
 }
 
-[[nodiscard]] inline auto cosine_direction(
-    const vec3f& normal, vec2f xi
-) -> vec3f {
-    const float32 radius = std::sqrt(xi.x);
-    const float32 phi    = voxel_ray_tau * xi.y;
-    const float32 up     = std::sqrt(std::max(1.0F - xi.x, 0.0F));
-    return voxel_ray_turned(normal, vec3f{std::cos(phi) * radius, std::sin(phi) * radius, up});
-}
-
 template <typename BrickAt>
 [[nodiscard]] auto trace_voxel_ray(
     vec3i base_chunk,

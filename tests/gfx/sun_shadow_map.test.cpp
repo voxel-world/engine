@@ -30,7 +30,8 @@ auto box_entry(
 TEST_CASE(
     "the sun map basis is orthonormal and faces the light", "[sun-map]"
 ) {
-    for (const vec3f toward : {vec3f{0.3F, 0.8F, 0.2F}, vec3f{0.0F, 1.0F, 0.0F}, vec3f{1.0F, 0.0F, 0.0F}}) {
+    for (const vec3f toward :
+         {vec3f{0.3F, 0.8F, 0.2F}, vec3f{0.0F, 1.0F, 0.0F}, vec3f{1.0F, 0.0F, 0.0F}}) {
         const gfx::gpu_sun_map_version version = gfx::sun_map_version_of(toward, {10, 20, 30}, 2);
         const vec3f light                      = axis_of(version.toward);
         const vec3f across                     = axis_of(version.across);
@@ -61,7 +62,7 @@ TEST_CASE(
         CHECK(first.cascades[cascade].w == Approx(static_cast<float32>(gfx::sun_map_side)));
 
         const vec3f shift{37.0F, 1.0F, 18.0F};
-        const vec3f plane = gfx::sun_map_plane(first, shift);
+        const vec3f plane          = gfx::sun_map_plane(first, shift);
         const float32 across_first = first.cascades[cascade].x;
         const float32 across_moved = moved.cascades[cascade].x + plane.x;
         const float32 steps        = (across_moved - across_first) / texel;
@@ -88,7 +89,7 @@ TEST_CASE(
 
     uint32 built = 0;
     for (uint32 frame = 0; frame < 4; ++frame) {
-        const auto step = schedule.plan(false, true, 4);
+        const auto step      = schedule.plan(false, true, 4);
         const bool elsewhere = step.slot != schedule.shown_slot();
         CHECK((elsewhere || step.swaps));
         CHECK(step.first_row == built);
@@ -169,8 +170,9 @@ TEST_CASE(
 TEST_CASE(
     "the model rect covers every model shadow and stays inside the map", "[sun-map]"
 ) {
-    const gfx::gpu_sun_map_version version =
-        gfx::sun_map_version_of(vec3f{0.0F, 1.0F, 0.0F}, {0, 0, 0}, gfx::sun_map_models, gfx::sun_map_model_texels);
+    const gfx::gpu_sun_map_version version = gfx::sun_map_version_of(
+        vec3f{0.0F, 1.0F, 0.0F}, {0, 0, 0}, gfx::sun_map_models, gfx::sun_map_model_texels
+    );
 
     CHECK(gfx::sun_map_models_rect(version, {}, {0, 0, 0}).empty());
 
@@ -201,9 +203,11 @@ TEST_CASE(
 TEST_CASE(
     "the sun map rebuilds at once when the eye leaves its version", "[sun-map]"
 ) {
-    const gfx::gpu_sun_map_version version = gfx::sun_map_version_of(vec3f{0.0F, 1.0F, 0.0F}, {0, 0, 0}, 0);
-    const auto reach =
-        static_cast<int32>(static_cast<float32>(gfx::sun_map_side) * gfx::sun_map_texels[0] * gfx::sun_map_far_move);
+    const gfx::gpu_sun_map_version version =
+        gfx::sun_map_version_of(vec3f{0.0F, 1.0F, 0.0F}, {0, 0, 0}, 0);
+    const auto reach = static_cast<int32>(
+        static_cast<float32>(gfx::sun_map_side) * gfx::sun_map_texels[0] * gfx::sun_map_far_move
+    );
     CHECK_FALSE(gfx::sun_map_moved_far(version, {reach, 0, 0}));
     CHECK(gfx::sun_map_moved_far(version, {reach + 1, 0, 0}));
     CHECK(gfx::sun_map_moved_far(version, {0, 0, -(reach + 1)}));
@@ -215,5 +219,12 @@ TEST_CASE(
     const gfx::ray_settings settings;
     CHECK(settings.sun_map);
     CHECK(settings.sun_shadows);
-    CHECK_FALSE(settings.ambient_rays);
+}
+
+TEST_CASE(
+    "only the high preset shades the sun by rays", "[sun-map]"
+) {
+    CHECK_FALSE(gfx::preset_of(gfx::quality_tier::low).sun_rays);
+    CHECK_FALSE(gfx::preset_of(gfx::quality_tier::medium).sun_rays);
+    CHECK(gfx::preset_of(gfx::quality_tier::high).sun_rays);
 }

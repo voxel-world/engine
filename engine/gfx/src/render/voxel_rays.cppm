@@ -16,20 +16,16 @@ export namespace vw::gfx {
 
 struct ray_settings {
     bool sun_shadows        = true;
-    bool ambient_rays       = false;
     bool sun_map            = true;
     bool show_raw           = false;
     float32 sun_disc_radius = 0.0175F;
     float32 sun_reach       = 384.0F;
-    float32 ao_reach        = 6.0F;
-    float32 ao_strength     = 1.0F;
     uint32 history_frames   = 32;
 };
 
 namespace ray_flags {
 
 inline constexpr uint32 sun       = 1U << 0U;
-inline constexpr uint32 ambient   = 1U << 1U;
 inline constexpr uint32 raw       = 1U << 2U;
 inline constexpr uint32 fresh     = 1U << 3U;
 inline constexpr uint32 spatial   = 1U << 4U;
@@ -68,8 +64,6 @@ struct ray_frame {
 ) -> voxel_rays_push;
 [[nodiscard]] auto sun_pairs_of(vec2<uint32> extent) -> vec2<uint32>;
 [[nodiscard]] auto sun_traced_side(int32 row, uint32 frame) -> uint32;
-[[nodiscard]] auto ambient_extent_of(vec2<uint32> extent) -> vec2<uint32>;
-[[nodiscard]] auto ambient_pixel_of(vec2i cell, uint32 frame, vec2<uint32> extent) -> vec2i;
 [[nodiscard]] auto penumbra_spread(float32 disc_radius) -> float32;
 [[nodiscard]] auto extent_of(vk::Extent2D extent) -> vec2<uint32>;
 
@@ -90,16 +84,15 @@ class voxel_rays final {
 public:
     static constexpr uint32 group_size       = 8;
     static constexpr uint32 history_count    = 2;
-    static constexpr uint32 sampled_bindings = 9;
-    static constexpr uint32 storage_bindings = 5;
+    static constexpr uint32 sampled_bindings = 8;
+    static constexpr uint32 storage_bindings = 4;
     static constexpr uint32 tiles_binding    = sampled_bindings + storage_bindings;
     static constexpr uint32 tile_header      = 4;
 
     static constexpr vk::Format sun_format     = vk::Format::eR16G16Sfloat;
-    static constexpr vk::Format ambient_format = vk::Format::eR16G16Sfloat;
     static constexpr vk::Format history_format = vk::Format::eR16G16B16A16Sfloat;
     static constexpr vk::Format depth_format   = vk::Format::eR16Sfloat;
-    static constexpr vk::Format light_format   = vk::Format::eR8G8Unorm;
+    static constexpr vk::Format light_format   = vk::Format::eR8Unorm;
 
     voxel_rays(
         vulkan_context& context,
@@ -124,9 +117,6 @@ public:
     auto trace_sun(
         vk::CommandBuffer cmd, const voxel_rays_sets& sets, const voxel_rays_push& push
     ) const -> void;
-    auto trace_ambient(
-        vk::CommandBuffer cmd, const voxel_rays_sets& sets, const voxel_rays_push& push
-    ) const -> void;
     auto accumulate(vk::CommandBuffer cmd, const voxel_rays_sets& sets, voxel_rays_push push) const
         -> void;
     auto settle(vk::CommandBuffer cmd, const voxel_rays_sets& sets, voxel_rays_push push) const
@@ -134,9 +124,6 @@ public:
 
     [[nodiscard]] auto traced_sun() const -> const render_target& {
         return traced_sun_;
-    }
-    [[nodiscard]] auto traced_ambient() const -> const render_target& {
-        return traced_ambient_;
     }
     [[nodiscard]] auto history(
         uint32 slot
@@ -175,17 +162,14 @@ private:
     vk::Extent2D extent_;
     voxel_rays_inputs inputs_{};
     shader sun_shader_;
-    shader ambient_shader_;
     shader denoise_shader_;
     vk::Sampler sampler_                = nullptr;
     vk::DescriptorSetLayout set_layout_ = nullptr;
     vk::PipelineLayout layout_          = nullptr;
     vk::Pipeline sun_pipeline_          = nullptr;
-    vk::Pipeline ambient_pipeline_      = nullptr;
     vk::Pipeline denoise_pipeline_      = nullptr;
     std::array<vk::DescriptorSet, history_count> sets_{};
     render_target traced_sun_{};
-    render_target traced_ambient_{};
     std::array<render_target, history_count> histories_{};
     std::array<render_target, history_count> history_depths_{};
     render_target light_{};

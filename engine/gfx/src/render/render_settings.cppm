@@ -32,6 +32,7 @@ struct quality_preset {
     uint32 view_distance_columns;
     int32 grass_radius_columns;
     bool bloom;
+    bool sun_rays;
 };
 
 inline constexpr std::array<quality_preset, quality_tier_names.size()> quality_presets{{
@@ -39,16 +40,19 @@ inline constexpr std::array<quality_preset, quality_tier_names.size()> quality_p
         .view_distance_columns = 6,
         .grass_radius_columns  = 1,
         .bloom                 = false,
+        .sun_rays              = false,
     },
     {
         .view_distance_columns = ecs::default_view_distance,
         .grass_radius_columns  = 2,
         .bloom                 = true,
+        .sun_rays              = false,
     },
     {
         .view_distance_columns = 16,
         .grass_radius_columns  = 2,
         .bloom                 = true,
+        .sun_rays              = true,
     },
 }};
 
@@ -187,7 +191,6 @@ enum class debug_view : uint32 {
     overdraw,
     motion,
     sun_shadow,
-    ray_occlusion,
     source_light,
     emitter_estimate,
     emitter_exact,
@@ -198,12 +201,29 @@ enum class debug_view : uint32 {
     point_rays,
 };
 
-inline constexpr std::array<std::string_view, 23> debug_view_names{
-    "off",          "ambient occlusion", "normals",       "sky light",        "convexity",
-    "blob shadow",  "blob complexity",   "occupancy",     "sun-light",        "state",
-    "material",     "overdraw",          "motion",        "sun shadow",       "ray occlusion",
-    "source light", "emitter estimate",  "emitter exact", "light candidates", "direct light",
-    "direct raw",   "point light",       "point rays",
+inline constexpr std::array<std::string_view, 22> debug_view_names{
+    "off",
+    "ambient occlusion",
+    "normals",
+    "sky light",
+    "convexity",
+    "blob shadow",
+    "blob complexity",
+    "occupancy",
+    "sun-light",
+    "state",
+    "material",
+    "overdraw",
+    "motion",
+    "sun shadow",
+    "source light",
+    "emitter estimate",
+    "emitter exact",
+    "light candidates",
+    "direct light",
+    "direct raw",
+    "point light",
+    "point rays",
 };
 
 static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::point_rays) + 1);

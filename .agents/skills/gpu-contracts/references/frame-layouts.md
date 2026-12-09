@@ -108,7 +108,7 @@
 | 5 | `light_candidates::get_read_set` (`lighting_sets::candidates`): 0 таблица страниц, 1 кандидаты | `light_candidates.glsl` с `LIGHT_CANDIDATES_SET 5` |
 | 6 | `light_map::get_set` | `skyTable`, `skyAtlas`, `blockTable`, `blockAtlas` (`light_field.glsl`) |
 | 7 | `sun_shadow_map::get_set` кадра (`lighting_sets::sun_map`) | `sun_map.glsl` с `SUN_MAP_SET 7` |
-| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — откуда тень и AO в этом кадре (бит 0 лучевое солнце, 1 AO, 2 карта тени солнца — `lighting.comp` сам фильтрует карту в зоне лучей; `trace_rays_` ↔ `LIGHT_SUN_RAYS`/`LIGHT_AO_RAYS`/`LIGHT_SUN_MAP`), `rays.x` — сила лучевого AO, `rays.y` — `bounce` поля блоков внутри зоны прямого света | `LightingPush` |
+| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — откуда тень в этом кадре (бит 0 лучевое солнце, 2 карта тени солнца — `lighting.comp` сам фильтрует карту в зоне лучей; бит 1 свободен; `trace_rays_` ↔ `LIGHT_SUN_RAYS`/`LIGHT_SUN_MAP`), `rays.x` не используется (0), `rays.y` — `bounce` поля блоков внутри зоны прямого света | `LightingPush` |
 
 Раскладки наборов 0, 2, 3, 4 и 6 видимы стадии compute; барьер `light_grid` после
 отсева ждёт и фрагментную, и вычислительную стадию.
@@ -132,7 +132,7 @@
 
 ## Лучи по занятости
 
-Проходы `sun_rays.comp`, `ao_rays.comp` и `ray_denoise.comp` (`voxel_rays`,
+Проходы `sun_rays.comp` и `ray_denoise.comp` (`voxel_rays`,
 `render/voxel_rays.cppm/.cpp`) делят одну раскладку конвейера; общее объявление —
 `shaders/include/ray_frame.glsl`. Набор 3 — модели для лучей (`voxel_rays_sets::models`),
 его объявляет только `sun_rays.comp`.
@@ -140,27 +140,24 @@
 | Набор | C++ | GLSL |
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
-| 1 | `voxel_rays::write_sets_`, по набору на слот истории (`sampled_bindings` 9, `storage_bindings` 5): 0 глубина, 1 нормаль, 2 motion (`eShaderReadOnlyOptimal`); 3 сырая тень, 4 сырое AO, 5 прошлая история, 6 прошлая глубина истории, 7 своя история, 8 своя глубина истории (выборка, `eGeneral`); 9 сырая тень, 10 сырое AO, 11 своя история, 12 своя глубина истории, 13 итог (запись, `eGeneral`) | `depthMap` … `depthNow`, `sunTracedOut` … `denoisedOut` |
+| 1 | `voxel_rays::write_sets_`, по набору на слот истории (`sampled_bindings` 8, `storage_bindings` 4): 0 глубина, 1 нормаль, 2 motion (`eShaderReadOnlyOptimal`); 3 сырая тень, 4 прошлая история, 5 прошлая глубина истории, 6 своя история, 7 своя глубина истории (выборка, `eGeneral`); 8 сырая тень, 9 своя история, 10 своя глубина истории, 11 итог (запись, `eGeneral`); 12 список плиток пространственного фильтра (`tiles_binding`) | `depthMap` … `depthNow`, `sunTracedOut` … `denoisedOut` |
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра | `occupancy.glsl` с `OCCUPANCY_SET 2` |
 | 3 | `model_ray_set::get_set` кадра | `model_rays.glsl` с `MODEL_RAYS_SET 3` (только `sun_rays.comp`) |
-| push | `voxel_rays_push` (48 байт): `extent.xy` — размер кадра, `.z` — номер кадра лучей, `.w` — `ray_flags` (1 солнце, 2 AO, 4 без шумоподавления, 8 история пуста, 16 пространственный фильтр, 32 `sun_idle` — ключевой свет тёмный, луч солнца не пускается, история солнца держится, 64 `sun_fresh` — свет повернулся, история солнца заменяется лучом этого кадра); `light.xyz` — направление на ключевой свет, `.w` — косинус радиуса диска; `reach` — дальность луча солнца и AO в вокселях, предел длины истории в кадрах, `2·tan` радиуса диска | `RayPush` |
+| push | `voxel_rays_push` (48 байт): `extent.xy` — размер кадра, `.z` — номер кадра лучей, `.w` — `ray_flags` (1 солнце, 2 свободен, 4 без шумоподавления, 8 история пуста, 16 пространственный фильтр, 32 `sun_idle` — ключевой свет тёмный, луч солнца не пускается, история солнца держится, 64 `sun_fresh` — свет повернулся, история солнца заменяется лучом этого кадра); `light.xyz` — направление на ключевой свет, `.w` — косинус радиуса диска; `reach` — дальность луча солнца в вокселях, 0, предел длины истории в кадрах, `2·tan` радиуса диска | `RayPush` |
 
 | Цель | Формат | Каналы |
 |---|---|---|
 | сырая тень | `R16G16Sfloat`, полный кадр | r — видимость диска (0/1), g — расстояние до заслона в вокселях, 0 — заслона нет; g = −2 (`RAY_SUN_SKIPPED`) — пиксель другой стороны шахматки, луч в этом кадре не пускался, тень восстанавливает накопление по соседям |
-| сырое AO | `R16G16Sfloat`, половина по обеим осям | r — доля открытого луча: 1 — свободен, иначе расстояние до заслона / `ao_reach`; g — глубина вида пикселя-источника со знаком (`markedDepth`: минус — поверхность модели), 0 — небо; луч ячейки выходит из пикселя `aoPixelOf` (`ambient_pixel_of`), порядок четырёх пикселей блока 2×2 меняется по номеру кадра |
-| история ×2 | `R16G16B16A16Sfloat` | r — тень, g — AO, b — расстояние до заслона, a — длина истории в кадрах |
+| история ×2 | `R16G16B16A16Sfloat` | r — тень, g — 1 (не используется), b — расстояние до заслона, a — длина истории в кадрах |
 | глубина истории ×2 | `R16Sfloat` | глубина вида пикселя со знаком (`markedDepth`): минус — поверхность модели (`RAY_OFF_GRID`), 0 — небо. История и фильтр не смешивают модель с миром (`sameKind`), иначе стопа персонажа оставляет на земле затухающий след |
-| итог | `R8G8B8A8Unorm` | r — тень, g — AO; читает `lighting.comp` (`rayLight`) |
+| итог | `R8Unorm` | r — тень; читает `lighting.comp` (`rayLight`) |
 
 - **Менять вместе:** номера привязок и форматы целей — `voxel_rays.cppm/.cpp` ↔
-  `ray_frame.glsl`; `voxel_rays_push` и `ray_flags` ↔ `RayPush` и `RAYS_*`;
-  порядок пикселей блока AO `ambient_order` ↔ `aoPixelOf`; размер сетки AO
-  `ambient_extent_of` ↔ `aoExtent`; шахматка тени `sun_pairs_of` и `sun_traced_side` ↔
+  `ray_frame.glsl`; `voxel_rays_push` и `ray_flags` ↔ `RayPush` и `RAYS_*`; шахматка тени `sun_pairs_of` и `sun_traced_side` ↔
   сетка пар и `sunTracedSide`.
 - **Сторож:** `static_assert` на смещения `voxel_rays_push` (16, 32, размер 48);
-  тесты `[rays]` — упаковка push, порядок блока AO, шахматка тени, эталон старта луча и выборок.
-  Шейдеры не сверяет ничто, кроме видов `sun shadow` и `ray occlusion`.
+  тесты `[rays]` — упаковка push, шахматка тени, эталон старта луча и выборок.
+  Шейдеры не сверяет ничто, кроме вида `sun shadow`.
 - `sun_rays.comp` запускается сеткой пар (`sun_pairs_of`: половина ширины, полная
   высота). Поток пары трассирует пиксель стороны `sun_traced_side` ↔ `sunTracedSide`
   (строка плюс номер кадра, младший бит) и пишет второму `RAY_SUN_SKIPPED` в g, если тот

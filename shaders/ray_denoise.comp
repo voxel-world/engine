@@ -14,14 +14,11 @@ const float HISTORY_DEPTH_SLACK = 0.04;
 const float HISTORY_SEEN        = 0.01;
 const float HISTORY_STILL       = 0.05;
 const float BLOCKER_FOLLOW      = 0.2;
-const float AO_SIGMA            = 1.25;
 const int SUN_TAPS              = 8;
-const int AO_TAPS               = 6;
 const float SUN_RADIUS_MOST     = 16.0;
 const float SETTLED_FRAMES      = 8.0;
 const float GOLDEN_ANGLE        = 2.39996323;
 const float SUN_UNDECIDED       = 0.02;
-const float AO_RADIUS           = 2.0;
 const float SUN_TURNED          = 0.98;
 const float SUN_TURNED_FRAMES   = 4.0;
 const float SUN_SAME_FACE       = 0.9;
@@ -31,11 +28,9 @@ const float SUN_CLIP_TAPS       = 2.0;
 const float BLOCKER_LEAST       = 0.01;
 
 const int SUN_TILE_SPAN = 10;
-const int AO_TILE_SPAN  = 6;
 const vec3 SUN_OUTSIDE  = vec3(1.0, RAY_SUN_SKIPPED, 0.0);
 
 shared vec3 sunTile[SUN_TILE_SPAN * SUN_TILE_SPAN];
-shared vec2 aoTile[AO_TILE_SPAN * AO_TILE_SPAN];
 
 bool flagged(uint flag) {
     return (rayFlagsSet() & flag) != 0u;
@@ -43,10 +38,6 @@ bool flagged(uint flag) {
 
 ivec2 groupOrigin() {
     return ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy);
-}
-
-ivec2 aoTileOrigin() {
-    return (groupOrigin() >> 1) - 1;
 }
 
 void loadTiles() {
@@ -60,47 +51,12 @@ void loadTiles() {
             sunTile[slot] = vec3(max(traced.x, 0.0), traced.y, traced.x < 0.0 ? 1.0 : 0.0);
         }
     }
-    if (flagged(RAYS_AO)) {
-        for (uint slot = index; slot < uint(AO_TILE_SPAN * AO_TILE_SPAN); slot += count) {
-            ivec2 cell = aoTileOrigin() + ivec2(int(slot) % AO_TILE_SPAN, int(slot) / AO_TILE_SPAN);
-            bool inside = all(greaterThanEqual(cell, ivec2(0))) && all(lessThan(cell, aoExtent()));
-            aoTile[slot] = inside ? texelFetch(aoTraced, cell, 0).rg : vec2(1.0, 0.0);
-        }
-    }
     barrier();
 }
 
 vec3 sunAt(ivec2 pixel) {
     ivec2 at = pixel - groupOrigin() + 1;
     return sunTile[(at.y * SUN_TILE_SPAN) + at.x];
-}
-
-vec2 aoAt(ivec2 cell) {
-    ivec2 at = cell - aoTileOrigin();
-    return aoTile[(at.y * AO_TILE_SPAN) + at.x];
-}
-
-vec2 traceAmbient(ivec2 pixel, Plane plane) {
-    ivec2 first = (pixel - 1) >> 1;
-    ivec2 order = aoPixelOf(ivec2(0), rayFrame());
-    float sum   = 0.0;
-    float mass  = 0.0;
-
-    for (int corner = 0; corner < 4; ++corner) {
-        ivec2 near = first + ivec2(corner & 1, corner >> 1);
-        vec2 traced  = aoAt(near);
-        if (traced.y == 0.0) {
-            continue;
-        }
-        ivec2 source = min((near * 2) + order, ivec2(push.extent.xy) - 1);
-        vec2 apart   = vec2(source - pixel);
-        float weight = exp(-dot(apart, apart) / (2.0 * AO_SIGMA * AO_SIGMA)) *
-                       planeWeight(plane, source, traced.y);
-
-        sum  += traced.x * weight;
-        mass += weight;
-    }
-    return vec2(mass > HISTORY_SEEN ? sum / mass : 1.0, mass);
 }
 
 struct PixelReads {
@@ -242,15 +198,14 @@ bool settles(float sun, float blocker, float frames, float viewDepth) {
     bool undecided  = sun > SUN_UNDECIDED && sun < (1.0 - SUN_UNDECIDED);
     float penumbra  = abs(blocker) * push.reach.w / max(voxelFootprint(viewDepth), 1.0e-4);
     float sunRadius = undecided || unsettled > 0.0 ? min(penumbra + unsettled, SUN_RADIUS_MOST) : 0.0;
-    float aoRadius  = unsettled > 0.0 ? AO_RADIUS + (0.5 * unsettled) : 0.0;
-    return (flagged(RAYS_SUN) && sunRadius >= 0.5) || (flagged(RAYS_AO) && aoRadius >= 0.5);
+    return flagged(RAYS_SUN) && sunRadius >= 0.5;
 }
 
 bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     if (!centre.present) {
         imageStore(historyOut, pixel, vec4(1.0, 1.0, 0.0, 0.0));
         imageStore(depthOut, pixel, vec4(0.0));
-        imageStore(denoisedOut, pixel, vec4(1.0, 1.0, 0.0, 1.0));
+        imageStore(denoisedOut, pixel, vec4(1.0));
         return false;
     }
 
@@ -262,8 +217,6 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
                   : sunIdle                        ? vec2(1.0, RAY_SUN_KEPT)
                   : sunRead.y == RAY_SUN_SKIPPED   ? sunFilled(pixel, plane, centre.normal)
                                                    : sunRead;
-    vec2 aoNow  = flagged(RAYS_AO) ? traceAmbient(pixel, plane) : vec2(1.0, 1.0);
-    bool aoSeen = aoNow.y > HISTORY_SEEN;
 
     bool seen    = false;
     vec4 history = flagged(RAYS_FRESH) || flagged(RAYS_RAW) ? vec4(1.0, 1.0, 0.0, 0.0)
@@ -287,7 +240,6 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     float sunValue = sunFresh ? sunNow.x : around.x;
     float sunTaken = sunSwept ? sunValue : sunNow.x;
     float sun      = seen ? (sunKept ? history.r : mix(sunBefore, sunTaken, sunShare)) : sunNow.x;
-    float ao  = seen ? (aoSeen ? mix(history.g, aoNow.x, share) : history.g) : aoNow.x;
 
     float blocker = seen && !sunSwept ? abs(history.b) : 0.0;
     if (sunNow.y > 0.0) {
@@ -295,7 +247,7 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     }
     blocker = near.w > 0.5 ? -max(blocker, BLOCKER_LEAST) : blocker;
 
-    vec4 stored = vec4(sun, ao, blocker, frames);
+    vec4 stored = vec4(sun, 1.0, blocker, frames);
     imageStore(historyOut, pixel, stored);
     imageStore(depthOut, pixel, vec4(markedDepth(centre)));
 
@@ -304,9 +256,8 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     if (settles(held.r, held.b, held.a, heldDepth)) {
         return true;
     }
-    vec2 kept = flagged(RAYS_RAW) ? held.rg
-                                  : vec2(flagged(RAYS_SUN) ? held.r : 1.0, flagged(RAYS_AO) ? held.g : 1.0);
-    imageStore(denoisedOut, pixel, vec4(kept, 0.0, 1.0));
+    float kept = flagged(RAYS_SUN) || flagged(RAYS_RAW) ? held.r : 1.0;
+    imageStore(denoisedOut, pixel, vec4(kept));
     return false;
 }
 
@@ -316,15 +267,15 @@ vec2 vogel(int index, int taps, float turn) {
     return vec2(cos(angle), sin(angle)) * radius;
 }
 
-float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn, int channel, int taps) {
+float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn) {
     if (radius < 0.5) {
         return own;
     }
 
     float sum  = own;
     float mass = 1.0;
-    for (int index = 0; index < taps; ++index) {
-        vec2 offset = vogel(index, taps, turn);
+    for (int index = 0; index < SUN_TAPS; ++index) {
+        vec2 offset = vogel(index, SUN_TAPS, turn);
         ivec2 tap   = pixel + ivec2(round(offset * radius));
         if (tap == pixel || any(lessThan(tap, ivec2(0))) ||
             any(greaterThanEqual(uvec2(tap), push.extent.xy))) {
@@ -333,7 +284,7 @@ float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn, in
 
         float weight = planeWeight(plane, tap, texelFetch(depthNow, tap, 0).r) *
                        (1.0 - (0.5 * length(offset)));
-        sum  += texelFetch(historyNow, tap, 0)[channel] * weight;
+        sum  += texelFetch(historyNow, tap, 0).r * weight;
         mass += weight;
     }
     return sum / mass;
@@ -344,7 +295,7 @@ void settle(ivec2 pixel) {
     float marked    = texelFetch(depthNow, pixel, 0).r;
     float viewDepth = abs(marked);
     if (marked == 0.0 || flagged(RAYS_RAW)) {
-        imageStore(denoisedOut, pixel, vec4(own.rg, 0.0, 1.0));
+        imageStore(denoisedOut, pixel, vec4(own.r));
         return;
     }
 
@@ -359,12 +310,9 @@ void settle(ivec2 pixel) {
     bool undecided  = own.r > SUN_UNDECIDED && own.r < (1.0 - SUN_UNDECIDED);
     float penumbra  = abs(own.b) * push.reach.w / max(footprint, 1.0e-4);
     float sunRadius = undecided || unsettled > 0.0 ? min(penumbra + unsettled, SUN_RADIUS_MOST) : 0.0;
-    float aoRadius  = unsettled > 0.0 ? AO_RADIUS + (0.5 * unsettled) : 0.0;
 
-    float sun = flagged(RAYS_SUN) ? filtered(pixel, plane, own.r, sunRadius, turn, 0, SUN_TAPS) : 1.0;
-    float ao  = flagged(RAYS_AO) ? filtered(pixel, plane, own.g, aoRadius, turn, 1, AO_TAPS) : 1.0;
-
-    imageStore(denoisedOut, pixel, vec4(sun, ao, 0.0, 1.0));
+    float sun = flagged(RAYS_SUN) ? filtered(pixel, plane, own.r, sunRadius, turn) : 1.0;
+    imageStore(denoisedOut, pixel, vec4(sun));
 }
 
 shared uint groupSettles;

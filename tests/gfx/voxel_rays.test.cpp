@@ -232,7 +232,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "disc directions stay inside the disc and cosine ones above the surface", "[rays]"
+    "disc directions stay inside the disc", "[rays]"
 ) {
     const vec3f axis       = math::normalize(vec3f{0.3F, 0.8F, -0.5F});
     const float32 radius   = 0.0175F;
@@ -247,10 +247,6 @@ TEST_CASE(
             const vec3f disc = gfx::disc_direction(axis, boundary, xi);
             CHECK(math::length(disc) == Approx(1.0F).margin(1.0e-4F));
             CHECK(math::dot(disc, axis) >= boundary - 1.0e-5F);
-
-            const vec3f bounce = gfx::cosine_direction(axis, xi);
-            CHECK(math::length(bounce) == Approx(1.0F).margin(1.0e-4F));
-            CHECK(math::dot(bounce, axis) >= 0.0F);
         }
     }
 }
@@ -283,35 +279,6 @@ TEST_CASE(
             CHECK(gfx::sun_traced_side(row, frame + 1) != side);
         }
     }
-}
-
-TEST_CASE(
-    "ambient rays visit every pixel of a two by two block in four frames", "[rays]"
-) {
-    const vec2<uint32> extent{9, 7};
-    const vec2<uint32> cells = gfx::ambient_extent_of(extent);
-    CHECK(cells.x == 5);
-    CHECK(cells.y == 4);
-
-    std::set<std::pair<int32, int32>> seen;
-    for (uint32 frame = 0; frame < 4; ++frame) {
-        const vec2i pixel = gfx::ambient_pixel_of(vec2i{1, 2}, frame, extent);
-        seen.insert({pixel.x, pixel.y});
-    }
-    CHECK(seen.size() == 4);
-
-    const vec2i clamped = gfx::ambient_pixel_of(vec2i{4, 3}, 1, extent);
-    CHECK(clamped.x == 8);
-    CHECK(clamped.y == 6);
-}
-
-TEST_CASE(
-    "default rays trace the sun and leave ambient occlusion to voxel corners", "[rays]"
-) {
-    const gfx::ray_settings settings;
-    const gfx::ray_frame steady{.key_light_lit = true};
-    CHECK((gfx::voxel_rays_flags(settings, steady) & gfx::ray_flags::sun) != 0);
-    CHECK((gfx::voxel_rays_flags(settings, steady) & gfx::ray_flags::ambient) == 0);
 }
 
 TEST_CASE(
@@ -355,7 +322,6 @@ TEST_CASE(
     "the ray push carries the frame, flags, light and reaches", "[rays]"
 ) {
     gfx::ray_settings settings;
-    settings.ambient_rays   = true;
     settings.history_frames = 1000;
 
     const gfx::ray_frame frame{
@@ -368,13 +334,11 @@ TEST_CASE(
     CHECK(push.extent.y == 360);
     CHECK(push.extent.z == 9);
     CHECK(
-        push.extent.w ==
-        (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::ambient |
-         gfx::ray_flags::fresh)
+        push.extent.w == (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::fresh)
     );
     CHECK(push.light.w == Approx(std::cos(settings.sun_disc_radius)));
     CHECK(push.reach.x == Approx(settings.sun_reach));
-    CHECK(push.reach.y == Approx(settings.ao_reach));
+    CHECK(push.reach.y == Approx(0.0F));
     CHECK(push.reach.z == Approx(static_cast<float32>(gfx::most_history_frames)));
     CHECK(push.reach.w == Approx(2.0F * std::tan(settings.sun_disc_radius)));
 }

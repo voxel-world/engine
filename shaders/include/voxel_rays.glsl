@@ -83,36 +83,12 @@ vec3 discDirection(vec3 axis, float cosRadius, vec2 xi) {
     return voxelRayBasis(axis) * vec3(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
 }
 
-vec3 cosineDirection(vec3 normal, vec2 xi) {
-    float radius = sqrt(xi.x);
-    float phi    = VOXEL_RAY_TAU * xi.y;
-    float up     = sqrt(max(1.0 - xi.x, 0.0));
-    return voxelRayBasis(normal) * vec3(cos(phi) * radius, sin(phi) * radius, up);
-}
-
 float interleavedGradient(vec2 pixel) {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
-uvec2 rayHash(uvec2 seed) {
-    uvec2 v  = (seed * 1664525u) + 1013904223u;
-    v.x     += v.y * 1664525u;
-    v.y     += v.x * 1664525u;
-    v       ^= v >> 16u;
-    v.x     += v.y * 1664525u;
-    v.y     += v.x * 1664525u;
-    v       ^= v >> 16u;
-    return v;
-}
-
 vec2 raySequence(uint frame) {
     return fract(vec2(0.7548776662, 0.5698402910) * float(frame & 4095u));
-}
-
-vec2 cellNoise(ivec2 cell, uint frame, uint dimension) {
-    uvec2 hashed = rayHash(uvec2(cell) + uvec2(dimension * 7919u, dimension * 104729u));
-    vec2 own     = vec2(hashed >> 8u) / 16777216.0;
-    return fract(own + raySequence(frame));
 }
 
 vec2 rayNoise(ivec2 pixel, uint frame, uint dimension) {

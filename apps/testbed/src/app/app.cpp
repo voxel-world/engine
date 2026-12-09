@@ -49,6 +49,7 @@ testbed_app::testbed_app(
     renderer.get_bloom_settings().enabled =
         gfx::preset_of(quality_).bloom && !args.flag("--no-bloom");
     renderer.get_cluster_settings().enabled = !args.flag("--no-clusters");
+    renderer.get_ray_settings().sun_map     = !gfx::preset_of(quality_).sun_rays;
     renderer.set_frame_probe_enabled(args.flag("--pipeline-stats"));
 
     if (const auto occlusion = args.text("--occlusion")) {
@@ -127,14 +128,10 @@ testbed_app::testbed_app(
     }
 
     if (const auto rays = args.text("--rays")) {
-        if (*rays != "on" && *rays != "off" && *rays != "sun" && *rays != "ao") {
-            throw std::runtime_error(
-                std::format("--rays takes on, off, sun or ao, not '{}'", *rays)
-            );
+        if (*rays != "on" && *rays != "off" && *rays != "sun") {
+            throw std::runtime_error(std::format("--rays takes on, off or sun, not '{}'", *rays));
         }
-        auto& traced        = renderer.get_ray_settings();
-        traced.sun_shadows  = *rays == "on" || *rays == "sun";
-        traced.ambient_rays = *rays == "on" || *rays == "ao";
+        renderer.get_ray_settings().sun_shadows = *rays != "off";
     }
     if (const auto map = args.text("--sun-map")) {
         if (*map != "on" && *map != "off") {

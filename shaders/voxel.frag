@@ -86,12 +86,6 @@ vec3 cornersFromOccupancy() {
     if (weight <= 0.0) {
         return vec3(0.0);
     }
-    vec3 inside      = clamp((CORNER_REACH - fromEye) / CORNER_FADE, 0.0, 1.0);
-    bool raysShade   = ubo.shading_skips.y != 0u && (inside.x * inside.y * inside.z) >= 1.0;
-    if (raysShade && !wantsExposure) {
-        return vec3(0.0, 0.0, weight);
-    }
-
     ivec3 host = (ubo.occupancy_base.xyz << OCCUPANCY_CHUNK_SHIFT) +
                  ivec3(floor(fragGridPos - (0.5 * vec3(outward))));
     if (!occupancyKnows(host >> OCCUPANCY_CHUNK_SHIFT, 0)) {
@@ -106,7 +100,7 @@ vec3 cornersFromOccupancy() {
     if ((ahead.packed & occupancyLayerBits(front[axis], axis)) != 0u) {
         uint around = occupancyPatch(ahead, front[axis], axis);
         frontWalls = wallsOf(around);
-        occlusion  = raysShade ? 0.0 : cornersAcross(around, at);
+        occlusion  = cornersAcross(around, at);
     }
 
     float exposure = 0.0;

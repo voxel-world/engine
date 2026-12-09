@@ -46,15 +46,16 @@ private:
         buffers,
         world,
         animation,
-        view,
-        lighting,
-        lights,
-        fog,
+        frame,
+        sun,
+        ambient,
+        local_light,
+        post,
         lod,
     };
 
     static constexpr std::size_t panel_count          = static_cast<std::size_t>(panel::lod) + 1;
-    static constexpr std::size_t first_settings_panel = static_cast<std::size_t>(panel::view);
+    static constexpr std::size_t first_settings_panel = static_cast<std::size_t>(panel::frame);
 
     static constexpr std::array<const char*, panel_count> panel_names{
         "Systems",
@@ -62,10 +63,11 @@ private:
         "Buffers",
         "World",
         "Animation",
-        "View",
-        "Lighting",
-        "Lights",
-        "Fog",
+        "Frame",
+        "Sun",
+        "Ambient",
+        "Local light",
+        "Post",
         "LOD",
     };
 
@@ -75,10 +77,11 @@ private:
         "Debug Tool - Buffers",
         "Debug Tool - World",
         "Debug Tool - Animation",
-        "Debug Tool - View",
-        "Debug Tool - Lighting",
-        "Debug Tool - Lights",
-        "Debug Tool - Fog",
+        "Debug Tool - Frame",
+        "Debug Tool - Sun",
+        "Debug Tool - Ambient",
+        "Debug Tool - Local light",
+        "Debug Tool - Post",
         "Debug Tool - LOD",
     };
 
@@ -101,10 +104,11 @@ private:
     auto render_animation_event_log_() -> void;
     auto collect_animation_events_(float32 delta_time) -> void;
 
-    auto render_view_panel() -> void;
-    auto render_lighting_panel() -> void;
-    auto render_lights_panel() -> void;
-    auto render_fog_panel() -> void;
+    auto render_frame_panel() -> void;
+    auto render_sun_panel() -> void;
+    auto render_ambient_panel() -> void;
+    auto render_local_light_panel() -> void;
+    auto render_post_panel() -> void;
     auto render_lod_panel() -> void;
 
     engine_type* engine_;

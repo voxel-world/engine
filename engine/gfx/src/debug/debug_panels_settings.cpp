@@ -34,7 +34,7 @@ auto drag_uint(
 
 }  // namespace
 
-auto debug_window::render_view_panel() -> void {
+auto debug_window::render_frame_panel() -> void {
     auto& renderer = engine_->get_renderer();
 
     ImGui::TextUnformatted("mode");
@@ -64,185 +64,67 @@ auto debug_window::render_view_panel() -> void {
         ImGui::EndCombo();
     }
 
-    ImGui::PopItemWidth();
-
-    ImGui::Checkbox("colliders", &show_colliders_);
-
-    static constexpr std::array<const char*, 3> occlusion_names{"off", "on", "check"};
-    auto occlusion = static_cast<int32>(renderer.get_occlusion_settings().mode);
+    constexpr std::array scales{1.0F, 0.85F, 0.75F, 0.67F, 0.5F};
+    const float32 scale = renderer.get_render_scale();
+    int32 chosen        = 0;
+    for (std::size_t index = 0; index < scales.size(); ++index) {
+        if (std::abs(scales[index] - scale) < 0.005F) {
+            chosen = static_cast<int32>(index);
+        }
+    }
+    static constexpr std::array<const char*, scales.size()> scale_names{
+        "100%", "85%", "75%", "67%", "50%"
+    };
     if (ImGui::Combo(
-            "occlusion",
-            &occlusion,
-            occlusion_names.data(),
-            static_cast<int32>(occlusion_names.size())
+            "render scale", &chosen, scale_names.data(), static_cast<int32>(scale_names.size())
         )) {
-        renderer.get_occlusion_settings().mode = static_cast<occlusion_mode>(occlusion);
+        renderer.set_render_scale(scales[static_cast<std::size_t>(chosen)]);
     }
 
-    bool chunk_cull = renderer.is_chunk_cull_enabled();
-    if (ImGui::Checkbox("chunk cull", &chunk_cull)) {
-        renderer.set_chunk_cull_enabled(chunk_cull);
-    }
+    auto& taa = renderer.get_taa_settings();
+    ImGui::Checkbox("temporal AA", &taa.enabled);
 
-    auto present = renderer.get_present_settings();
-    ImGui::PushItemWidth(item_width);
-    if (ImGui::BeginCombo(
-            "present", present_pace_names[static_cast<std::size_t>(present.pace)].data()
-        )) {
-        for (std::size_t i = 0; i < present_pace_names.size(); ++i) {
-            const bool selected = i == static_cast<std::size_t>(present.pace);
-            if (ImGui::Selectable(present_pace_names[i].data(), selected)) {
-                present.pace = static_cast<present_pace>(i);
-                renderer.set_present_settings(present);
-            }
-        }
-        ImGui::EndCombo();
-    }
-    if (present.pace == present_pace::capped &&
-        ImGui::DragFloat("frames a second", &present.capped_hz, 1.0f, 30.0f, 2000.0f, "%.0f")) {
-        renderer.set_present_settings(present);
-    }
-    ImGui::PopItemWidth();
-}
-
-auto debug_window::render_lighting_panel() -> void {
-    auto& renderer = engine_->get_renderer();
-    ImGui::PushItemWidth(item_width);
-
-    if (ImGui::TreeNode("Sun")) {
-        auto& sun = renderer.get_directional_light_settings();
-
-        ImGui::TextDisabled("the app may drive these every frame");
-
-        if (ImGui::DragFloat3("direction", &sun.direction.x, 0.01f, -1.0f, 1.0f, "%.2f")) {
-            if (math::length(sun.direction) > 0.0f) {
-                sun.direction = math::normalize(sun.direction);
-            }
-        }
-        ImGui::ColorEdit3("colour", &sun.color.x);
-        ImGui::SliderFloat("intensity", &sun.intensity, 0.0f, 4.0f, "%.2f");
-
-        ImGui::SliderFloat("wrap", &sun.wrap, 0.0f, 1.0f, "%.2f");
-
-        if (reset_button("reset##sun")) {
-            sun = directional_light_settings{};
-        }
-        ImGui::TreePop();
-    }
-
-    if (ImGui::TreeNode("Ambient")) {
-        auto& ambient = renderer.get_ambient_settings();
-
-        ImGui::SliderFloat("strength", &ambient.strength, 0.0f, 2.0f, "%.2f");
-        ImGui::ColorEdit3("sky", &ambient.sky.x);
-        ImGui::ColorEdit3("ground", &ambient.ground.x);
-        ImGui::ColorEdit3("cave", &ambient.cave.x);
-
-        ImGui::SliderFloat("ao strength", &ambient.ao_strength, 0.0f, 1.0f, "%.2f");
-        ImGui::SliderFloat("ao curve", &ambient.ao_curve, 0.25f, 4.0f, "%.2f");
-
-        ImGui::SliderFloat("convex strength", &ambient.convex_strength, 0.0f, 1.0f, "%.2f");
-        ImGui::SliderFloat("convex curve", &ambient.convex_curve, 0.25f, 4.0f, "%.2f");
-
-        ImGui::SliderFloat("sky curve", &ambient.sky_curve, 0.25f, 4.0f, "%.2f");
-
-        ImGui::SliderFloat("sun curve", &ambient.sun_curve, 0.25f, 8.0f, "%.2f");
-
-        if (reset_button("reset##ambient")) {
-            ambient = ambient_settings{};
-        }
-        ImGui::TreePop();
-    }
-
-    if (ImGui::TreeNode("Block light")) {
-        auto& lamp = renderer.get_block_light_settings();
-
-        ImGui::ColorEdit3("colour", &lamp.color.x);
-        ImGui::SliderFloat("intensity", &lamp.intensity, 0.0f, 4.0f, "%.2f");
-
-        ImGui::SliderFloat("curve", &lamp.curve, 0.25f, 4.0f, "%.2f");
-
-        ImGui::SliderFloat("glow", &lamp.glow, 0.0f, 3.0f, "%.2f");
-        ImGui::SliderFloat("lamp colour saturation", &lamp.tint_saturation, 0.0f, 1.0f, "%.2f");
-
-        if (reset_button("reset##lamp")) {
-            lamp = block_light_settings{};
-        }
-        ImGui::TreePop();
-    }
-
-    if (ImGui::TreeNode("Blob shadows")) {
-        ImGui::SliderFloat("strength", &renderer.get_blob_strength(), 0.0f, 1.0f, "%.2f");
-        ImGui::TreePop();
-    }
-
-    if (ImGui::TreeNode("Tonemap")) {
-        auto& tonemap = renderer.get_tonemap_settings();
-
-        ImGui::SliderFloat("exposure", &tonemap.exposure, 0.1f, 4.0f, "%.2f");
-        ImGui::SliderFloat("white point", &tonemap.white_point, 0.25f, 4.0f, "%.2f");
-
-        if (reset_button("reset##tonemap")) {
-            tonemap = tonemap_settings{};
-        }
-        ImGui::TreePop();
-    }
-
-    if (ImGui::TreeNode("Temporal AA")) {
-        auto& taa = renderer.get_taa_settings();
-
-        ImGui::Checkbox("enabled##taa", &taa.enabled);
-        ImGui::SliderFloat("history##taa", &taa.history_weight, 0.0f, 0.98f, "%.2f");
-
-        constexpr std::array scales{1.0F, 0.85F, 0.75F, 0.67F, 0.5F};
-        const float32 scale = renderer.get_render_scale();
-        int32 chosen        = 0;
-        for (std::size_t index = 0; index < scales.size(); ++index) {
-            if (std::abs(scales[index] - scale) < 0.005F) {
-                chosen = static_cast<int32>(index);
-            }
-        }
-        if (ImGui::Combo("render scale##taa", &chosen, "100%\0" "85%\0" "75%\0" "67%\0" "50%\0")) {
-            renderer.set_render_scale(scales[static_cast<std::size_t>(chosen)]);
-        }
-
-        if (reset_button("reset##taa")) {
+    if (ImGui::TreeNode("advanced##frame")) {
+        ImGui::SliderFloat("TAA history", &taa.history_weight, 0.0f, 0.98f, "%.2f");
+        if (reset_button("reset TAA")) {
             taa = taa_settings{};
         }
-        ImGui::TreePop();
-    }
 
-    if (ImGui::TreeNode("Voxel rays")) {
-        auto& rays = renderer.get_ray_settings();
+        ImGui::Spacing();
+        ImGui::Checkbox("colliders", &show_colliders_);
 
-        ImGui::Checkbox("sun shadows##rays", &rays.sun_shadows);
-        ImGui::Checkbox("ambient rays##rays", &rays.ambient_rays);
-        ImGui::Checkbox("sun map##rays", &rays.sun_map);
-        ImGui::Checkbox("raw rays##rays", &rays.show_raw);
-        ImGui::SliderFloat("sun disc##rays", &rays.sun_disc_radius, 0.0f, 0.1f, "%.4f rad");
-        ImGui::SliderFloat("sun reach##rays", &rays.sun_reach, 16.0f, 1024.0f, "%.0f");
-        ImGui::SliderFloat("ao reach##rays", &rays.ao_reach, 1.0f, 16.0f, "%.1f");
-        ImGui::SliderFloat("ao strength##rays", &rays.ao_strength, 0.0f, 1.0f, "%.2f");
-
-        int32 frames = static_cast<int32>(rays.history_frames);
-        if (ImGui::SliderInt("history##rays", &frames, 1, 64)) {
-            rays.history_frames = static_cast<uint32>(frames);
+        static constexpr std::array<const char*, 3> occlusion_names{"off", "on", "check"};
+        auto occlusion = static_cast<int32>(renderer.get_occlusion_settings().mode);
+        if (ImGui::Combo(
+                "occlusion",
+                &occlusion,
+                occlusion_names.data(),
+                static_cast<int32>(occlusion_names.size())
+            )) {
+            renderer.get_occlusion_settings().mode = static_cast<occlusion_mode>(occlusion);
         }
 
-        if (reset_button("reset##rays")) {
-            rays = ray_settings{};
+        bool chunk_cull = renderer.is_chunk_cull_enabled();
+        if (ImGui::Checkbox("chunk cull", &chunk_cull)) {
+            renderer.set_chunk_cull_enabled(chunk_cull);
         }
-        ImGui::TreePop();
-    }
 
-    if (ImGui::TreeNode("Bloom")) {
-        auto& bloom = renderer.get_bloom_settings();
-
-        ImGui::Checkbox("enabled##bloom", &bloom.enabled);
-        ImGui::SliderFloat("intensity##bloom", &bloom.intensity, 0.0f, 3.0f, "%.2f");
-
-        if (reset_button("reset##bloom")) {
-            bloom = bloom_settings{};
+        auto present = renderer.get_present_settings();
+        if (ImGui::BeginCombo(
+                "present", present_pace_names[static_cast<std::size_t>(present.pace)].data()
+            )) {
+            for (std::size_t i = 0; i < present_pace_names.size(); ++i) {
+                const bool selected = i == static_cast<std::size_t>(present.pace);
+                if (ImGui::Selectable(present_pace_names[i].data(), selected)) {
+                    present.pace = static_cast<present_pace>(i);
+                    renderer.set_present_settings(present);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        if (present.pace == present_pace::capped &&
+            ImGui::DragFloat("frames a second", &present.capped_hz, 1.0f, 30.0f, 2000.0f, "%.0f")) {
+            renderer.set_present_settings(present);
         }
         ImGui::TreePop();
     }
@@ -250,27 +132,138 @@ auto debug_window::render_lighting_panel() -> void {
     ImGui::PopItemWidth();
 }
 
-auto debug_window::render_lights_panel() -> void {
+auto debug_window::render_sun_panel() -> void {
     auto& renderer = engine_->get_renderer();
-    auto& clusters = renderer.get_cluster_settings();
+    auto& sun      = renderer.get_directional_light_settings();
+    auto& rays     = renderer.get_ray_settings();
+    auto& map      = renderer.get_sun_map_settings();
     ImGui::PushItemWidth(item_width);
 
-    ImGui::Checkbox("clustered", &clusters.enabled);
+    ImGui::TextDisabled("the app may drive the light every frame");
+    if (ImGui::DragFloat3("direction", &sun.direction.x, 0.01f, -1.0f, 1.0f, "%.2f")) {
+        if (math::length(sun.direction) > 0.0f) {
+            sun.direction = math::normalize(sun.direction);
+        }
+    }
+    ImGui::ColorEdit3("colour", &sun.color.x);
+    ImGui::SliderFloat("intensity", &sun.intensity, 0.0f, 4.0f, "%.2f");
+    ImGui::SliderFloat("wrap", &sun.wrap, 0.0f, 1.0f, "%.2f");
 
-    drag_uint("tile size", clusters.tile_size, 8, 128);
-    drag_uint("slices", clusters.slices, 1, 64);
-    drag_uint("blob cap", clusters.blob_cap, 1, 64);
+    ImGui::SeparatorText("shadows");
+    int32 shadows = !rays.sun_shadows ? 0 : (rays.sun_map ? 1 : 2);
+    ImGui::RadioButton("off", &shadows, 0);
+    ImGui::SameLine();
+    ImGui::RadioButton("map", &shadows, 1);
+    ImGui::SameLine();
+    ImGui::RadioButton("rays", &shadows, 2);
+    rays.sun_shadows = shadows != 0;
+    rays.sun_map     = shadows != 2;
+    ImGui::SliderFloat("sun disc", &rays.sun_disc_radius, 0.0f, 0.1f, "%.4f rad");
+    ImGui::SliderFloat("reach", &rays.sun_reach, 16.0f, 1024.0f, "%.0f");
 
-    const auto grid = renderer.get_cluster_grid(engine_->get_camera());
+    if (ImGui::TreeNode("advanced##sun")) {
+        drag_uint("map rebuild frames", map.frames, 1, 64);
+        ImGui::SliderFloat("map blocker search", &map.search, 0.0f, 8.0f, "%.2f");
+        ImGui::SliderFloat("map sharpest", &map.sharpest, 0.0f, 2.0f, "%.2f");
+        drag_uint("ray history", rays.history_frames, 1, 64);
+        ImGui::Checkbox("raw rays", &rays.show_raw);
+        ImGui::TreePop();
+    }
+
+    if (reset_button("reset##sun")) {
+        sun  = directional_light_settings{};
+        rays = ray_settings{};
+        map  = sun_map_settings{};
+    }
+
+    ImGui::PopItemWidth();
+}
+
+auto debug_window::render_ambient_panel() -> void {
+    auto& ambient = engine_->get_renderer().get_ambient_settings();
+    ImGui::PushItemWidth(item_width);
+
+    ImGui::SliderFloat("strength", &ambient.strength, 0.0f, 2.0f, "%.2f");
+    ImGui::ColorEdit3("sky", &ambient.sky.x);
+    ImGui::ColorEdit3("ground", &ambient.ground.x);
+    ImGui::ColorEdit3("cave", &ambient.cave.x);
+
+    ImGui::SeparatorText("corners");
+    ImGui::SliderFloat("ao strength", &ambient.ao_strength, 0.0f, 1.0f, "%.2f");
+    ImGui::SliderFloat("convex strength", &ambient.convex_strength, 0.0f, 1.0f, "%.2f");
+
+    if (ImGui::TreeNode("advanced##ambient")) {
+        ImGui::SliderFloat("ao curve", &ambient.ao_curve, 0.25f, 4.0f, "%.2f");
+        ImGui::SliderFloat("convex curve", &ambient.convex_curve, 0.25f, 4.0f, "%.2f");
+        ImGui::SliderFloat("sky curve", &ambient.sky_curve, 0.25f, 4.0f, "%.2f");
+        ImGui::SliderFloat("sun curve", &ambient.sun_curve, 0.25f, 8.0f, "%.2f");
+        ImGui::TreePop();
+    }
+
+    if (reset_button("reset##ambient")) {
+        ambient = ambient_settings{};
+    }
+
+    ImGui::PopItemWidth();
+}
+
+auto debug_window::render_local_light_panel() -> void {
+    auto& renderer = engine_->get_renderer();
+    ImGui::PushItemWidth(item_width);
+
+    ImGui::SeparatorText("block light");
+    auto& lamp = renderer.get_block_light_settings();
+    ImGui::ColorEdit3("colour", &lamp.color.x);
+    ImGui::SliderFloat("intensity", &lamp.intensity, 0.0f, 4.0f, "%.2f");
+    ImGui::SliderFloat("curve", &lamp.curve, 0.25f, 4.0f, "%.2f");
+    ImGui::SliderFloat("glow", &lamp.glow, 0.0f, 3.0f, "%.2f");
+    ImGui::SliderFloat("lamp colour saturation", &lamp.tint_saturation, 0.0f, 1.0f, "%.2f");
+    if (reset_button("reset##lamp")) {
+        lamp = block_light_settings{};
+    }
+
+    ImGui::SeparatorText("point lights");
+    auto& points = renderer.get_point_light_settings();
+    int shadows  = static_cast<int>(points.shadows.mode);
+    if (ImGui::Combo("shadows", &shadows, "rays\0maps\0check\0")) {
+        points.shadows.mode = static_cast<light_shadow_mode>(shadows);
+    }
+    int capacity = static_cast<int>(points.capacity);
+    if (ImGui::SliderInt("capacity", &capacity, 1, static_cast<int>(point_light_capacity))) {
+        points.capacity = static_cast<uint32>(capacity);
+    }
+    const point_light_stats chosen = renderer.get_point_light_stats();
+    const light_tile_stats tiles   = renderer.get_light_tile_stats();
     ImGui::Text(
-        "%u x %u x %u, %u clusters",
-        grid.tiles_x(),
-        grid.tiles_y(),
-        clusters.slices,
-        grid.cluster_count()
+        "placed %u, in view %u, chosen %u, over %u",
+        chosen.considered,
+        chosen.visible,
+        chosen.selected,
+        chosen.overflow
+    );
+    ImGui::Text(
+        "tiles %u of %u lit, at most %u a tile, rays %llu",
+        tiles.lit_tiles,
+        tiles.tiles,
+        tiles.most,
+        static_cast<unsigned long long>(tiles.rays)
     );
 
-    if (ImGui::TreeNode("Light sources")) {
+    if (ImGui::TreeNode("advanced##points")) {
+        bool tiled = points.mode == local_light_mode::tiles;
+        if (ImGui::Checkbox("tiled point lights", &tiled)) {
+            points.mode = tiled ? local_light_mode::tiles : local_light_mode::reservoir;
+        }
+        int most_rays = static_cast<int>(points.max_rays);
+        if (ImGui::SliderInt(
+                "rays a pixel (0 all)", &most_rays, 0, static_cast<int>(light_most_traced)
+            )) {
+            points.max_rays = static_cast<uint32>(most_rays);
+        }
+        ImGui::Checkbox("half-resolution shadows", &points.half_resolution);
+        ImGui::SliderFloat("shadow texel", &points.shadows.texel, 0.0625F, 1.0F, "%.3f");
+        ImGui::SliderFloat("faintest", &points.min_contribution, 0.0F, 0.05F, "%.4f");
+
         const static_emitter_stats emitters = renderer.get_static_emitter_stats();
         ImGui::Text(
             "emitter faces %u, nodes %u in %u lit of %u chunks",
@@ -297,44 +290,26 @@ auto debug_window::render_lights_panel() -> void {
         ImGui::Text(
             "candidate pages %u, past the limit %u", candidates.pages, candidates.overflowed
         );
+        ImGui::TreePop();
+    }
 
-        auto& points = renderer.get_point_light_settings();
-        bool tiled   = points.mode == local_light_mode::tiles;
-        if (ImGui::Checkbox("tiled point lights", &tiled)) {
-            points.mode = tiled ? local_light_mode::tiles : local_light_mode::reservoir;
-        }
-        int capacity = static_cast<int>(points.capacity);
-        if (ImGui::SliderInt("capacity", &capacity, 1, static_cast<int>(point_light_capacity))) {
-            points.capacity = static_cast<uint32>(capacity);
-        }
-        int most_rays = static_cast<int>(points.max_rays);
-        if (ImGui::SliderInt(
-                "rays a pixel (0 all)", &most_rays, 0, static_cast<int>(light_most_traced)
-            )) {
-            points.max_rays = static_cast<uint32>(most_rays);
-        }
-        ImGui::Checkbox("half-resolution shadows", &points.half_resolution);
-        int shadows = static_cast<int>(points.shadows.mode);
-        if (ImGui::Combo("shadows", &shadows, "rays\0maps\0check\0")) {
-            points.shadows.mode = static_cast<light_shadow_mode>(shadows);
-        }
-        ImGui::SliderFloat("shadow texel", &points.shadows.texel, 0.0625F, 1.0F, "%.3f");
-        ImGui::SliderFloat("faintest", &points.min_contribution, 0.0F, 0.05F, "%.4f");
-        const point_light_stats chosen = renderer.get_point_light_stats();
-        const light_tile_stats tiles   = renderer.get_light_tile_stats();
+    ImGui::SeparatorText("blob shadows");
+    ImGui::SliderFloat("strength##blob", &renderer.get_blob_strength(), 0.0f, 1.0f, "%.2f");
+
+    if (ImGui::TreeNode("clusters")) {
+        auto& clusters = renderer.get_cluster_settings();
+        ImGui::Checkbox("clustered", &clusters.enabled);
+        drag_uint("tile size", clusters.tile_size, 8, 128);
+        drag_uint("slices", clusters.slices, 1, 64);
+        drag_uint("blob cap", clusters.blob_cap, 1, 64);
+
+        const auto grid = renderer.get_cluster_grid(engine_->get_camera());
         ImGui::Text(
-            "placed %u, in view %u, chosen %u, over %u",
-            chosen.considered,
-            chosen.visible,
-            chosen.selected,
-            chosen.overflow
-        );
-        ImGui::Text(
-            "tiles %u of %u lit, at most %u a tile, rays %llu",
-            tiles.lit_tiles,
-            tiles.tiles,
-            tiles.most,
-            static_cast<unsigned long long>(tiles.rays)
+            "%u x %u x %u, %u clusters",
+            grid.tiles_x(),
+            grid.tiles_y(),
+            clusters.slices,
+            grid.cluster_count()
         );
         ImGui::TreePop();
     }
@@ -342,15 +317,32 @@ auto debug_window::render_lights_panel() -> void {
     ImGui::PopItemWidth();
 }
 
-auto debug_window::render_fog_panel() -> void {
-    auto& fog = engine_->get_renderer().get_fog_settings();
+auto debug_window::render_post_panel() -> void {
+    auto& renderer = engine_->get_renderer();
     ImGui::PushItemWidth(item_width);
 
-    ImGui::Checkbox("enabled", &fog.enabled);
-    ImGui::ColorEdit3("colour", &fog.color.x);
-    ImGui::SliderFloat("near", &fog.near_distance, 0.0f, 4096.0f, "%.0f");
-    ImGui::SliderFloat("far", &fog.far_distance, 0.0f, 8192.0f, "%.0f");
+    ImGui::SeparatorText("tonemap");
+    auto& tonemap = renderer.get_tonemap_settings();
+    ImGui::SliderFloat("exposure", &tonemap.exposure, 0.1f, 4.0f, "%.2f");
+    ImGui::SliderFloat("white point", &tonemap.white_point, 0.25f, 4.0f, "%.2f");
+    if (reset_button("reset##tonemap")) {
+        tonemap = tonemap_settings{};
+    }
 
+    ImGui::SeparatorText("bloom");
+    auto& bloom = renderer.get_bloom_settings();
+    ImGui::Checkbox("enabled##bloom", &bloom.enabled);
+    ImGui::SliderFloat("intensity##bloom", &bloom.intensity, 0.0f, 3.0f, "%.2f");
+    if (reset_button("reset##bloom")) {
+        bloom = bloom_settings{};
+    }
+
+    ImGui::SeparatorText("fog");
+    auto& fog = renderer.get_fog_settings();
+    ImGui::Checkbox("enabled##fog", &fog.enabled);
+    ImGui::ColorEdit3("colour##fog", &fog.color.x);
+    ImGui::SliderFloat("near##fog", &fog.near_distance, 0.0f, 4096.0f, "%.0f");
+    ImGui::SliderFloat("far##fog", &fog.far_distance, 0.0f, 8192.0f, "%.0f");
     if (reset_button("reset##fog")) {
         fog = fog_settings{};
     }

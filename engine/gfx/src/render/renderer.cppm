@@ -98,12 +98,9 @@ public:
     }
     [[nodiscard]] auto get_rays_name() const -> std::string_view {
         if (ray_settings_.sun_shadows) {
-            if (ray_settings_.ambient_rays) {
-                return "sun+ao";
-            }
             return ray_settings_.sun_map ? "sun-map" : "sun";
         }
-        return ray_settings_.ambient_rays ? "ao" : "none";
+        return "none";
     }
     [[nodiscard]] static constexpr auto get_frames_in_flight() -> uint32 {
         return static_cast<uint32>(frames_in_flight);
@@ -174,6 +171,9 @@ public:
 
     [[nodiscard]] auto get_occlusion_settings() -> occlusion_settings& {
         return occlusion_settings_;
+    }
+    [[nodiscard]] auto get_sun_map_settings() -> sun_map_settings& {
+        return sun_map_settings_;
     }
 
     auto set_frame_probe_enabled(
@@ -380,7 +380,7 @@ private:
     vk::Format swapchain_image_format_ = vk::Format::eUndefined;
     vk::Extent2D swapchain_extent_{};
     vk::Extent2D render_extent_{};
-    float32 render_scale_ = 1.0F;
+    float32 render_scale_            = 1.0F;
     vk::PresentModeKHR present_mode_ = vk::PresentModeKHR::eFifo;
     present_settings present_;
     std::vector<vk::ImageView> swapchain_image_views_;
@@ -418,7 +418,6 @@ private:
     image_handle lit_target_;
     std::array<image_handle, temporal_aa::history_count> history_targets_{};
     image_handle traced_sun_target_;
-    image_handle traced_ambient_target_;
     std::array<image_handle, voxel_rays::history_count> ray_history_targets_{};
     std::array<image_handle, voxel_rays::history_count> ray_depth_targets_{};
     image_handle ray_light_target_;

@@ -334,12 +334,11 @@
   в `engine/gfx/src/resource/occupancy_layout.cppm`; обход внутри — тот же
   `march_occupancy`.
 - **GLSL:** `shaders/include/voxel_rays.glsl` (`VoxelRay`, `VoxelHit`,
-  `voxelRayFrom`, `traceVoxelRay`, `discDirection`, `cosineDirection`, `rayNoise`) и
+  `voxelRayFrom`, `traceVoxelRay`, `discDirection`, `rayNoise`) и
   `shaders/include/voxel_ray_zone.glsl` (`voxelsFromWorld`, `voxelRayZone`,
   `VOXEL_RAY_REACH`, `VOXEL_RAY_FADE`). Включающий `voxel_rays.glsl` до него включает
   `frame_uniform.glsl`, `gbuffer.glsl` и `occupancy.glsl`; `voxel_ray_zone.glsl` нужен
-  только uniform. Их включают `sun_rays.comp`, `ao_rays.comp`, `ray_denoise.comp`, а
-  зону — ещё `lighting.comp`.
+  только uniform. Их включают `sun_rays.comp`, `ray_denoise.comp` и `lighting.comp`.
 - **Менять вместе:**
   - старт луча: подъём `0,02 + 2·10⁻⁴ · расстояние до глаза` вокселя вдоль нормали;
     у поверхности на сетке (`RAY_OFF_GRID` не стоит) и почти осевой нормали
@@ -348,19 +347,19 @@
     первые `1,5` вокселя пути — без этого лист затеняет сам себя;
   - зона лучей `(416, 480, 416)` с краем `(32, 16, 32)` вокселей от глаза — та же
     граница, что `CORNER_REACH`: дальше начинается LOD, грань которого не лежит на
-    тонкой занятости. Вне зоны тень берётся из кеша (`sunReach`), AO — 1;
+    тонкой занятости. Вне зоны тень берётся из кеша (`sunReach`);
   - луч начинает обход с уровня 0, за окном уровня 0 продолжает по грубым уровням;
     неизвестный чанк пуст (правило обхода), за последним уровнем — свет;
   - выборки: диск — равномерно по сферической шапке с косинусом радиуса
-    `push.light.w`; AO — по косинусу полусферы; базис `voxelRayBasis` ↔
+    `push.light.w`; базис `voxelRayBasis` ↔
     `voxel_ray_turned`.
 - **Модели:** с `VOXEL_RAYS_MODELS` (`sun_rays.comp`) `traceVoxelRay` после марша по
   миру ищет модели до точки попадания в мир (`traceModelRays`, раздел «Модели в
   лучах»); попадание в модель даёт `level` 0.
 - **Сторож:** тесты `[rays]` (`tests/gfx/voxel_rays.test.cpp`) — acne на ровной
   земле и ступенях, стены, потолок пещеры, переход на грубые уровни, неизвестный
-  чанк, качание, прижим к сетке, выборки, зона. Только C++: GLSL сверяют виды
-  `sun shadow` и `ray occlusion`.
+  чанк, качание, прижим к сетке, выборки, зона. Только C++: GLSL сверяет вид
+  `sun shadow`.
 - **Если разошлись:** полосы и пила на ступенях (acne), тень отстаёт от заслона на
   долю вокселя или свет протекает по линии контакта, листва в чёрных точках.
 
