@@ -80,7 +80,7 @@
 | Цель | Формат | Каналы |
 |---|---|---|
 | 0 albedo | `R8G8B8A8Srgb` | rgb — цвет вокселя, a — доля вспышки |
-| 1 normal | `A2B10G10R10Unorm` | rg — октаэдрическая нормаль 10+10 (ноль в коде 512, шаг 1/511), b — код состояния (`state`, младшие 6 бит) и биты стен перед гранью (`walls`, старшие 4 бита: +u, −u, +v, −v, оси грани `(axis+1)%3`, `(axis+2)%3`; пишет `voxel.frag`, читает `lighting.comp` для карты тени солнца), a — флаги старта луча `rayFlags` в двух битах (`/3`): `RAY_SWAYS` 1 — поверхность качается, `RAY_OFF_GRID` 2 — поверхность не лежит на сетке занятости: модель (`|fragInstanceLight.z| > 0,5` — со своим объёмом или без него), трава, маркер |
+| 1 normal | `A2B10G10R10Unorm` | rg — октаэдрическая нормаль 10+10 (ноль в коде 512, шаг 1/511), b — код состояния (`state`, 6 бит), a — флаги старта луча `rayFlags` в двух битах (`/3`): `RAY_SWAYS` 1 — поверхность качается, `RAY_OFF_GRID` 2 — поверхность не лежит на сетке занятости: модель (`|fragInstanceLight.z| > 0,5` — со своим объёмом или без него), трава, маркер |
 | 2 shading | `R8G8B8A8Unorm` | r — затенение углов, g — выпуклость (обе уже в степени `ao_curve`/`convex_curve`), b — свечение (`glow`), a — строка материала |
 | 3 motion | `R16G16Sfloat` | смещение пикселя за кадр в долях экрана: текущая позиция минус прошлая (`motionOf` в `shaders/include/motion.glsl`), без дрожания |
 | глубина | формат `find_depth_format` | обратный Z, очистка нулём; ноль — небо |
@@ -107,8 +107,7 @@
 | 4 | `static_emitter_set::get_set` кадра (`lighting_sets::emitters`) | `light_tree.glsl` с `LIGHT_TREE_SET 4` |
 | 5 | `light_candidates::get_read_set` (`lighting_sets::candidates`): 0 таблица страниц, 1 кандидаты | `light_candidates.glsl` с `LIGHT_CANDIDATES_SET 5` |
 | 6 | `light_map::get_set` | `skyTable`, `skyAtlas`, `blockTable`, `blockAtlas` (`light_field.glsl`) |
-| 7 | `sun_shadow_map::get_set` кадра (`lighting_sets::sun_map`) | `sun_map.glsl` с `SUN_MAP_SET 7` |
-| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — откуда тень в этом кадре (бит 0 лучевое солнце, 2 карта тени солнца — `lighting.comp` сам фильтрует карту в зоне лучей; бит 1 свободен; `trace_rays_` ↔ `LIGHT_SUN_RAYS`/`LIGHT_SUN_MAP`), `rays.x` не используется (0), `rays.y` — `bounce` поля блоков внутри зоны прямого света | `LightingPush` |
+| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — посчитаны ли лучи солнца в этом кадре (бит 0; остальные свободны; `trace_rays_` ↔ `LIGHT_SUN_RAYS`), `rays.x` не используется (0), `rays.y` — `bounce` поля блоков внутри зоны прямого света | `LightingPush` |
 
 Раскладки наборов 0, 2, 3, 4 и 6 видимы стадии compute; барьер `light_grid` после
 отсева ждёт и фрагментную, и вычислительную стадию.
@@ -180,32 +179,6 @@
 - **Если разошлись:** тень сдвинута или в полосах по пикселям, AO сеткой 2×2,
   шлейфы тени за движущейся камерой.
 
-
-## Карта тени солнца
-
-`sun_shadow_map` (`render/sun_shadow_map.cppm/.cpp`) ↔ `shaders/include/sun_map.glsl`,
-`sun_map_build.comp`. Тень по карте считает `lighting.comp` (`sunMapShadow`, набор 7).
-
-| Привязка | C++ | GLSL |
-|---|---|---|
-| 0 | uniform `gpu_sun_map_params` кадра: `shown`, `previous`, `building`, `models` (`gpu_sun_map_version`, по 128 байт; смещения 0, 128, 256, 384), `filter` (смещение 512: (разброс диска, радиус поиска в вокселях, наименьший радиус в текселях, номер кадра шума 0–63) | `SunMapParams`: `viewed[0]` — `shown`, `viewed[1]` — `previous` (`blur` вместо `filter` — слово занято в GLSL) |
-| 1 | образ R32F, массив из `sun_map_layers` = 9 слоёв (4 каскада × 2 версии и слой моделей), `eGeneral`, запись | `sunMapOut` (только с `SUN_MAP_WRITES`) |
-| 2 | тот же образ, nearest-сэмплер | `sunMapLayers` |
-| push сборки | `sun_map_job` (32 байта): `job.x` — тип `sun_map_jobs` (0 мир, 1 модели — прямоугольник объединения прошлого и нынешнего, вне моделей тексель пишется пустым), `.y` — каскад; `rect` — начало и размер в текселях | `SunMapJob` |
-
-`gpu_sun_map_version`: `toward.xyz` — направление на солнце, `.w` — старт марша t0 над
-якорем; `across`/`up.xyz` — ортонормированный базис плоскости, `across.w` — длина марша,
-`up.w` = 1 — версия готова (у `previous` — доля прежней версии при проявлении новой,
-`sun_map_schedule::fade_share`); `anchor.xyz` — воксель якоря, `.w` — первый слой версии;
-`cascades[i]` (4 каскада, тексель `sun_map_texels`: 1/16, 1/8, 1/4, 1/2) — начало сетки u, v, тексель, сторона (у слоя моделей `cascades[1]` —
-прямоугольник записи x0, y0, x1, y1). Тексель хранит t входа в воксель от якоря вдоль
-−L, нет заслона — −1e30 (`SUN_MAP_EMPTY`).
-
-- **Менять вместе:** `gpu_sun_map_version`, `gpu_sun_map_params`, `sun_map_job` ↔
-  `SunMapVersion`, `SunMapParams`, `SunMapJob`; константы каскадов и слоёв ↔ их чтение
-  в `sun_map.glsl`; биты `walls` ↔ `wallsOf` в `voxel.frag` и `SUN_WALL_*`.
-- **Сторож:** тесты `[sun-map]` — базис, привязка сетки к миру, расписание версий и
-  проявление новой, прямоугольник моделей, переход на полную пересборку; шейдеры сверяет вид `sun shadow`.
 
 ## Прямой свет
 

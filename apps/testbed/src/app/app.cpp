@@ -49,7 +49,6 @@ testbed_app::testbed_app(
     renderer.get_bloom_settings().enabled =
         gfx::preset_of(quality_).bloom && !args.flag("--no-bloom");
     renderer.get_cluster_settings().enabled = !args.flag("--no-clusters");
-    renderer.get_ray_settings().sun_map     = !gfx::preset_of(quality_).sun_rays;
     renderer.set_frame_probe_enabled(args.flag("--pipeline-stats"));
 
     if (const auto occlusion = args.text("--occlusion")) {
@@ -132,12 +131,6 @@ testbed_app::testbed_app(
             throw std::runtime_error(std::format("--rays takes on, off or sun, not '{}'", *rays));
         }
         renderer.get_ray_settings().sun_shadows = *rays != "off";
-    }
-    if (const auto map = args.text("--sun-map")) {
-        if (*map != "on" && *map != "off") {
-            throw std::runtime_error(std::format("--sun-map takes on or off, not '{}'", *map));
-        }
-        renderer.get_ray_settings().sun_map = *map == "on";
     }
     if (args.text("--sun-reach")) {
         renderer.get_ray_settings().sun_reach = args.real("--sun-reach", 384.0F);

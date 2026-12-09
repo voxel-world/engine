@@ -136,7 +136,6 @@ auto debug_window::render_sun_panel() -> void {
     auto& renderer = engine_->get_renderer();
     auto& sun      = renderer.get_directional_light_settings();
     auto& rays     = renderer.get_ray_settings();
-    auto& map      = renderer.get_sun_map_settings();
     ImGui::PushItemWidth(item_width);
 
     ImGui::TextDisabled("the app may drive the light every frame");
@@ -150,21 +149,11 @@ auto debug_window::render_sun_panel() -> void {
     ImGui::SliderFloat("wrap", &sun.wrap, 0.0f, 1.0f, "%.2f");
 
     ImGui::SeparatorText("shadows");
-    int32 shadows = !rays.sun_shadows ? 0 : (rays.sun_map ? 1 : 2);
-    ImGui::RadioButton("off", &shadows, 0);
-    ImGui::SameLine();
-    ImGui::RadioButton("map", &shadows, 1);
-    ImGui::SameLine();
-    ImGui::RadioButton("rays", &shadows, 2);
-    rays.sun_shadows = shadows != 0;
-    rays.sun_map     = shadows != 2;
+    ImGui::Checkbox("ray shadows", &rays.sun_shadows);
     ImGui::SliderFloat("sun disc", &rays.sun_disc_radius, 0.0f, 0.1f, "%.4f rad");
     ImGui::SliderFloat("reach", &rays.sun_reach, 16.0f, 1024.0f, "%.0f");
 
     if (ImGui::TreeNode("advanced##sun")) {
-        drag_uint("map rebuild frames", map.frames, 1, 64);
-        ImGui::SliderFloat("map blocker search", &map.search, 0.0f, 8.0f, "%.2f");
-        ImGui::SliderFloat("map sharpest", &map.sharpest, 0.0f, 2.0f, "%.2f");
         drag_uint("ray history", rays.history_frames, 1, 64);
         ImGui::Checkbox("raw rays", &rays.show_raw);
         ImGui::TreePop();
@@ -173,7 +162,6 @@ auto debug_window::render_sun_panel() -> void {
     if (reset_button("reset##sun")) {
         sun  = directional_light_settings{};
         rays = ray_settings{};
-        map  = sun_map_settings{};
     }
 
     ImGui::PopItemWidth();

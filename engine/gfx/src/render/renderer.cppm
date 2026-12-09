@@ -98,7 +98,7 @@ public:
     }
     [[nodiscard]] auto get_rays_name() const -> std::string_view {
         if (ray_settings_.sun_shadows) {
-            return ray_settings_.sun_map ? "sun-map" : "sun";
+            return "sun";
         }
         return "none";
     }
@@ -171,9 +171,6 @@ public:
 
     [[nodiscard]] auto get_occlusion_settings() -> occlusion_settings& {
         return occlusion_settings_;
-    }
-    [[nodiscard]] auto get_sun_map_settings() -> sun_map_settings& {
-        return sun_map_settings_;
     }
 
     auto set_frame_probe_enabled(
@@ -528,9 +525,6 @@ private:
     uint64 jitter_frame_ = 0;
     bool taa_fresh_      = true;
     std::unique_ptr<voxel_rays> rays_;
-    std::unique_ptr<sun_shadow_map> sun_map_;
-    sun_map_settings sun_map_settings_;
-    mutable vec3i sun_map_eye_{};
     std::unique_ptr<model_ray_set> model_rays_;
     std::vector<model_volume_instance> model_volume_instances_;
     ray_settings ray_settings_;

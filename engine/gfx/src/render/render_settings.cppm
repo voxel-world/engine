@@ -32,7 +32,6 @@ struct quality_preset {
     uint32 view_distance_columns;
     int32 grass_radius_columns;
     bool bloom;
-    bool sun_rays;
 };
 
 inline constexpr std::array<quality_preset, quality_tier_names.size()> quality_presets{{
@@ -40,19 +39,16 @@ inline constexpr std::array<quality_preset, quality_tier_names.size()> quality_p
         .view_distance_columns = 6,
         .grass_radius_columns  = 1,
         .bloom                 = false,
-        .sun_rays              = false,
     },
     {
         .view_distance_columns = ecs::default_view_distance,
         .grass_radius_columns  = 2,
         .bloom                 = true,
-        .sun_rays              = false,
     },
     {
         .view_distance_columns = 16,
         .grass_radius_columns  = 2,
         .bloom                 = true,
-        .sun_rays              = true,
     },
 }};
 

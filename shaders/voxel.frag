@@ -41,13 +41,6 @@ float cornersAcross(uint around, vec2 at) {
     return mix(mix(c00, c10, at.x), mix(c01, c11, at.x), at.y) * (1.0 / 3.0);
 }
 
-uint frontWalls = 0u;
-
-uint wallsOf(uint around) {
-    return ((around >> 5u) & 1u) | (((around >> 3u) & 1u) << 1u) | (((around >> 7u) & 1u) << 2u) |
-           (((around >> 1u) & 1u) << 3u);
-}
-
 vec3 cornersFromOccupancy() {
     uint face = (fragConvexMask >> FACE_SHIFT) & 7u;
 
@@ -98,9 +91,7 @@ vec3 cornersFromOccupancy() {
 
     float occlusion = 0.0;
     if ((ahead.packed & occupancyLayerBits(front[axis], axis)) != 0u) {
-        uint around = occupancyPatch(ahead, front[axis], axis);
-        frontWalls = wallsOf(around);
-        occlusion  = cornersAcross(around, at);
+        occlusion = cornersAcross(occupancyPatch(ahead, front[axis], axis), at);
     }
 
     float exposure = 0.0;
@@ -136,7 +127,6 @@ void main() {
     surface.flash     = fract(fragInstanceLight.x) * (256.0 / 255.0);
     surface.normal    = normal;
     surface.state     = (fragConvexMask >> STATE_SHIFT) & 63u;
-    surface.walls     = frontWalls;
     surface.rayFlags  = ((fragConvexMask & FLAT_ONLY) != 0u ? RAY_SWAYS : 0u) |
                        (abs(fragInstanceLight.z) > 0.5 ? RAY_OFF_GRID : 0u);
     surface.occlusion = pow(corners.x * corners.z, ubo.corner_shading.ao_curve);

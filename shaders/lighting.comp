@@ -19,16 +19,13 @@ bool lightFieldSolid(ivec3 voxel) {
 
 #define LIGHT_FIELD_AIR_ONLY
 #include "world_lighting.glsl"
-#include "voxel_rays.glsl"
+#include "voxel_ray_zone.glsl"
 
 #define LIGHT_TREE_SET 4
 #include "light_tree.glsl"
 
 #define LIGHT_CANDIDATES_SET 5
 #include "light_candidates.glsl"
-
-#define SUN_MAP_SET 7
-#include "sun_map.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D gAlbedo;
 layout(set = 1, binding = 1) uniform sampler2D gNormal;
@@ -47,7 +44,6 @@ layout(push_constant) uniform LightingPush {
 } push;
 
 const uint LIGHT_SUN_RAYS = 1u << 0u;
-const uint LIGHT_SUN_MAP  = 1u << 2u;
 
 const uint VIEW_AMBIENT_OCCLUSION = 1u;
 const uint VIEW_NORMALS           = 2u;
@@ -187,13 +183,8 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     }
 
     float rayZone  = voxelRayZone(voxelsFromWorld(fragPos));
-    bool sunMapped = (push.extent.z & LIGHT_SUN_MAP) != 0u;
-    bool sunRays   = (push.extent.z & (LIGHT_SUN_RAYS | LIGHT_SUN_MAP)) != 0u;
-    float traced   = sunMapped ? 1.0 : texelFetch(rayLight, pixel, 0).r;
-    if (sunMapped && rayZone > 0.0) {
-        traced = sunMapShadow(voxelsFromWorld(fragPos), normal, surface.rayFlags, surface.walls, viewDepth,
-                              pixel, normalize(-ubo.directional_light.direction));
-    }
+    bool sunRays   = (push.extent.z & LIGHT_SUN_RAYS) != 0u;
+    float traced   = texelFetch(rayLight, pixel, 0).r;
 
     float corners      = surface.occlusion * ubo.corner_shading.ao_strength;
     float aoFactor     = 1.0 - corners;
