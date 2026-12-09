@@ -14,7 +14,7 @@ C++/GLSL; меняй их одной правкой. std140/std430 и успеш
 | Uniform, каскады, descriptor sets, push constants | [Frame/layouts](references/frame-layouts.md) |
 | Квады, касательные, winding, грани, палитра | [Меш](references/mesh.md) |
 | Indirect, заслоны, culling | [Отсечение](references/culling.md) |
-| Источники, пятна, кластеры, occupancy, light cache, углы | [Свет и занятость](references/lighting-occupancy.md) |
+| Источники, пятна, кластеры, occupancy, свет неба, углы | [Свет и занятость](references/lighting-occupancy.md) |
 | Composite, tonemap, UI vertex/layout | [Постобработка и UI](references/post-ui.md) |
 
 Сохраняй размеры, offsets, signedness, битовые диапазоны, порядок углов и

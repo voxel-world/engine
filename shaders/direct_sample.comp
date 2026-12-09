@@ -1,0 +1,123 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+
+#define LIGHT_POOL_SET 3
+#include "light_pool.glsl"
+
+#define LIGHT_TREE_SET 4
+#include "light_tree.glsl"
+
+#define LIGHT_CANDIDATES_SET 5
+#include "light_candidates.glsl"
+
+#include "voxel_ray_zone.glsl"
+#include "reservoir.glsl"
+#include "direct_frame.glsl"
+#include "direct_light.glsl"
+
+const float TEMPORAL_DEPTH_SLACK = 0.04;
+const float TEMPORAL_SAME_FACE   = 0.9;
+const float TEMPORAL_COUNT_CAP   = 20.0;
+const float TEMPORAL_STILL       = 0.05;
+
+void drawCandidates(inout ReservoirBuild build, vec3 point, vec3 normal, inout uint random) {
+    int draws  = directInitialDraws();
+    ivec3 page = lightCandidatePage(point);
+    if (!lightCandidateInReach(page, emitterTable.window.xyz)) {
+        return;
+    }
+
+    uint slot = lightCandidateSlot(page);
+    if (slot != 0xFFFFFFFFu) {
+        ivec3 anchor = lightCandidateAnchor(page);
+        for (int draw = 0; draw < draws; ++draw) {
+            uint index = min(uint(lightRandomNext(random) * float(CANDIDATES_PER_PAGE)),
+                             CANDIDATES_PER_PAGE - 1u);
+            LightCandidate candidate = candidates.items[(slot * CANDIDATES_PER_PAGE) + index];
+            float pick               = lightRandomNext(random);
+            if (candidate.pdf <= 0.0) {
+                reservoirOffer(build, directLightNone(), 0.0, 0.0, 1.0, pick);
+                continue;
+            }
+            uvec4 light  = directLightOfCandidate(candidate, anchor);
+            float target = directTarget(light, point, normal);
+            reservoirOffer(build, light, target, target / candidate.pdf, 1.0, pick);
+        }
+        return;
+    }
+
+    LightReceiver receiver = lightReceiverAt(point, normal);
+    for (int draw = 0; draw < draws; ++draw) {
+        LightTreeSample picked = sampleLightTree(receiver, LIGHT_TREE_FALLOFF, random);
+        float pick             = lightRandomNext(random);
+        if (!picked.found) {
+            reservoirOffer(build, directLightNone(), 0.0, 0.0, 1.0, pick);
+            continue;
+        }
+        EmitterFace face = unpackEmitterFace(emitterFaces.items[picked.face]);
+        uvec4 light      = directLightFace((picked.chunk * LIGHT_TREE_CHUNK) + face.cell, face.facing, face.level);
+        float target     = directTarget(light, point, normal);
+        reservoirOffer(build, light, target, target / picked.pdf, 1.0, pick);
+    }
+}
+
+bool previousCell(ivec2 pixel, RaySurface surface, out ivec2 cell) {
+    vec2 motion = texelFetch(motionMap, pixel, 0).xy;
+    bool still  = all(lessThan(abs(motion * vec2(push.extent.xy)), vec2(TEMPORAL_STILL)));
+    vec2 at     = (((vec2(pixel) + 0.5) / vec2(push.extent.xy)) - (still ? vec2(0.0) : motion)) *
+              vec2(push.extent.xy);
+    if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, vec2(push.extent.xy)))) {
+        return false;
+    }
+    cell = ivec2(floor(at)) >> 1;
+    return all(lessThan(cell, directCells()));
+}
+
+void main() {
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, directCells()))) {
+        return;
+    }
+
+    uint index         = directCellIndex(cell);
+    ivec2 pixel        = directPixelOf(cell, directFrame());
+    RaySurface surface = raySurfaceAt(pixel);
+    if (!surface.present) {
+        reservoirsTemporal.items[index] = reservoirEmpty(0.0, surface.normal);
+        return;
+    }
+
+    vec3 point   = directPointOf(surface);
+    vec3 normal  = surface.normal;
+    float marked = markedDepth(surface);
+    uint random  = lightRandomSeed(uint(cell.x), uint(cell.y), directFrame());
+
+    ReservoirBuild build = reservoirStart();
+    drawCandidates(build, point, normal, random);
+
+    ivec2 before;
+    if (!directFlagged(DIRECT_FRESH) && previousCell(pixel, surface, before)) {
+        Reservoir past = reservoirsBefore.items[directCellIndex(before)];
+        vec3 world     = (surface.voxels / ubo.light_grid.w) + ubo.light_grid.xyz;
+        float expects  = ubo.proj[3][3] > 0.5 ? surface.viewDepth
+                                              : (ubo.previous_view_projection * vec4(world, 1.0)).w;
+        bool holds = historyHolds(reservoirMarked(past), marked, expects, TEMPORAL_DEPTH_SLACK) &&
+                     dot(reservoirNormal(past), normal) > TEMPORAL_SAME_FACE;
+        if (holds) {
+            float count  = min(past.state.y, TEMPORAL_COUNT_CAP * float(directInitialDraws()));
+            bool alive   = directLightAlive(past.light);
+            float target = alive ? directTarget(past.light, point, normal) : 0.0;
+            reservoirOffer(build, past.light, target, target * past.state.x * count, count,
+                           lightRandomNext(random));
+        }
+    }
+
+    reservoirsTemporal.items[index] = reservoirOf(build, marked, normal);
+}

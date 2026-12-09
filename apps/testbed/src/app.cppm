@@ -10,6 +10,7 @@ import vw.gfx;
 import :args;
 import :camera;
 import :probes.clusters;
+import :probes.direct;
 import :probes.pipeline;
 import :probes.streaming;
 import :scene;
@@ -36,7 +37,7 @@ constexpr std::array<voxel_choice, 14> voxel_menu{{
     {"green lamp", voxel{color_ids::green[8], material_ids::lamp}},
     {"purple lamp", voxel{color_ids::purple[8], material_ids::lamp}},
     {"white lamp", voxel{color_ids::white, material_ids::lamp}},
-    {"lava (emits 15)", voxel{color_ids::red[8], material_ids::fire}},
+    {"lava (emits 15)", voxel{color_ids::red[8], material_ids::lava}},
     {"crystal (glows)", voxel{color_ids::blue[8], material_ids::glow}},
     {"leaves (sway)", voxel{color_ids::green[4], material_ids::leaves}},
     {"stone", color_ids::gray[10]},
@@ -187,6 +188,7 @@ private:
     float32 run_seconds_        = 0.0f;
 
     cluster_probe clusters_;
+    direct_probe direct_;
     pipeline_probe pipeline_;
     streaming_probe streaming_;
 

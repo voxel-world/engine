@@ -16,7 +16,8 @@ export namespace vw::gfx {
 
 struct ray_settings {
     bool sun_shadows        = true;
-    bool ambient_rays       = true;
+    bool ambient_rays       = false;
+    bool sun_map            = true;
     bool show_raw           = false;
     float32 sun_disc_radius = 0.0175F;
     float32 sun_reach       = 384.0F;
@@ -27,11 +28,11 @@ struct ray_settings {
 
 namespace ray_flags {
 
-inline constexpr uint32 sun     = 1U << 0U;
-inline constexpr uint32 ambient = 1U << 1U;
-inline constexpr uint32 raw     = 1U << 2U;
-inline constexpr uint32 fresh   = 1U << 3U;
-inline constexpr uint32 spatial = 1U << 4U;
+inline constexpr uint32 sun       = 1U << 0U;
+inline constexpr uint32 ambient   = 1U << 1U;
+inline constexpr uint32 raw       = 1U << 2U;
+inline constexpr uint32 fresh     = 1U << 3U;
+inline constexpr uint32 spatial   = 1U << 4U;
 inline constexpr uint32 sun_idle  = 1U << 5U;
 inline constexpr uint32 sun_fresh = 1U << 6U;
 
@@ -81,6 +82,8 @@ struct voxel_rays_inputs {
 struct voxel_rays_sets {
     vk::DescriptorSet uniform;
     vk::DescriptorSet occupancy;
+    vk::DescriptorSet models;
+    vk::DescriptorSet light_map;
 };
 
 class voxel_rays final {
@@ -89,18 +92,22 @@ public:
     static constexpr uint32 history_count    = 2;
     static constexpr uint32 sampled_bindings = 9;
     static constexpr uint32 storage_bindings = 5;
+    static constexpr uint32 tiles_binding    = sampled_bindings + storage_bindings;
+    static constexpr uint32 tile_header      = 4;
 
     static constexpr vk::Format sun_format     = vk::Format::eR16G16Sfloat;
     static constexpr vk::Format ambient_format = vk::Format::eR16G16Sfloat;
     static constexpr vk::Format history_format = vk::Format::eR16G16B16A16Sfloat;
     static constexpr vk::Format depth_format   = vk::Format::eR16Sfloat;
-    static constexpr vk::Format light_format   = vk::Format::eR8G8B8A8Unorm;
+    static constexpr vk::Format light_format   = vk::Format::eR8G8Unorm;
 
     voxel_rays(
         vulkan_context& context,
         vk::DescriptorPool descriptor_pool,
         vk::DescriptorSetLayout uniform_layout,
         vk::DescriptorSetLayout occupancy_layout,
+        vk::DescriptorSetLayout models_layout,
+        vk::DescriptorSetLayout light_map_layout,
         vk::Extent2D extent
     );
     ~voxel_rays();
@@ -182,6 +189,7 @@ private:
     std::array<render_target, history_count> histories_{};
     std::array<render_target, history_count> history_depths_{};
     render_target light_{};
+    std::unique_ptr<device_storage_buffer> settle_tiles_;
     uint32 written_ = 0;
 };
 

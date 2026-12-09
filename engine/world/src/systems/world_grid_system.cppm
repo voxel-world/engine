@@ -10,6 +10,7 @@ import :components;
 import :grid;
 import :spatial;
 import :terrain;
+import :light;
 
 export namespace vw::ecs {
 
@@ -34,6 +35,11 @@ struct world_grid_system_stats {
     uint32 ready_count = 0;
 
     uint32 boundary_restored = 0;
+    uint32 light_unlit       = 0;
+    uint32 light_baking      = 0;
+    uint32 light_backlog     = 0;
+    uint32 light_relit       = 0;
+    float32 light_ms         = 0.0F;
 };
 
 class world_grid_system {
@@ -82,6 +88,14 @@ public:
     [[nodiscard]] auto get_stats() const -> const world_grid_system_stats&;
     [[nodiscard]] auto get_loader_stats() const -> column_gen_stats;
     [[nodiscard]] auto get_loader_task_stats() const -> task_group_stats;
+    [[nodiscard]] auto get_light_settings() -> light_settings& {
+        return light_settings_;
+    }
+    [[nodiscard]] auto get_light_latency() const -> std::pair<float32, float32>;
+    [[nodiscard]] auto light_settled() const -> bool;
+    [[nodiscard]] auto get_light_seeds() -> light_seeds& {
+        return light_seeds_;
+    }
 
 private:
     friend class world_grid;
@@ -141,6 +155,10 @@ private:
         std::optional<vec2i> integrating;
         std::optional<int32> faced_through;
         uint64 faced_since = 0;
+        std::unique_ptr<light_baker> baker;
+        std::unordered_set<vec2i> unlit_columns;
+        light_relight relight;
+        uint64 light_since = 0;
     };
 
     auto restore_boundaries_() -> void;
@@ -169,6 +187,18 @@ private:
     auto demote_column_(column_layer& layer, vec2i coord) -> void;
     auto dispatch_column_requests_(column_layer& layer) -> void;
     auto update_grid_stats_() -> void;
+    auto light_world_(column_layer& layer) -> void;
+    auto follow_light_edits_(column_layer& layer) -> void;
+    auto apply_light_bakes_(column_layer& layer) -> void;
+    auto request_light_bakes_(column_layer& layer) -> void;
+    [[nodiscard]] auto light_request_(column_layer& layer, vec2i coord) const
+        -> std::optional<light_bake_request>;
+    [[nodiscard]] auto volume_at_(column_layer& layer, vec3i chunk_coord) const
+        -> const ::vw::content::chunk_volume*;
+    [[nodiscard]] auto snapshot_at_(column_layer& layer, vec3i chunk_coord) const
+        -> ::vw::content::model_snapshot;
+    [[nodiscard]] auto levels_at_(column_layer& layer, vec2i coord) const -> std::vector<int32>;
+    [[nodiscard]] auto seeds_serial_(vec2i coord) const -> uint64;
     auto rebuild_active_set_() -> void;
     auto unload_inactive_columns_(column_layer& layer) -> void;
     auto rebuild_pending_requests_(column_layer& layer, vec2i camera_column) -> void;
@@ -182,5 +212,8 @@ private:
     column_layer columns_;
 
     world_grid_system_stats stats_;
+    light_settings light_settings_;
+    light_seeds light_seeds_;
+    std::vector<vec3i> seed_changes_;
 };
 }  // namespace vw::ecs

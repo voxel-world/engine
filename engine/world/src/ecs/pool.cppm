@@ -230,6 +230,10 @@ public:
         return dense_.data();
     }
 
+    [[nodiscard]] auto data() const -> const T* {
+        return dense_.data();
+    }
+
 private:
     inline static uint8 storage_key_ = 0;
     std::vector<T> dense_;

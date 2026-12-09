@@ -167,11 +167,6 @@ struct tonemap_settings {
     return {channel(display.x), channel(display.y), channel(display.z)};
 }
 
-struct light_cache_settings {
-    uint32 bricks_per_frame  = 1024;
-    float32 gpu_ms_per_frame = 0.15f;
-};
-
 struct bloom_settings {
     bool enabled      = true;
     float32 intensity = 0.6f;
@@ -183,9 +178,7 @@ enum class debug_view : uint32 {
     normals,
     sky_light,
     convexity,
-    block_light,
     blob_shadow,
-    light_complexity,
     blob_complexity,
     occupancy,
     sun_light,
@@ -195,29 +188,25 @@ enum class debug_view : uint32 {
     motion,
     sun_shadow,
     ray_occlusion,
+    source_light,
+    emitter_estimate,
+    emitter_exact,
+    light_candidates,
+    direct_light,
+    direct_raw,
+    point_light,
+    point_rays,
 };
 
-inline constexpr std::array<std::string_view, 17> debug_view_names{
-    "off",
-    "ambient occlusion",
-    "normals",
-    "sky light",
-    "convexity",
-    "block light",
-    "blob shadow",
-    "light complexity",
-    "blob complexity",
-    "occupancy",
-    "sun-light",
-    "state",
-    "material",
-    "overdraw",
-    "motion",
-    "sun shadow",
-    "ray occlusion",
+inline constexpr std::array<std::string_view, 23> debug_view_names{
+    "off",          "ambient occlusion", "normals",       "sky light",        "convexity",
+    "blob shadow",  "blob complexity",   "occupancy",     "sun-light",        "state",
+    "material",     "overdraw",          "motion",        "sun shadow",       "ray occlusion",
+    "source light", "emitter estimate",  "emitter exact", "light candidates", "direct light",
+    "direct raw",   "point light",       "point rays",
 };
 
-static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::ray_occlusion) + 1);
+static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::point_rays) + 1);
 
 inline constexpr float32 overdraw_view_full_scale = 8.0f;
 
@@ -235,17 +224,17 @@ struct occlusion_settings {
 
 struct shading_parts {
     bool corners      = true;
-    bool light_cache  = true;
+    bool sky_light    = true;
     bool point_lights = true;
-    bool blob_shadows = true;
+    bool blob_shadows = false;
 
     static constexpr uint32 skips_corners      = 1U << 0U;
-    static constexpr uint32 skips_light_cache  = 1U << 1U;
+    static constexpr uint32 skips_sky_light    = 1U << 1U;
     static constexpr uint32 skips_point_lights = 1U << 2U;
     static constexpr uint32 skips_blob_shadows = 1U << 3U;
 
     [[nodiscard]] constexpr auto skips() const -> uint32 {
-        return (corners ? 0U : skips_corners) | (light_cache ? 0U : skips_light_cache) |
+        return (corners ? 0U : skips_corners) | (sky_light ? 0U : skips_sky_light) |
             (point_lights ? 0U : skips_point_lights) | (blob_shadows ? 0U : skips_blob_shadows);
     }
 };
@@ -264,7 +253,6 @@ struct block_light_settings {
 struct cluster_settings {
     uint32 tile_size = 32;
     uint32 slices    = 24;
-    uint32 cap       = 32;
 
     uint32 blob_cap = 16;
     bool enabled    = true;

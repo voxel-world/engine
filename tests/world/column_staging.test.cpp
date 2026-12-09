@@ -139,6 +139,40 @@ private:
 
 }  // namespace
 
+namespace {
+
+using vw::content::light_field;
+
+auto settle_sky(
+    world& w
+) -> void {
+    auto& gs = w.system<world_grid_system>();
+    w.update(0.016F);
+    for (int32 frame = 0; frame < 2000 && !gs.light_settled(); ++frame) {
+        w.update(0.016F);
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+}
+
+auto light_at(
+    world_grid& grid, vw::content::light_channel channel, vec3i cell
+) -> int32 {
+    const vec3i chunk{cell.x >> 6, cell.y >> 6, cell.z >> 6};
+    const auto* held = grid.get_chunk(chunk);
+    if (held == nullptr || held->get_volume()->light(channel) == nullptr) {
+        return -1;
+    }
+    return held->get_volume()->light(channel)->level_at(cell.x & 63, cell.y & 63, cell.z & 63);
+}
+
+auto sky_at(
+    world_grid& grid, vec3i cell
+) -> int32 {
+    return light_at(grid, vw::content::light_channel::sky, cell);
+}
+
+}  // namespace
+
 TEST_CASE(
     "a placed chunk is never reissued", "[world][grid]"
 ) {
@@ -188,6 +222,7 @@ TEST_CASE(
     const entity previous_owner  = placed->get_entity();
     const auto previous_resource = placed->get_model();
     const auto previous_bridge   = placed->get_volume();
+    settle_sky(w);
     const auto leases = ::vw::content::model_diagnostics::inspect(models.store()).active_leases;
 
     streamed.move_to({3, 0, 0});
@@ -977,4 +1012,351 @@ TEST_CASE(
     }
     CHECK(completed == 3);
     CHECK(loader.pending_count() == 0);
+}
+
+TEST_CASE(
+    "every streamed chunk is lit by the sky and its open top is full", "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    const auto& grid = streamed.grid();
+    REQUIRE(w.system<world_grid_system>().light_settled());
+
+    std::size_t unlit = 0;
+    std::size_t tops  = 0;
+    grid.for_each_chunk([&](vec3i coord, const chunk& c) {
+        if (c.get_volume()->light(vw::content::light_channel::sky) == nullptr) {
+            ++unlit;
+            return;
+        }
+        const auto levels = grid.column_levels(vec2i{coord.x, coord.z});
+        if (!levels.empty() && coord.y == levels.back() &&
+            c.get_volume()->read_voxels().voxel_at({32, 63, 32}).is_empty()) {
+            ++tops;
+            CHECK(
+                c.get_volume()->light(vw::content::light_channel::sky)->level_at(32, 63, 32) ==
+                light_field::max_level
+            );
+        }
+    });
+
+    CHECK(unlit == 0);
+    CHECK(tops > 0);
+}
+
+TEST_CASE(
+    "a voxel put under open sky shades the air below and lifting it restores the light",
+    "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& grid        = *w.system<world_grid_system>().grid();
+    const auto levels = grid.column_levels(vec2i{0, 0});
+    REQUIRE_FALSE(levels.empty());
+
+    const vec3i roof{32, (levels.back() * 64) + 63, 32};
+    const vec3i below = roof - vec3i{0, 1, 0};
+    REQUIRE(sky_at(grid, roof) == light_field::max_level);
+    REQUIRE(sky_at(grid, below) == light_field::max_level);
+
+    grid.set_voxel(roof * grid.world_units_per_voxel(), color_ids::gray[8]);
+    REQUIRE_FALSE(
+        grid.get_chunk({0, levels.back(), 0})
+            ->get_volume()
+            ->read_voxels()
+            .voxel_at({32, 63, 32})
+            .is_empty()
+    );
+    settle_sky(w);
+
+    CHECK(sky_at(grid, roof) == 0);
+    CHECK(sky_at(grid, below) == light_field::max_level - ecs::light_column::sky_falloff);
+
+    grid.set_voxel(roof * grid.world_units_per_voxel(), color_ids::air);
+    settle_sky(w);
+
+    CHECK(sky_at(grid, roof) == light_field::max_level);
+    CHECK(sky_at(grid, below) == light_field::max_level);
+}
+
+TEST_CASE(
+    "a lamp put into the world lights the air around it and taking it away darkens it",
+    "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& grid        = *w.system<world_grid_system>().grid();
+    const auto levels = grid.column_levels(vec2i{0, 0});
+    REQUIRE_FALSE(levels.empty());
+
+    const auto block = vw::content::light_channel::block;
+    const vec3i lamp_at{32, (levels.back() * 64) + 60, 32};
+    const vec3i beside  = lamp_at + vec3i{1, 0, 0};
+    const vec3i further = lamp_at + vec3i{0, -3, 5};
+    const uint8 lamp    = w.catalog().materials.emission()[material_ids::lamp.value];
+    REQUIRE(lamp > 0);
+    REQUIRE(light_at(grid, block, beside) == 0);
+
+    grid.set_voxel(
+        lamp_at * grid.world_units_per_voxel(), voxel{color_ids::amber[8], material_ids::lamp}
+    );
+    settle_sky(w);
+
+    CHECK(light_at(grid, block, lamp_at) == lamp);
+    CHECK(light_at(grid, block, beside) == lamp - ecs::light_column::block_falloff);
+    CHECK(light_at(grid, block, further) == lamp - (8 * ecs::light_column::block_falloff));
+
+    grid.set_voxel(lamp_at * grid.world_units_per_voxel(), color_ids::air);
+    settle_sky(w);
+
+    CHECK(light_at(grid, block, lamp_at) == 0);
+    CHECK(light_at(grid, block, beside) == 0);
+    CHECK(light_at(grid, block, further) == 0);
+}
+
+auto place_brazier(
+    world& w, vec3i voxel, uint8 level
+) -> entity {
+    const int32 unit = w.system<world_grid_system>().grid()->world_units_per_voxel();
+    const entity brazier =
+        w.create().with<transform_component>().with<light_seed_component>().get_entity();
+    w.edit<transform_component>(brazier).set_position(
+        vec3f{
+            static_cast<float32>(voxel.x),
+            static_cast<float32>(voxel.y),
+            static_cast<float32>(voxel.z)
+        } * static_cast<float32>(unit) +
+        vec3f{static_cast<float32>(unit) * 0.5F}
+    );
+    w.edit<light_seed_component>(brazier).level = level;
+    return brazier;
+}
+
+auto top_air(
+    world_grid& grid
+) -> vec3i {
+    const auto levels = grid.column_levels(vec2i{0, 0});
+    REQUIRE_FALSE(levels.empty());
+    return {32, (levels.back() * 64) + 60, 32};
+}
+
+TEST_CASE(
+    "a brazier lights the field around it and taking it away darkens it",
+    "[world][grid][light_seed]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& grid            = *w.system<world_grid_system>().grid();
+    const auto block      = vw::content::light_channel::block;
+    const vec3i flame     = top_air(grid);
+    const vec3i further   = flame + vec3i{0, -3, 5};
+    constexpr uint8 level = 200;
+
+    const entity brazier = place_brazier(w, flame, level);
+    settle_sky(w);
+
+    CHECK(light_at(grid, block, flame) == level);
+    CHECK(light_at(grid, block, flame + vec3i{1, 0, 0}) == level - light_column::block_falloff);
+    CHECK(light_at(grid, block, further) == level - (8 * light_column::block_falloff));
+
+    w.destroy(brazier);
+    settle_sky(w);
+
+    CHECK(light_at(grid, block, flame) == 0);
+    CHECK(light_at(grid, block, further) == 0);
+}
+
+TEST_CASE(
+    "taking one brazier away keeps the light of the one beside it", "[world][grid][light_seed]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& grid            = *w.system<world_grid_system>().grid();
+    const auto block      = vw::content::light_channel::block;
+    const vec3i first     = top_air(grid);
+    const vec3i other     = first + vec3i{6, 0, 0};
+    constexpr uint8 level = 160;
+
+    const entity near = place_brazier(w, first, level);
+    place_brazier(w, other, level);
+    settle_sky(w);
+    REQUIRE(
+        light_at(grid, block, first + vec3i{3, 0, 0}) == level - (3 * light_column::block_falloff)
+    );
+
+    w.destroy(near);
+    settle_sky(w);
+
+    CHECK(light_at(grid, block, other) == level);
+    CHECK(
+        light_at(grid, block, first + vec3i{3, 0, 0}) == level - (3 * light_column::block_falloff)
+    );
+    CHECK(light_at(grid, block, first) == level - (6 * light_column::block_falloff));
+    CHECK(
+        light_at(grid, block, first - vec3i{3, 0, 0}) == level - (9 * light_column::block_falloff)
+    );
+}
+
+TEST_CASE(
+    "a moved brazier leaves the old place dark and a dimmed one lights less",
+    "[world][grid][light_seed]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& grid            = *w.system<world_grid_system>().grid();
+    const auto block      = vw::content::light_channel::block;
+    const vec3i first     = top_air(grid);
+    const vec3i moved     = first + vec3i{12, 0, 0};
+    constexpr uint8 level = 180;
+
+    const entity brazier = place_brazier(w, first, level);
+    settle_sky(w);
+    REQUIRE(light_at(grid, block, first) == level);
+
+    const int32 unit = grid.world_units_per_voxel();
+    w.edit<transform_component>(brazier).set_position(
+        vec3f{
+            static_cast<float32>(moved.x),
+            static_cast<float32>(moved.y),
+            static_cast<float32>(moved.z)
+        } * static_cast<float32>(unit) +
+        vec3f{static_cast<float32>(unit) * 0.5F}
+    );
+    settle_sky(w);
+
+    CHECK(light_at(grid, block, moved) == level);
+    CHECK(light_at(grid, block, first) == level - (12 * light_column::block_falloff));
+    CHECK(
+        light_at(grid, block, first - vec3i{4, 0, 0}) == level - (16 * light_column::block_falloff)
+    );
+
+    constexpr uint8 dimmed                      = 100;
+    w.edit<light_seed_component>(brazier).level = dimmed;
+    settle_sky(w);
+
+    CHECK(light_at(grid, block, moved) == dimmed);
+    CHECK(
+        light_at(grid, block, moved + vec3i{0, 0, 3}) == dimmed - (3 * light_column::block_falloff)
+    );
+
+    w.edit<light_seed_component>(brazier).level = 0;
+    settle_sky(w);
+
+    CHECK(light_at(grid, block, moved) == 0);
+    CHECK(light_at(grid, block, moved + vec3i{0, 0, 3}) == 0);
+}
+
+TEST_CASE(
+    "a brazier standing before the world is lit bakes in and crosses into the next column",
+    "[world][grid][light_seed]"
+) {
+    vec3i flame{};
+    {
+        task_executor probe_jobs;
+        world probe;
+        settled_grid probed{probe, probe_jobs};
+        flame   = top_air(*probe.system<world_grid_system>().grid());
+        flame.x = 63;
+    }
+
+    task_executor jobs;
+    world w;
+    constexpr uint8 level = 120;
+    const int32 unit      = 8;
+
+    const entity brazier =
+        w.create().with<transform_component>().with<light_seed_component>().get_entity();
+    w.edit<transform_component>(brazier).set_position(
+        vec3f{
+            static_cast<float32>(flame.x),
+            static_cast<float32>(flame.y),
+            static_cast<float32>(flame.z)
+        } * static_cast<float32>(unit) +
+        vec3f{static_cast<float32>(unit) * 0.5F}
+    );
+    w.edit<light_seed_component>(brazier).level = level;
+
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& grid       = *w.system<world_grid_system>().grid();
+    const auto block = vw::content::light_channel::block;
+    CHECK(light_at(grid, block, flame) == level);
+    CHECK(
+        light_at(grid, block, flame + vec3i{2, 0, 0}) == level - (2 * light_column::block_falloff)
+    );
+}
+
+TEST_CASE(
+    "glow without emission lights nothing", "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& grid        = *w.system<world_grid_system>().grid();
+    const auto levels = grid.column_levels(vec2i{0, 0});
+    REQUIRE_FALSE(levels.empty());
+
+    const vec3i rune_at{32, (levels.back() * 64) + 60, 32};
+    grid.set_voxel(
+        rune_at * grid.world_units_per_voxel(), voxel{color_ids::blue[7], material_ids::glow}
+    );
+    settle_sky(w);
+
+    CHECK(light_at(grid, vw::content::light_channel::block, rune_at) == 0);
+    CHECK(light_at(grid, vw::content::light_channel::block, rune_at + vec3i{1, 0, 0}) == 0);
+}
+
+TEST_CASE(
+    "a relight wave keeps to its budget each tick and still settles", "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& gs                                = w.system<world_grid_system>();
+    gs.get_light_settings().voxels_per_tick = 16;
+
+    auto& grid        = *gs.grid();
+    const auto levels = grid.column_levels(vec2i{0, 0});
+    REQUIRE_FALSE(levels.empty());
+    const vec3i roof{32, (levels.back() * 64) + 63, 32};
+
+    grid.set_voxel(roof * grid.world_units_per_voxel(), color_ids::gray[8]);
+
+    int32 ticks = 0;
+    w.update(0.016F);
+    for (; ticks < 4000 && !gs.light_settled(); ++ticks) {
+        CHECK(gs.get_stats().light_relit <= 16);
+        w.update(0.016F);
+    }
+
+    CHECK(ticks > 1);
+    CHECK(gs.light_settled());
+    CHECK(sky_at(grid, roof) == 0);
+    CHECK(
+        sky_at(grid, roof - vec3i{0, 1, 0}) ==
+        light_field::max_level - ecs::light_column::sky_falloff
+    );
 }

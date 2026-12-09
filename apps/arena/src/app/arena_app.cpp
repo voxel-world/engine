@@ -30,7 +30,7 @@ auto player_shadow() -> ecs::blob_shadow_component {
 }  // namespace
 
 arena_app::arena_app(
-    gfx::engine& eng, task_executor& executor, std::optional<arena_shot> shot
+    gfx::engine& eng, task_executor& executor, std::optional<arena_shot> shot, bool light_corner
 )
     : app{eng}
     , executor_{&executor}
@@ -139,7 +139,7 @@ arena_app::arena_app(
     const auto result = setup_world_grid(get_engine().get_world(), *executor_);
     generator_params_ = result.generator_params;
 
-    ground_.emplace(world, vec2i{0, 0});
+    ground_.emplace(world, vec2i{0, 0}, light_corner);
     const vec2f post = ground_->player_post();
 
     session_.emplace(
@@ -202,12 +202,10 @@ auto arena_app::forward_input_() -> void {
         }
         return true;
     });
-    window.sub<plat::key_release_event>(
-        [&mapper](const plat::key_release_event& event) -> bool {
-            mapper.key(event.key, false);
-            return false;
-        }
-    );
+    window.sub<plat::key_release_event>([&mapper](const plat::key_release_event& event) -> bool {
+        mapper.key(event.key, false);
+        return false;
+    });
     window.sub<plat::mouse_move_event>(
         [this, &mapper](const plat::mouse_move_event& event) -> bool {
             ui_pointer_       = {static_cast<float32>(event.x), static_cast<float32>(event.y)};
@@ -1013,7 +1011,7 @@ auto arena_app::tick_shot_() -> void {
 
     auto& renderer = get_engine().get_renderer();
     if (!model_memory_scene_ready() || renderer.has_pending_meshes() ||
-        renderer.get_stats().light_cache.waiting > 0) {
+        !get_engine().get_world().system<ecs::world_grid_system>().light_settled()) {
         shot_frames_ = 0;
         return;
     }

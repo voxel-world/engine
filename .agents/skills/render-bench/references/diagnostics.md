@@ -1,6 +1,6 @@
 # Диагностика по необходимости
 
-Не включай trace, allocation probe, cluster stats или verify-lights в обычную
+Не включай trace, allocation probe, cluster stats, verify-lights или verify-direct в обычную
 performance серию. Их собственная работа меняет измерение. Открывай этот файл,
 когда A/A нестабилен, есть startup пики, непонятная стадия или сомнение в workload.
 
@@ -48,8 +48,15 @@ site; для него нужен отдельный профилировщик/�
 ## Списки света, occupancy и видимый workload
 
 `--cluster-stats` обходит счётчики всех кластеров; цена растёт с размером сетки.
-`--verify-lights=N` строит CPU эталон и сверяет GPU списки, `N > 0`. Проверяй
-`frames_disagreed == 0` для sources и bodies, затем визуально `--no-clusters`.
+`--verify-lights=N` строит CPU эталон и сверяет GPU списки тел (пятен), `N > 0`.
+Проверяй `frames_disagreed == 0` в `clusters (bodies)`, затем визуально `--no-clusters`.
+Источников в кластерах нет: их выбор для прямого света проверяет вид `light candidates`
+против `emitter exact`, а весь прямой свет — `--verify-direct=N`: раз в N кадров
+перебор всех источников с лучами тени в пикселе на клетку 16×16 сравнивается с
+накопленной историей. Камера должна стоять (`--lit-view`, `--time=0`), иначе пробы
+перезапускаются (`restarts`). В секции `direct (verify)` смотри
+`traced_over_reference` (≈1), `error_median`, `leaks` и `misses` (0). Проход тяжёлый,
+в замеры его не включай.
 Нулевые расхождения списков не проверяют каждое чтение фрагментного шейдера.
 
 Для culling — `--occlusion=check`, для углов — виды ambient occlusion/convexity; ожидания результата

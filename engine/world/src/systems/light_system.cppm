@@ -33,4 +33,18 @@ private:
     world* world_;
 };
 
+class light_seed_system final {
+public:
+    static constexpr std::string_view system_name = "light_seed";
+
+    explicit light_seed_system(world& w);
+
+    auto update(float32 dt) -> void;
+
+private:
+    world* world_;
+    std::vector<entity> held_;
+    std::vector<entity> seen_;
+};
+
 }  // namespace vw::ecs

@@ -140,8 +140,8 @@ TEST_CASE(
 
         CHECK(at - (origin.x * chunk) >= 480);
         CHECK(((origin.x + window.x) * chunk) - at > 480);
-        CHECK(at - (origin.y * chunk) >= 224);
-        CHECK(((origin.y + window.y) * chunk) - at > 224);
+        CHECK(at - (origin.y * chunk) >= 480);
+        CHECK(((origin.y + window.y) * chunk) - at > 480);
         CHECK(at - (origin.z * chunk) >= 480);
         CHECK(((origin.z + window.z) * chunk) - at > 480);
     }

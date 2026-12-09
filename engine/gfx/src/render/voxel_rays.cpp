@@ -120,6 +120,8 @@ voxel_rays::voxel_rays(
     vk::DescriptorPool descriptor_pool,
     vk::DescriptorSetLayout uniform_layout,
     vk::DescriptorSetLayout occupancy_layout,
+    vk::DescriptorSetLayout models_layout,
+    vk::DescriptorSetLayout light_map_layout,
     vk::Extent2D extent
 )
     : context_(&context)
@@ -142,7 +144,13 @@ voxel_rays::voxel_rays(
         "create voxel rays sampler"
     );
 
-    std::array<vk::DescriptorSetLayoutBinding, binding_count> bindings{};
+    std::array<vk::DescriptorSetLayoutBinding, binding_count + 1> bindings{};
+    bindings[tiles_binding] = {
+        .binding         = tiles_binding,
+        .descriptorType  = vk::DescriptorType::eStorageBuffer,
+        .descriptorCount = 1,
+        .stageFlags      = vk::ShaderStageFlagBits::eCompute,
+    };
     for (uint32 binding = 0; binding < binding_count; ++binding) {
         bindings[binding] = {
             .binding         = binding,
@@ -161,7 +169,9 @@ voxel_rays::voxel_rays(
         "create voxel rays descriptor set layout"
     );
 
-    const std::array set_layouts{uniform_layout, set_layout_, occupancy_layout};
+    const std::array set_layouts{
+        uniform_layout, set_layout_, occupancy_layout, models_layout, light_map_layout
+    };
     const vk::PushConstantRange push_range{
         .stageFlags = vk::ShaderStageFlagBits::eCompute,
         .offset     = 0,
@@ -263,6 +273,7 @@ auto voxel_rays::write_sets_() -> void {
             {nullptr, history_depths_[slot].view, general},
             {nullptr, light_.view, general},
         }};
+        const vk::DescriptorBufferInfo tiles{settle_tiles_->get_buffer(), 0, vk::WholeSize};
 
         const std::array writes{
             vk::WriteDescriptorSet{
@@ -278,6 +289,13 @@ auto voxel_rays::write_sets_() -> void {
                 .descriptorCount = storage_bindings,
                 .descriptorType  = vk::DescriptorType::eStorageImage,
                 .pImageInfo      = stored.data(),
+            },
+            vk::WriteDescriptorSet{
+                .dstSet          = sets_[slot],
+                .dstBinding      = tiles_binding,
+                .descriptorCount = 1,
+                .descriptorType  = vk::DescriptorType::eStorageBuffer,
+                .pBufferInfo     = &tiles,
             },
         };
         context_->get_device().updateDescriptorSets(writes, nullptr);
@@ -296,7 +314,7 @@ auto voxel_rays::run_(
         vk::PipelineBindPoint::eCompute,
         layout_,
         0,
-        {sets.uniform, sets_[written_], sets.occupancy},
+        {sets.uniform, sets_[written_], sets.occupancy, sets.models, sets.light_map},
         nullptr
     );
     cmd.pushConstants(
@@ -323,6 +341,19 @@ auto voxel_rays::accumulate(
     vk::CommandBuffer cmd, const voxel_rays_sets& sets, voxel_rays_push push
 ) const -> void {
     push.extent.w &= ~ray_flags::spatial;
+    const std::array<uint32, tile_header> empty{0, 1, 1, 0};
+    cmd.updateBuffer(settle_tiles_->get_buffer(), 0, sizeof(empty), empty.data());
+    cmd.pipelineBarrier(
+        vk::PipelineStageFlagBits::eTransfer,
+        vk::PipelineStageFlagBits::eComputeShader,
+        {},
+        vk::MemoryBarrier{
+            .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
+            .dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite,
+        },
+        nullptr,
+        nullptr
+    );
     run_(cmd, denoise_pipeline_, sets, push, extent_);
 }
 
@@ -330,7 +361,30 @@ auto voxel_rays::settle(
     vk::CommandBuffer cmd, const voxel_rays_sets& sets, voxel_rays_push push
 ) const -> void {
     push.extent.w |= ray_flags::spatial;
-    run_(cmd, denoise_pipeline_, sets, push, extent_);
+    cmd.pipelineBarrier(
+        vk::PipelineStageFlagBits::eComputeShader,
+        vk::PipelineStageFlagBits::eDrawIndirect | vk::PipelineStageFlagBits::eComputeShader,
+        {},
+        vk::MemoryBarrier{
+            .srcAccessMask = vk::AccessFlagBits::eShaderWrite,
+            .dstAccessMask =
+                vk::AccessFlagBits::eIndirectCommandRead | vk::AccessFlagBits::eShaderRead,
+        },
+        nullptr,
+        nullptr
+    );
+    cmd.bindPipeline(vk::PipelineBindPoint::eCompute, denoise_pipeline_);
+    cmd.bindDescriptorSets(
+        vk::PipelineBindPoint::eCompute,
+        layout_,
+        0,
+        {sets.uniform, sets_[written_], sets.occupancy, sets.models, sets.light_map},
+        nullptr
+    );
+    cmd.pushConstants(
+        layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(voxel_rays_push), &push
+    );
+    cmd.dispatchIndirect(settle_tiles_->get_buffer(), 0);
 }
 
 auto voxel_rays::create_targets_() -> void {
@@ -347,6 +401,13 @@ auto voxel_rays::create_targets_() -> void {
         history_depths_[slot] = make_render_target(*context_, extent_, depth_format, usage, color);
     }
     light_ = make_render_target(*context_, extent_, light_format, usage, color);
+
+    const uint32 tiles = groups_of(extent_.width) * groups_of(extent_.height);
+    settle_tiles_      = std::make_unique<device_storage_buffer>(
+        *context_,
+        static_cast<vk::DeviceSize>(tile_header + tiles) * sizeof(uint32),
+        vk::BufferUsageFlagBits::eIndirectBuffer
+    );
     write_sets_();
 }
 
@@ -358,6 +419,7 @@ auto voxel_rays::destroy_targets_() -> void {
         destroy_render_target(*context_, history_depths_[slot]);
     }
     destroy_render_target(*context_, light_);
+    settle_tiles_.reset();
 }
 
 }  // namespace vw::gfx

@@ -14,6 +14,7 @@ target_sources(${PROJECT_NAME}
             src/camera.cppm
             src/cameras.cppm
             src/probes/clusters.cppm
+            src/probes/direct.cppm
             src/probes/pipeline.cppm
             src/probes/streaming.cppm
             src/app.cppm
@@ -31,12 +32,15 @@ target_sources(${PROJECT_NAME}
             src/scenes/terrain_lab.cppm
             src/scenes/visual_bounds.cppm
             src/scenes/corridors.cppm
+            src/scenes/lit_corridor.cppm
+            src/scenes/torches.cppm
             src/scenes/turning_model.cppm
     PRIVATE
         src/main.cpp
         src/cameras.cpp
         src/scenes.cpp
         src/probes/clusters.cpp
+        src/probes/direct.cpp
         src/probes/pipeline.cpp
         src/probes/streaming.cpp
         src/app/app.cpp
@@ -56,6 +60,8 @@ target_sources(${PROJECT_NAME}
         src/scenes/terrain_lab.cpp
         src/scenes/visual_bounds.cpp
         src/scenes/corridors.cpp
+        src/scenes/lit_corridor.cpp
+        src/scenes/torches.cpp
         src/scenes/turning_model.cpp
 )
 

@@ -35,15 +35,39 @@ VoxelRay voxelRayFrom(vec3 voxels, vec3 normal, float eyeDistance, uint rayFlags
     return VoxelRay(at + (normal * lift), skip);
 }
 
+const int VOXEL_HIT_MODEL = -2;
+
 VoxelHit traceVoxelRay(VoxelRay ray, vec3 direction, float reach) {
     if (reach <= ray.skip) {
         return VoxelHit(false, reach, -1);
     }
 
-    OccupancyHit hit = marchOccupancy(
-        ubo.occupancy_base.xyz, ray.origin + (direction * ray.skip), direction, reach - ray.skip, 0
-    );
+    vec3 start       = ray.origin + (direction * ray.skip);
+    OccupancyHit hit = marchOccupancy(ubo.occupancy_base.xyz, start, direction, reach - ray.skip, 0);
+#ifdef VOXEL_RAYS_MODELS
+    float model = traceModelRays(start, direction, hit.found ? hit.distance : reach - ray.skip);
+    if (model >= 0.0) {
+        return VoxelHit(true, model + ray.skip, VOXEL_HIT_MODEL);
+    }
+#endif
     return VoxelHit(hit.found, hit.distance + ray.skip, hit.found ? hit.level : -1);
+}
+
+bool voxelRayBlocked(VoxelRay ray, vec3 direction, float reach) {
+    if (reach <= ray.skip) {
+        return false;
+    }
+
+    vec3 start       = ray.origin + (direction * ray.skip);
+    OccupancyHit hit = marchOccupancy(ubo.occupancy_base.xyz, start, direction, reach - ray.skip, 0);
+    if (hit.found) {
+        return true;
+    }
+#ifdef VOXEL_RAYS_MODELS
+    return traceModelRaysUntil(start, direction, reach - ray.skip, true) >= 0.0;
+#else
+    return false;
+#endif
 }
 
 mat3 voxelRayBasis(vec3 axis) {

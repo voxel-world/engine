@@ -11,7 +11,7 @@ struct occupancy_clipmap_layout {
     static constexpr int32 chunk_voxels = 64;
     static constexpr int32 chunk_shift  = 6;
     static constexpr std::array<vec3i, level_count> window_chunks_at{{
-        {16, 8, 16},
+        {16, 16, 16},
         {16, 16, 16},
         {16, 16, 16},
     }};
@@ -68,7 +68,7 @@ struct occupancy_clipmap_layout {
             std::has_single_bit(static_cast<uint32>(extent.z));
     }
 
-    static constexpr int32 valid_bit_count  = 2048 + 4096 + 4096;
+    static constexpr int32 valid_bit_count  = 4096 + 4096 + 4096;
     static constexpr int32 valid_word_count = valid_bit_count / 32;
 };
 
@@ -254,7 +254,7 @@ inline constexpr float32 voxel_ray_lift_growth = 2.0e-4F;
 inline constexpr float32 voxel_ray_snap        = 0.04F;
 inline constexpr float32 voxel_ray_axial       = 0.999F;
 inline constexpr float32 voxel_ray_sway_skip   = 1.5F;
-inline constexpr vec3f voxel_ray_reach{416.0F, 224.0F, 416.0F};
+inline constexpr vec3f voxel_ray_reach{416.0F, 480.0F, 416.0F};
 inline constexpr vec3f voxel_ray_fade{32.0F, 16.0F, 32.0F};
 
 struct voxel_ray {

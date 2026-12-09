@@ -132,7 +132,7 @@ auto grass_renderer::create_pipeline_(
         layouts.lights,
         layouts.palette,
         layouts.occupancy,
-        layouts.light_cache
+        layouts.light_map
     };
     const vk::PushConstantRange push_range{
         .stageFlags = vk::ShaderStageFlagBits::eVertex,
@@ -540,7 +540,7 @@ auto grass_renderer::draw(
         sets.lights,
         sets.palette,
         sets.occupancy,
-        sets.light_cache
+        sets.light_map
     };
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_, 0, bound, nullptr);
     cmd.pushConstants(

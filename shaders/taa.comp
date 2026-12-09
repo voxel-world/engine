@@ -3,7 +3,8 @@
 layout(local_size_x = 16, local_size_y = 8) in;
 
 const ivec2 GROUP = ivec2(16, 8);
-const ivec2 TILE  = GROUP + 2;
+const ivec2 TILE  = GROUP + 3;
+const float SOURCE_SHARPNESS = 2.0;
 
 #include "frame_uniform.glsl"
 
@@ -17,6 +18,7 @@ layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D historyOut;
 layout(push_constant) uniform TaaPush {
     uvec4 extent;
     vec4 params;
+    uvec4 source;
 } push;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -86,9 +88,30 @@ vec3 clipToBox(vec3 low, vec3 high, vec3 from) {
     return most > 1.0 ? middle + (offset / most) : from;
 }
 
+bool upscales() {
+    return push.source.z != 0u;
+}
+
+vec2 sourceSize() {
+    return vec2(push.source.xy);
+}
+
+vec2 jitterShift() {
+    return ubo.jitter.xy * 0.5 * sourceSize();
+}
+
+vec2 sourceAt(ivec2 pixel) {
+    return ((vec2(pixel) + 0.5) / vec2(push.extent.xy)) * sourceSize();
+}
+
+ivec2 nearestSource(ivec2 pixel) {
+    return ivec2(floor(sourceAt(pixel) + jitterShift()));
+}
+
 void main() {
-    ivec2 origin = (ivec2(gl_WorkGroupID.xy) * GROUP) - 1;
-    ivec2 last   = ivec2(push.extent.xy) - 1;
+    ivec2 groupFirst = ivec2(gl_WorkGroupID.xy) * GROUP;
+    ivec2 origin     = (upscales() ? nearestSource(groupFirst) : groupFirst) - 1;
+    ivec2 last       = upscales() ? ivec2(push.source.xy) - 1 : ivec2(push.extent.xy) - 1;
     for (uint i = gl_LocalInvocationIndex; i < uint(TILE.x * TILE.y); i += uint(GROUP.x * GROUP.y)) {
         ivec2 cell   = ivec2(int(i) % TILE.x, int(i) / TILE.x);
         ivec2 inside = clamp(origin + cell, ivec2(0), last);
@@ -103,8 +126,26 @@ void main() {
         return;
     }
 
-    ivec2 local  = ivec2(gl_LocalInvocationID.xy) + 1;
-    vec4 centre  = tileColor[local.y][local.x];
+    ivec2 source  = upscales() ? nearestSource(pixel) : pixel;
+    ivec2 local   = source - origin;
+    vec4 centre   = tileColor[local.y][local.x];
+    float trusted = 1.0;
+    if (upscales()) {
+        vec2 wanted = sourceAt(pixel);
+        vec4 sum    = vec4(0.0);
+        float mass  = 0.0;
+        for (int y = -1; y <= 1; ++y) {
+            for (int x = -1; x <= 1; ++x) {
+                vec2 apart   = vec2(source + ivec2(x, y)) + 0.5 - jitterShift() - wanted;
+                float weight = exp(-SOURCE_SHARPNESS * dot(apart, apart));
+                sum  += tileColor[local.y + y][local.x + x] * weight;
+                mass += weight;
+            }
+        }
+        vec2 own = vec2(source) + 0.5 - jitterShift() - wanted;
+        centre   = sum / mass;
+        trusted  = exp(-SOURCE_SHARPNESS * dot(own, own));
+    }
     vec4 current = vec4(rgbOf(centre.rgb), centre.a);
 
     if (push.extent.z != 0u) {
@@ -118,7 +159,7 @@ void main() {
     float alphaLow  = current.a;
     float alphaHigh = current.a;
     float nearest   = -1.0;
-    ivec2 nearestAt = pixel;
+    ivec2 nearestAt = source;
 
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
@@ -132,7 +173,7 @@ void main() {
             float depth = tileDepth[at.y][at.x];
             if (depth > nearest) {
                 nearest   = depth;
-                nearestAt = clamp(pixel + ivec2(x, y), ivec2(0), last);
+                nearestAt = clamp(source + ivec2(x, y), ivec2(0), last);
             }
         }
     }
@@ -157,7 +198,7 @@ void main() {
     float alpha   = clamp(before.a, alphaLow, alphaHigh);
 
     float keep        = push.params.x;
-    float weightNow   = (1.0 - keep) / (1.0 + dot(current.rgb, LUMA));
+    float weightNow   = (1.0 - keep) * trusted / (1.0 + dot(current.rgb, LUMA));
     float weightThen  = keep / (1.0 + dot(previous, LUMA));
     float total       = weightNow + weightThen;
 

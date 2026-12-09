@@ -5,8 +5,30 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "tonemap.glsl"
 #include "frame_uniform.glsl"
 #include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+
+bool lightFieldKnows(ivec3 voxel) {
+    return occupancyKnows(voxel >> OCCUPANCY_CHUNK_SHIFT, 0);
+}
+
+bool lightFieldSolid(ivec3 voxel) {
+    return ((occupancyBrickAt(voxel, 0) >> occupancyBrickBit(voxel)) & 1u) != 0u;
+}
+
+#define LIGHT_FIELD_AIR_ONLY
 #include "world_lighting.glsl"
-#include "voxel_ray_zone.glsl"
+#include "voxel_rays.glsl"
+
+#define LIGHT_TREE_SET 4
+#include "light_tree.glsl"
+
+#define LIGHT_CANDIDATES_SET 5
+#include "light_candidates.glsl"
+
+#define SUN_MAP_SET 7
+#include "sun_map.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D gAlbedo;
 layout(set = 1, binding = 1) uniform sampler2D gNormal;
@@ -15,6 +37,8 @@ layout(set = 1, binding = 3) uniform sampler2D gMotion;
 layout(set = 1, binding = 4) uniform sampler2D gDepth;
 layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D scene;
 layout(set = 1, binding = 6) uniform sampler2D rayLight;
+layout(set = 1, binding = 7) uniform sampler2D directLight;
+layout(set = 1, binding = 8) uniform sampler2D pointLight;
 
 layout(push_constant) uniform LightingPush {
     vec4 sky;
@@ -24,21 +48,33 @@ layout(push_constant) uniform LightingPush {
 
 const uint LIGHT_SUN_RAYS = 1u << 0u;
 const uint LIGHT_AO_RAYS  = 1u << 1u;
+const uint LIGHT_SUN_MAP  = 1u << 2u;
 
 const uint VIEW_AMBIENT_OCCLUSION = 1u;
 const uint VIEW_NORMALS           = 2u;
 const uint VIEW_SKY_LIGHT         = 3u;
 const uint VIEW_CONVEXITY         = 4u;
-const uint VIEW_BLOCK_LIGHT       = 5u;
-const uint VIEW_BLOB_SHADOW       = 6u;
-const uint VIEW_LIGHT_COMPLEXITY  = 7u;
-const uint VIEW_BLOB_COMPLEXITY   = 8u;
-const uint VIEW_SUN_LIGHT         = 10u;
-const uint VIEW_STATE             = 11u;
-const uint VIEW_MATERIAL          = 12u;
-const uint VIEW_MOTION            = 14u;
-const uint VIEW_SUN_SHADOW        = 15u;
-const uint VIEW_RAY_OCCLUSION     = 16u;
+const uint VIEW_BLOB_SHADOW       = 5u;
+const uint VIEW_BLOB_COMPLEXITY   = 6u;
+const uint VIEW_SUN_LIGHT         = 8u;
+const uint VIEW_STATE             = 9u;
+const uint VIEW_MATERIAL          = 10u;
+const uint VIEW_MOTION            = 12u;
+const uint VIEW_SUN_SHADOW        = 13u;
+const uint VIEW_RAY_OCCLUSION     = 14u;
+const uint VIEW_SOURCE_LIGHT      = 15u;
+const uint VIEW_EMITTER_ESTIMATE  = 16u;
+const uint VIEW_EMITTER_EXACT     = 17u;
+const uint VIEW_LIGHT_CANDIDATES  = 18u;
+const uint VIEW_DIRECT_LIGHT      = 19u;
+const uint VIEW_DIRECT_RAW        = 20u;
+const uint VIEW_POINT_LIGHT       = 21u;
+const uint VIEW_POINT_RAYS        = 22u;
+
+const float LOCAL_LIGHT_TILES = 1.0;
+const float POINT_LIGHTS_LIVE = 0.5;
+
+const int EMITTER_ESTIMATE_SAMPLES = 16;
 
 const float MOTION_SHOWN_SCALE = 64.0;
 
@@ -50,6 +86,58 @@ vec3 marked(uint code, vec3 normal) {
     float facet = 0.7 + (0.3 * normal.y);
     vec3 hue    = 0.5 + (0.5 * cos(6.2832 * ((float(code) * 0.381966) + vec3(0.0, 0.33, 0.67))));
     return (code == 0u ? vec3(0.5) : hue) * facet;
+}
+
+vec3 emitterShown(float light) {
+    return vec3(1.0 - exp(-light * 4.0));
+}
+
+const vec3 CANDIDATES_MISSING = vec3(0.05, 0.05, 0.25);
+
+vec3 candidateEstimate(vec3 point, vec3 normal) {
+    ivec3 page = lightCandidatePage(point);
+    uint slot  = lightCandidateSlot(page);
+    if (slot == 0xFFFFFFFFu) {
+        return CANDIDATES_MISSING;
+    }
+
+    LightReceiver receiver = lightReceiverAt(point, normal);
+    ivec3 anchor           = lightCandidateAnchor(page);
+    float sum              = 0.0;
+    for (uint index = 0u; index < CANDIDATES_PER_PAGE; ++index) {
+        LightCandidate candidate = candidates.items[(slot * CANDIDATES_PER_PAGE) + index];
+        if (candidate.pdf <= 0.0) {
+            continue;
+        }
+        if (candidateIsDynamic(candidate)) {
+            sum += lightSourceAt(lightSources.items[candidate.where], point, normal) / candidate.pdf;
+            continue;
+        }
+
+        ivec3 cell    = candidateCell(candidate, anchor);
+        ivec3 chunk   = cell >> 6;
+        EmitterFace face;
+        face.cell   = cell - (chunk * LIGHT_TREE_CHUNK);
+        face.facing = candidateFacing(candidate);
+        face.level  = candidateLevel(candidate);
+        sum += emitterFaceLight(face, chunk, receiver, LIGHT_TREE_FALLOFF) / candidate.pdf;
+    }
+    return emitterShown(sum / float(CANDIDATES_PER_PAGE));
+}
+
+float emitterEstimate(vec3 point, vec3 normal, ivec2 pixel) {
+    uint random = lightRandomSeed(
+        uint(pixel.x), uint(pixel.y), floatBitsToUint(ubo.jitter.x) ^ floatBitsToUint(ubo.jitter.y)
+    );
+    float sum = 0.0;
+    for (int draw = 0; draw < EMITTER_ESTIMATE_SAMPLES; ++draw) {
+        LightTreeSample picked =
+            sampleLightTree(lightReceiverAt(point, normal), LIGHT_TREE_FALLOFF, random);
+        if (picked.found) {
+            sum += picked.light / picked.pdf;
+        }
+    }
+    return sum / float(EMITTER_ESTIMATE_SAMPLES);
 }
 
 vec4 lightPixel(ivec2 pixel, float depth) {
@@ -66,6 +154,29 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     vec3 fragPos   = ubo.viewPos + (mat3(ubo.inverse_view) * eyeTo);
     float viewDepth = -eyeTo.z;
 
+    if (ubo.debug_view == VIEW_DIRECT_LIGHT || ubo.debug_view == VIEW_DIRECT_RAW) {
+        vec3 direct = texelFetch(directLight, pixel, 0).rgb;
+        return shown(vec3(1.0) - exp(-direct * 4.0));
+    }
+    if (ubo.debug_view == VIEW_POINT_LIGHT) {
+        vec3 point = push.rays.w > POINT_LIGHTS_LIVE ? texelFetch(pointLight, pixel, 0).rgb : vec3(0.0);
+        return shown(vec3(1.0) - exp(-point * 4.0));
+    }
+    if (ubo.debug_view == VIEW_POINT_RAYS) {
+        float rays = push.rays.w > POINT_LIGHTS_LIVE ? texelFetch(pointLight, pixel, 0).a : 0.0;
+        return shown(clusterHeat(uint(rays + 0.5), 32u));
+    }
+    if (ubo.debug_view == VIEW_LIGHT_CANDIDATES) {
+        return shown(candidateEstimate(lightCandidatePoint(fragPos * ubo.light_grid.w, normal), normal));
+    }
+    if (ubo.debug_view == VIEW_EMITTER_ESTIMATE || ubo.debug_view == VIEW_EMITTER_EXACT) {
+        vec3 receiver = (fragPos * ubo.light_grid.w) + (normal * 0.01);
+        float light   = ubo.debug_view == VIEW_EMITTER_EXACT
+                            ? lightTreeExact(lightReceiverAt(receiver, normal), LIGHT_TREE_FALLOFF)
+                            : emitterEstimate(receiver, normal, pixel);
+        return shown(emitterShown(light));
+    }
+
     uint skips = ubo.shading_skips.x;
 
     if (ubo.debug_view == VIEW_MOTION) {
@@ -78,9 +189,14 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     }
 
     float rayZone  = voxelRayZone(voxelsFromWorld(fragPos));
-    vec2 traced    = texelFetch(rayLight, pixel, 0).rg;
-    bool sunRays   = (push.extent.z & LIGHT_SUN_RAYS) != 0u;
+    bool sunMapped = (push.extent.z & LIGHT_SUN_MAP) != 0u;
+    bool sunRays   = (push.extent.z & (LIGHT_SUN_RAYS | LIGHT_SUN_MAP)) != 0u;
     bool aoRays    = (push.extent.z & LIGHT_AO_RAYS) != 0u;
+    vec2 traced    = sunMapped ? vec2(1.0) : texelFetch(rayLight, pixel, 0).rg;
+    if (sunMapped && rayZone > 0.0) {
+        traced.r = sunMapShadow(voxelsFromWorld(fragPos), normal, surface.rayFlags, surface.walls, viewDepth,
+                                pixel, normalize(-ubo.directional_light.direction));
+    }
     float rayOpen  = aoRays ? mix(1.0, traced.g, rayZone * push.rays.x) : 1.0;
 
     bool onGrid        = (surface.rayFlags & RAY_OFF_GRID) == 0u;
@@ -106,13 +222,13 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(marked(surface.material, normal));
     }
 
-    CachedLight cached = (skips & SKIPS_LIGHT_CACHE) == 0u
-                             ? cachedLight(fragPos, normal)
-                             : CachedLight(LIGHT_OPEN_SKY, vec3(1.0));
-    vec4 cacheLight    = cached.levels;
+    vec2 field = (skips & SKIPS_SKY_LIGHT) == 0u
+                     ? lightField((fragPos - ubo.light_grid.xyz) * ubo.light_grid.w, normal)
+                     : LIGHT_OPEN;
+    float skyLevel = field.x;
 
-    float skyReach = pow(cacheLight.a, ubo.sky_params.x);
-    float sunReach = pow(cacheLight.a, ubo.sky_params.y);
+    float skyReach = pow(skyLevel, ubo.sky_params.x);
+    float sunReach = pow(skyLevel, ubo.sky_params.y);
 
     float sunShadow = sunRays ? mix(sunReach, traced.r, rayZone) : sunReach;
 
@@ -126,17 +242,8 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(vec3(skyReach));
     }
 
-    float lampReach = pow(cacheLight.g, ubo.lamp_params.w);
-
-    if (ubo.debug_view == VIEW_BLOCK_LIGHT) {
-        return shown(cached.tint * lampReach);
-    }
     if (ubo.debug_view == VIEW_BLOB_SHADOW) {
         return shown(vec3(blobShadow(fragPos, normal, centre, viewDepth)));
-    }
-    if (ubo.debug_view == VIEW_LIGHT_COMPLEXITY) {
-        uint cluster = clusterOf(centre, viewDepth);
-        return shown(clusterHeat(clusterCounts.counts[cluster], ubo.clusters.cap));
     }
     if (ubo.debug_view == VIEW_BLOB_COMPLEXITY) {
         uint cluster = clusterOf(centre, viewDepth);
@@ -151,12 +258,26 @@ vec4 lightPixel(ivec2 pixel, float depth) {
 
     vec3 directional = calculateDirectionalLight(normal) * sunShadow;
 
-    vec3 lamp = cached.tint * (ubo.lamp_params.x * lampReach * aoFactor);
+    vec3 points = vec3(0.0);
+    if ((skips & SKIPS_POINT_LIGHTS) == 0u) {
+        vec3 filled = ubo.lamp_params.rgb * pow(field.y, ubo.lamp_params.w) * aoFactor;
+        if (push.rays.z >= LOCAL_LIGHT_TILES) {
+            points = filled;
+            if (push.rays.w > POINT_LIGHTS_LIVE) {
+                points += texelFetch(pointLight, pixel, 0).rgb;
+            }
+        } else {
+            float near  = directZone(voxelsFromWorld(fragPos) - ubo.occupancy_eye.xyz);
+            vec3 direct = texelFetch(directLight, pixel, 0).rgb;
+            points      = (direct * near) + (filled * mix(1.0, push.rays.y, near));
+        }
+    }
 
-    vec3 points = (skips & SKIPS_POINT_LIGHTS) == 0u ? pointLighting(fragPos, centre, viewDepth)
-                                                    : vec3(0.0);
+    if (ubo.debug_view == VIEW_SOURCE_LIGHT) {
+        return shown(points);
+    }
 
-    vec3 lighting = (ambient + directional + lamp + points) * convexFactor * blob;
+    vec3 lighting = (ambient + directional + points) * convexFactor * blob;
     vec3 result   = lighting * color;
 
     vec3 glow = color * surface.glow * ubo.glow_params.x;

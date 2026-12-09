@@ -29,6 +29,6 @@ inline constexpr auto water     = color_ids::blue[4];
 inline constexpr auto crystal   = voxel{color_ids::blue[8], material_ids::glow};
 inline constexpr auto glowstone = voxel{color_ids::amber[8], material_ids::lamp};
 inline constexpr auto magma     = voxel{color_ids::red[8], material_ids::lamp};
-inline constexpr auto lava      = voxel{color_ids::red[8], material_ids::fire};
+inline constexpr auto lava      = voxel{color_ids::red[8], material_ids::lava};
 
 }  // namespace vw::ecs::terrain

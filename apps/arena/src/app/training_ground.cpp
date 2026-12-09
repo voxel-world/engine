@@ -23,9 +23,9 @@ constexpr color_id trench_floor = color_ids::gray[6];
 }  // namespace
 
 training_ground::training_ground(
-    ecs::world& world, vec2i centre
+    ecs::world& world, vec2i centre, bool light_corner
 )
-    : world_{&world}, centre_{centre} {
+    : world_{&world}, centre_{centre}, light_corner_{light_corner} {
     const auto post = [&](int32 x, int32 z) { skeleton_posts_.push_back(post_of_(x, z)); };
     post(0, 22);
     post(0, 34);
@@ -112,7 +112,7 @@ auto training_ground::plan_(
     int32 floor_y
 ) -> void {
     const int32 top = floor_y + 1;
-    const auto put  = [&](vec3i low, vec3i high, color_id with, bool only_empty = false) {
+    const auto put  = [&](vec3i low, vec3i high, voxel with, bool only_empty = false) {
         for (int32 z = low.z; z <= high.z; z += piece_side) {
             for (int32 x = low.x; x <= high.x; x += piece_side) {
                 fills_.push_back({
@@ -193,7 +193,39 @@ auto training_ground::plan_(
     raise(-46, -50, -45, -48, 4, step_stone);
     raise(-44, -52, -36, -46, 4, step_stone);
 
+    if (light_corner_) {
+        plan_light_corner_(floor_y);
+    }
+
     planned_ = true;
+}
+
+auto training_ground::plan_light_corner_(
+    int32 floor_y
+) -> void {
+    const int32 top = floor_y + 1;
+    const auto put  = [&](vec3i low, vec3i high, voxel with) {
+        fills_.push_back({
+            {centre_.x + low.x, low.y, centre_.y + low.z},
+            {centre_.x + high.x, high.y, centre_.y + high.z},
+            with,
+        });
+    };
+    const voxel stone{wall_stone};
+    const voxel air{color_ids::air};
+
+    put({4, top, 2}, {12, top + 5, 12}, stone);
+    put({5, top, 3}, {11, top + 4, 11}, air);
+    put({4, top, 5}, {4, top + 3, 8}, air);
+    put({8, top, 3}, {8, top + 4, 8}, stone);
+    put({11, top + 2, 3}, {11, top + 2, 3}, voxel{color_ids::red[6], material_ids::fire});
+
+    const voxel rune{color_ids::blue[7], material_ids::glow};
+    put({4, top + 2, 10}, {4, top + 2, 12}, rune);
+    put({4, top + 1, 11}, {4, top + 3, 11}, rune);
+
+    put({5, floor_y, 0}, {11, floor_y, 1}, voxel{color_ids::red[8], material_ids::lava});
+    put({8, top, -1}, {8, top + 2, -1}, stone);
 }
 
 auto training_ground::build_some() -> void {

@@ -25,15 +25,22 @@ static_assert(sizeof(lighting_push) == 48);
 
 struct lighting_layouts {
     vk::DescriptorSetLayout uniform;
-    vk::DescriptorSetLayout vacant;
+    vk::DescriptorSetLayout occupancy;
     vk::DescriptorSetLayout lights;
-    vk::DescriptorSetLayout light_cache;
+    vk::DescriptorSetLayout emitters;
+    vk::DescriptorSetLayout candidates;
+    vk::DescriptorSetLayout light_map;
+    vk::DescriptorSetLayout sun_map;
 };
 
 struct lighting_sets {
     vk::DescriptorSet uniform;
+    vk::DescriptorSet occupancy;
     vk::DescriptorSet lights;
-    vk::DescriptorSet light_cache;
+    vk::DescriptorSet emitters;
+    vk::DescriptorSet candidates;
+    vk::DescriptorSet light_map;
+    vk::DescriptorSet sun_map;
 };
 
 struct lighting_inputs {
@@ -44,6 +51,8 @@ struct lighting_inputs {
     vk::ImageView depth;
     vk::ImageView lit;
     vk::ImageView rays;
+    vk::ImageView direct;
+    vk::ImageView point;
 };
 
 class lighting_pass final {
@@ -51,7 +60,7 @@ public:
     static constexpr uint32 group_size     = 8;
     static constexpr uint32 sampled_inputs = 5;
     static constexpr uint32 storage_inputs = 1;
-    static constexpr uint32 ray_inputs     = 1;
+    static constexpr uint32 ray_inputs     = 3;
 
     lighting_pass(
         vulkan_context& context, vk::DescriptorPool descriptor_pool, const lighting_layouts& layouts

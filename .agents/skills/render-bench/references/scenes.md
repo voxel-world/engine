@@ -6,10 +6,10 @@
 | Culling/поворот | terrain:spin или orbit | gpu_compute_cull, world_pass_geometry, gpu_frame; одинаковая фактическая дуга |
 | Стриминг | terrain:walk | frame, grid_stage/integrate, terrain, очереди; readiness=active |
 | Редактирование геометрии | voxel-edits:parked | meshing, frame, очереди; редактируемый объём внутри кадра |
-| Запись излучателей | lamp-edits:parked | gpu_light_cache, frame; контроль --inert с той же геометрией |
-| Установившийся свет | standing-lights | gpu_light_cull, gpu_world_geometry, gpu_frame; фактические источники |
-| Распределение по глубине | clustered-lights | те же стадии; clustered против --cluster-slices=1 |
-| Пятна | blob-shadows | blob_grid, gpu_world_geometry; --bodies, геометрия и свет неизменны |
+| Запись излучателей | lamp-edits:parked | light_gather, sky_light, frame; строка `static emitters` отчёта (грани, узлы, сборки и страницы на сборку); контроль --inert с той же геометрией |
+| Установившийся свет | standing-lights | gpu_light_candidates, gpu_world_geometry, gpu_frame; строка `light candidates` (страницы и сверх предела); грани излучателей и источники сущностей (`emitter_faces`, `sources_mean`) |
+| Распределение по глубине | clustered-lights | точечные источники больше не идут по кластерам: смотри gpu_light_candidates; кластеры и `--cluster-slices=1` касаются только пятен |
+| Пятна | blob-shadows | пятна выключены по умолчанию (`shading_parts::blob_shadows`), сцена даёт тела с тенью лучей по моделям; gpu_sun_rays, model rays в отчёте |
 | Физика | physics-pile:parked | systems.physics, frame; things/tossed/walkers/zones/standing, frozen=0 |
 | Анимация/ECS | animated-crowd:parked | systems.animation/transform/physics, frame; bodies, bones, entities, grounded, drift |
 | Отсев и свет в подземелье | corridors:parked, corridors:spin | gpu_frame, gpu_world_geometry, gpu_compute_cull; `-WorkloadPaths corridors.voxels_written,corridors.lamps`, `corridors.built=true` |
@@ -33,6 +33,12 @@ frozen должно быть 0, иначе ускорение может озн�
 четвёртой — огонь. Камера стоит в первой комнате четвёртого ряда и смотрит вдоль
 цепочки проёмов; `spin` вращает её на месте. Сцена готова, когда подземелье
 построено и его меши собраны; `built=false` в отчёте означает, что рельеф не загрузился.
+
+`lit-corridor` — визуальная сцена источников под рельефом, не замерная. Коридор
+длиной 48 вокселей поворачивает к огню, стоящему за углом; у поворота колонна.
+Сбоку от коридора комната с полосой лавы и колонной перед ней, на противоположной
+стене руна из `glow` без излучения. `--lit-view=hall|turn|lava|rune` выбирает
+ракурс: коридор до поворота, огонь за поворотом, лава с тенью колонны, руна.
 
 `turning-model` ставит у начала координат столб из вокселей модели (32×40×32, с полкой и
 выступом для самотени) передней гранью ровно поперёк солнца и после готовности сцены

@@ -1,0 +1,120 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+
+#define LIGHT_POOL_SET 3
+#include "light_pool.glsl"
+
+#define LIGHT_TREE_SET 4
+#include "light_tree.glsl"
+
+#define LIGHT_CANDIDATES_SET 5
+#include "light_candidates.glsl"
+
+#define MODEL_RAYS_SET 6
+#include "model_rays.glsl"
+
+#define VOXEL_RAYS_MODELS
+#include "voxel_rays.glsl"
+
+#include "reservoir.glsl"
+#include "direct_frame.glsl"
+#include "direct_light.glsl"
+#include "direct_shadow.glsl"
+
+const float SPATIAL_DEPTH_SLACK = 0.1;
+const float SPATIAL_SAME_FACE   = 0.9;
+const float SPATIAL_GOLDEN      = 2.39996323;
+const int SPATIAL_MOST_TAPS     = 8;
+
+bool neighbourFits(Reservoir other, float marked, vec3 normal) {
+    float depth = reservoirMarked(other);
+    return sameKind(marked, depth) && abs(abs(depth) - abs(marked)) <= SPATIAL_DEPTH_SLACK * abs(marked) &&
+           dot(reservoirNormal(other), normal) > SPATIAL_SAME_FACE;
+}
+
+void main() {
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, directCells()))) {
+        return;
+    }
+
+    uint index         = directCellIndex(cell);
+    ivec2 pixel        = directPixelOf(cell, directFrame());
+    RaySurface surface = raySurfaceAt(pixel);
+    Reservoir own      = reservoirsTemporal.items[index];
+    if (!surface.present) {
+        imageStore(directRawOut, cell, vec4(0.0));
+        reservoirsOut.items[index] = own;
+        return;
+    }
+
+    vec3 point   = directPointOf(surface);
+    vec3 normal  = surface.normal;
+    float marked = markedDepth(surface);
+    uint random  = lightRandomSeed(uint(cell.x) ^ 0x9E3779B9u, uint(cell.y), directFrame());
+
+    ReservoirBuild build = reservoirStart();
+    float ownTarget      = directTarget(own.light, point, normal);
+    reservoirOffer(build, own.light, ownTarget, ownTarget * own.state.x * own.state.y, own.state.y,
+                   lightRandomNext(random));
+
+    vec3 nearPoints[SPATIAL_MOST_TAPS];
+    vec3 nearNormals[SPATIAL_MOST_TAPS];
+    float nearCounts[SPATIAL_MOST_TAPS];
+    int reused = 0;
+    if (!directFlagged(DIRECT_RAW)) {
+        int taps    = min(directSpatialTaps(), SPATIAL_MOST_TAPS);
+        float turn  = lightRandomNext(random) * 6.28318530718;
+        ivec2 cells = directCells();
+        for (int tap = 0; tap < taps; ++tap) {
+            float radius = directSpatialRadius() * sqrt((float(tap) + lightRandomNext(random)) / float(taps));
+            float angle  = turn + (float(tap) * SPATIAL_GOLDEN);
+            ivec2 near   = cell + ivec2(round(vec2(cos(angle), sin(angle)) * radius));
+            if (near == cell || any(lessThan(near, ivec2(0))) || any(greaterThanEqual(near, cells))) {
+                continue;
+            }
+            Reservoir other = reservoirsTemporal.items[directCellIndex(near)];
+            if (!neighbourFits(other, marked, normal) || directLightIsNone(other.light)) {
+                continue;
+            }
+            RaySurface there = raySurfaceAt(directPixelOf(near, directFrame()));
+            if (!there.present) {
+                continue;
+            }
+            nearPoints[reused]  = directPointOf(there);
+            nearNormals[reused] = there.normal;
+            nearCounts[reused]  = other.state.y;
+            ++reused;
+
+            float target = directTarget(other.light, point, normal);
+            reservoirOffer(build, other.light, target, target * other.state.x * other.state.y,
+                           other.state.y, lightRandomNext(random));
+        }
+    }
+
+    float support = own.state.y;
+    for (int tap = 0; tap < reused; ++tap) {
+        if (directTarget(build.light, nearPoints[tap], nearNormals[tap]) > 0.0) {
+            support += nearCounts[tap];
+        }
+    }
+
+    Reservoir chosen = reservoirOver(build, support, marked, normal);
+    vec3 light       = vec3(0.0);
+    if (chosen.state.x > 0.0) {
+        vec3 target = directLightPoint(chosen.light, vec2(lightRandomNext(random), lightRandomNext(random)));
+        if (!directShadowed(surface, target)) {
+            light = directLightAt(chosen.light, point, normal) * chosen.state.x;
+        }
+    }
+
+    imageStore(directRawOut, cell, vec4(light, marked));
+    reservoirsOut.items[index] = chosen;
+}

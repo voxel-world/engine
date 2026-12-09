@@ -67,16 +67,29 @@ target_sources(vw_gfx
             src/resource/combined_buffer_pool.cppm
             src/resource/image.cppm
             src/resource/occupancy_clipmap.cppm
+            src/resource/emitter_tree.cppm
+            src/resource/light_source_pool.cppm
+            src/resource/mirrored_array.cppm
+            src/resource/light_tree.cppm
+            src/resource/static_emitter_set.cppm
+            src/resource/light_map.cppm
             src/resource/model_occupancy.cppm
-            src/resource/light_cache.cppm
             src/render/render.cppm
             src/render/vulkan_context.cppm
             src/render/gpu_timer.cppm
             src/render/frame_graph.cppm
             src/render/gbuffer.cppm
             src/render/lighting_pass.cppm
+            src/render/light_candidates.cppm
             src/render/temporal_aa.cppm
             src/render/voxel_rays.cppm
+            src/render/sun_shadow_map.cppm
+            src/render/direct_rays.cppm
+            src/render/model_ray_set.cppm
+            src/render/point_light_set.cppm
+            src/render/light_tiles.cppm
+            src/render/light_shadow_maps.cppm
+            src/render/point_lights.cppm
             src/render/frame_probe.cppm
             src/render/cull_pipeline.cppm
             src/render/occluder_pass.cppm
@@ -122,22 +135,33 @@ target_sources(vw_gfx
         src/resource/mesh.cpp
         src/resource/mesh_pool.cpp
         src/resource/palette_buffer.cpp
-        src/resource/light_buffer.cpp
         src/resource/blob_buffer.cpp
         src/resource/light_grid.cpp
         src/resource/combined_buffer.cpp
         src/resource/combined_buffer_pool.cpp
         src/resource/image.cpp
         src/resource/occupancy_clipmap.cpp
+        src/resource/emitter_tree.cpp
+        src/resource/light_source_pool.cpp
+        src/resource/light_tree.cpp
+        src/resource/static_emitter_set.cpp
+        src/resource/light_map.cpp
         src/resource/model_occupancy.cpp
-        src/resource/light_cache.cpp
         src/render/vulkan_context.cpp
         src/render/gpu_timer.cpp
         src/render/frame_graph.cpp
         src/render/gbuffer.cpp
         src/render/lighting_pass.cpp
+        src/render/light_candidates.cpp
         src/render/temporal_aa.cpp
         src/render/voxel_rays.cpp
+        src/render/sun_shadow_map.cpp
+        src/render/direct_rays.cpp
+        src/render/model_ray_set.cpp
+        src/render/point_light_set.cpp
+        src/render/light_tiles.cpp
+        src/render/light_shadow_maps.cpp
+        src/render/point_lights.cpp
         src/render/frame_probe.cpp
         src/render/cull_pipeline.cpp
         src/render/occluder_pass.cpp

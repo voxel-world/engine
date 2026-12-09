@@ -1,7 +1,7 @@
 const int OCCUPANCY_LEVELS       = 3;
 const int OCCUPANCY_CHUNK_SHIFT  = 6;
 const float OCCUPANCY_CHUNK      = 64.0;
-const ivec3 OCCUPANCY_FINE_MASK  = ivec3(511, 255, 511);
+const ivec3 OCCUPANCY_FINE_MASK  = ivec3(511, 511, 511);
 const int OCCUPANCY_TEXTURE_MASK = 255;
 const int OCCUPANCY_COARSE_MASK  = 127;
 const int OCCUPANCY_STEP_LIMIT   = 192;
@@ -9,7 +9,7 @@ const float OCCUPANCY_NUDGE      = 1.0e-3;
 
 layout(set = OCCUPANCY_SET, binding = 0) uniform OccupancyParams {
     ivec4 origin[3];
-    uvec4 valid[80];
+    uvec4 valid[96];
 } occupancy;
 
 layout(set = OCCUPANCY_SET, binding = 1) uniform usampler3D occupancyBricks[3];
@@ -61,11 +61,11 @@ struct OccupancyHit {
 };
 
 int occupancyFirstValidBit(int level) {
-    return level == 0 ? 0 : (level == 1 ? 2048 : 6144);
+    return level == 0 ? 0 : (level == 1 ? 4096 : 8192);
 }
 
 bool occupancyKnows(ivec3 chunk, int level) {
-    ivec3 side  = level == 0 ? ivec3(16, 8, 16) : ivec3(16);
+    ivec3 side  = ivec3(16);
     ivec3 local = chunk - occupancy.origin[level].xyz;
     if (any(lessThan(local, ivec3(0))) || any(greaterThanEqual(local, side))) {
         return false;
@@ -168,7 +168,8 @@ OccupancyHit marchOccupancy(
     bvec3 known      = bvec3(false);
     int finest       = -1;
 
-    for (int taken = 0; taken < OCCUPANCY_STEP_LIMIT; ++taken) {
+    int taken = 0;
+    for (; taken < OCCUPANCY_STEP_LIMIT; ++taken) {
         vec3 at     = origin + (direction * travelled);
         ivec3 voxel = baseVoxel + ivec3(floor(at));
 
@@ -185,17 +186,15 @@ OccupancyHit marchOccupancy(
 
         float box = OCCUPANCY_CHUNK;
         if (finest >= 0) {
-            bool crossed = false;
-            for (int level = OCCUPANCY_LEVELS - 1; level > finest; --level) {
-                if (known[level] && occupancyBrickAt(voxel, level) == 0u) {
-                    box     = float(2 << level);
-                    crossed = true;
-                    break;
-                }
-            }
-
-            if (!crossed) {
-                uint brick = occupancyBrickAt(voxel, finest);
+            uint coarse = known.z ? occupancyBrickAt(voxel, 2) : 1u;
+            uint middle = known.y && finest <= 1 ? occupancyBrickAt(voxel, 1) : 1u;
+            uint fine   = finest == 0 ? occupancyBrickAt(voxel, 0) : 1u;
+            if (finest < 2 && coarse == 0u) {
+                box = float(2 << 2);
+            } else if (finest < 1 && middle == 0u) {
+                box = float(2 << 1);
+            } else {
+                uint brick = finest == 0 ? fine : finest == 1 ? middle : coarse;
                 ivec3 cell = voxel >> finest;
                 if (brick == 0u) {
                     box = float(2 << finest);
@@ -230,5 +229,5 @@ OccupancyHit marchOccupancy(
         }
     }
 
-    return OccupancyHit(false, ivec3(0), 0, -1, maxDistance, OCCUPANCY_STEP_LIMIT);
+    return OccupancyHit(false, ivec3(0), 0, -1, maxDistance, taken);
 }

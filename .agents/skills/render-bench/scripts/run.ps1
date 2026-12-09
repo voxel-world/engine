@@ -30,7 +30,7 @@ try {
     $selections = @(Resolve-BenchSelections $Scenes)
     $Metrics = @($Metrics | ForEach-Object { $_.Split(',') })
     foreach ($arg in $Extra) {
-        if ($arg -notmatch '^--[a-z0-9-]+(=.*)?$' -or $arg -match '^--(bench($|[=-])|scene($|=)|camera($|=)|present($|=)|fps($|=)|trace($|=)|quit-after($|=)|shot($|[=-])|verify-lights($|=)|cluster-stats($|=))') { throw "reserved or invalid extra argument $arg" }
+        if ($arg -notmatch '^--[a-z0-9-]+(=.*)?$' -or $arg -match '^--(bench($|[=-])|scene($|=)|camera($|=)|present($|=)|fps($|=)|trace($|=)|quit-after($|=)|shot($|[=-])|verify-(lights|direct)($|=)|cluster-stats($|=))') { throw "reserved or invalid extra argument $arg" }
     }
     $root = [IO.Path]::GetFullPath($OutDir)
     $workspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../../..'))

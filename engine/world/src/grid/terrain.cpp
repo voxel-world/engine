@@ -10,6 +10,7 @@ chunk_loader::chunk_loader(
     std::unique_ptr<terrain_generator> generator, task_executor& jobs, int32 voxels_per_cell
 )
     : generator_(std::move(generator))
+    , jobs_(&jobs)
     , generation_jobs_(jobs, [this](uint32, vec2i coord) { generate_(coord); })
     , voxels_per_cell_(std::max(voxels_per_cell, 1)) {}
 

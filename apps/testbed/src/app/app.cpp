@@ -26,6 +26,7 @@ testbed_app::testbed_app(
     , fly_speed_{args.real("--fly-speed", 10000.0f)}
     , quit_after_seconds_{args.real("--quit-after", 0.0f)}
     , clusters_{args.flag("--cluster-stats"), args.count("--verify-lights", 0)}
+    , direct_{args.count("--verify-direct", 0)}
     , pipeline_{args.flag("--pipeline-stats") || args.text("--occlusion") == "check"}
     , streaming_{args.flag("--streaming-stats")} {
     if (const auto shot = args.text("--shot")) {
@@ -79,14 +80,12 @@ testbed_app::testbed_app(
                });
     };
     for (const auto named : skipped | std::views::split(',')) {
-        constexpr std::array<std::string_view, 5> known{
-            "corners", "cache", "lights", "blobs", "fog"
-        };
+        constexpr std::array<std::string_view, 5> known{"corners", "sky", "lights", "blobs", "fog"};
         if (!std::string_view{named}.empty() &&
             !std::ranges::contains(known, std::string_view{named})) {
             throw std::runtime_error(
                 std::format(
-                    "unknown part '{}' in --skip; known ones are: corners, cache, lights, blobs, "
+                    "unknown part '{}' in --skip; known ones are: corners, sky, lights, blobs, "
                     "fog",
                     std::string_view{named}
                 )
@@ -97,13 +96,10 @@ testbed_app::testbed_app(
 
     auto& parts        = renderer.get_shading_parts();
     parts.corners      = !skips("corners");
-    parts.light_cache  = !skips("cache");
+    parts.sky_light    = !skips("sky");
     parts.point_lights = !skips("lights");
-    parts.blob_shadows = !skips("blobs");
+    parts.blob_shadows = parts.blob_shadows && !skips("blobs");
 
-    if (const auto visible = args.count("--max-visible-lights", 0); visible > 0) {
-        renderer.get_max_visible_lights() = visible;
-    }
     if (const auto tile = args.count("--cluster-tile", 0); tile > 0) {
         renderer.get_cluster_settings().tile_size = tile;
     }
@@ -111,7 +107,7 @@ testbed_app::testbed_app(
         renderer.get_cluster_settings().slices = slices;
     }
     if (const auto cap = args.count("--cluster-cap", 0); cap > 0) {
-        renderer.get_cluster_settings().cap = cap;
+        renderer.get_cluster_settings().blob_cap = cap;
     }
 
     if (const auto taa = args.text("--taa")) {
@@ -119,6 +115,15 @@ testbed_app::testbed_app(
             throw std::runtime_error(std::format("--taa takes on or off, not '{}'", *taa));
         }
         renderer.get_taa_settings().enabled = *taa == "on";
+    }
+    if (args.text("--render-scale")) {
+        const float32 scale = args.real("--render-scale", 1.0F);
+        if (scale < gfx::least_render_scale || scale > 1.0F) {
+            throw std::runtime_error(
+                std::format("--render-scale takes {} to 1, not {}", gfx::least_render_scale, scale)
+            );
+        }
+        renderer.set_render_scale(scale);
     }
 
     if (const auto rays = args.text("--rays")) {
@@ -131,6 +136,46 @@ testbed_app::testbed_app(
         traced.sun_shadows  = *rays == "on" || *rays == "sun";
         traced.ambient_rays = *rays == "on" || *rays == "ao";
     }
+    if (const auto map = args.text("--sun-map")) {
+        if (*map != "on" && *map != "off") {
+            throw std::runtime_error(std::format("--sun-map takes on or off, not '{}'", *map));
+        }
+        renderer.get_ray_settings().sun_map = *map == "on";
+    }
+    if (args.text("--sun-reach")) {
+        renderer.get_ray_settings().sun_reach = args.real("--sun-reach", 384.0F);
+    }
+
+    if (const auto local = args.text("--local-light")) {
+        const auto found = std::ranges::find(gfx::local_light_mode_names, *local);
+        if (found == gfx::local_light_mode_names.end()) {
+            throw std::runtime_error(
+                std::format("--local-light takes tiles or reservoir, not '{}'", *local)
+            );
+        }
+        renderer.get_point_light_settings().mode =
+            static_cast<gfx::local_light_mode>(found - gfx::local_light_mode_names.begin());
+    }
+    if (args.text("--light-capacity")) {
+        renderer.get_point_light_settings().capacity =
+            gfx::point_light_capacity_of(args.count("--light-capacity", gfx::point_light_capacity));
+    }
+    if (args.text("--max-light-rays")) {
+        renderer.get_point_light_settings().max_rays = args.count("--max-light-rays", 0);
+    }
+    if (const auto shadows = args.text("--light-shadows")) {
+        const auto found = std::ranges::find(gfx::light_shadow_mode_names, *shadows);
+        if (found != gfx::light_shadow_mode_names.end()) {
+            renderer.get_point_light_settings().shadows.mode =
+                static_cast<gfx::light_shadow_mode>(found - gfx::light_shadow_mode_names.begin());
+        }
+    }
+    if (args.text("--shadow-texel")) {
+        renderer.get_point_light_settings().shadows.texel = args.real("--shadow-texel", 0.25F);
+    }
+    if (args.text("--light-half")) {
+        renderer.get_point_light_settings().half_resolution = args.count("--light-half", 1) != 0;
+    }
 
     if (const auto wanted = args.text("--debug-view")) {
         const auto found = std::ranges::find(gfx::debug_view_names, *wanted);
@@ -140,10 +185,6 @@ testbed_app::testbed_app(
         renderer.set_debug_view(
             static_cast<gfx::debug_view>(found - gfx::debug_view_names.begin())
         );
-    }
-
-    if (const auto bricks = args.count("--light-bricks", 0); bricks > 0) {
-        renderer.get_light_cache_settings().bricks_per_frame = bricks;
     }
 
     if (args.text("--time")) {
@@ -298,6 +339,7 @@ auto testbed_app::render(
 
     scene_->tick(delta_time);
     clusters_.collect(get_engine().get_renderer(), !benching_ || bench_ready_);
+    direct_.collect(get_engine().get_renderer(), world_ready_ && (!benching_ || bench_ready_));
     pipeline_.collect(get_engine().get_renderer(), !benching_ || bench_ready_);
     streaming_.collect(
         get_engine().get_renderer(),
@@ -353,7 +395,8 @@ auto testbed_app::tick_shot_() -> void {
     }
 
     auto& renderer = get_engine().get_renderer();
-    if (!shot_requested_ && shot_frame_ == 0 && renderer.get_stats().light_cache.waiting > 0) {
+    if (!shot_requested_ && shot_frame_ == 0 &&
+        !get_engine().get_world().system<ecs::world_grid_system>().light_settled()) {
         return;
     }
     if (!shot_requested_) {
@@ -435,13 +478,14 @@ auto testbed_app::collect_report(
 
     scene_->collect_report(out);
     clusters_.collect_report(out);
+    direct_.collect_report(out);
     pipeline_.collect_report(out);
     streaming_.collect_report(out);
 
     const auto& parts = get_engine().get_renderer().get_shading_parts();
     out.section("shading parts")
         .value("corners", parts.corners)
-        .value("light_cache", parts.light_cache)
+        .value("sky_light", parts.sky_light)
         .value("point_lights", parts.point_lights)
         .value("blob_shadows", parts.blob_shadows)
         .value("fog", !skips_fog_);

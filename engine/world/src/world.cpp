@@ -69,6 +69,7 @@ auto world::add_engine_systems_() -> void {
     add_system<variant_system>(tick_stage::pose);
     add_system<structure_system>(tick_stage::pose);
     add_system<light_system>(tick_stage::stream);
+    add_system<light_seed_system>(tick_stage::stream);
     add_system<world_grid_system>(tick_stage::stream);
 }
 

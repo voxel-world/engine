@@ -199,7 +199,12 @@ auto main(
                 graphics, executor, *memory_report, result
             );
         } else {
-            application = std::make_unique<vw::arena::arena_app>(graphics, executor, *shot);
+            const bool light_corner = std::ranges::any_of(
+                arguments | std::views::drop(1),
+                [](const std::string_view arg) { return arg == "--light-corner"; }
+            );
+            application =
+                std::make_unique<vw::arena::arena_app>(graphics, executor, *shot, light_corner);
         }
         while (const auto delta_time = graphics.begin_frame()) {
             const vw::gfx::frame_update_stats updates{

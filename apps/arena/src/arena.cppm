@@ -14,7 +14,7 @@ export namespace vw::arena {
 
 class training_ground final {
 public:
-    training_ground(ecs::world& world, vec2i centre);
+    training_ground(ecs::world& world, vec2i centre, bool light_corner = false);
 
     auto build_some() -> void;
 
@@ -29,11 +29,12 @@ private:
     struct fill {
         vec3i low;
         vec3i high;
-        color_id with;
+        voxel with;
         bool only_empty = false;
     };
 
     auto plan_(int32 floor_y) -> void;
+    auto plan_light_corner_(int32 floor_y) -> void;
     [[nodiscard]] auto columns_loaded_(const ecs::world_grid& grid) const -> bool;
     [[nodiscard]] auto post_of_(int32 x, int32 z) const -> vec2f;
 
@@ -45,6 +46,7 @@ private:
     std::size_t next_fill_ = 0;
     int32 frames_waited_   = 0;
     bool planned_          = false;
+    bool light_corner_     = false;
 };
 
 }  // namespace vw::arena
@@ -93,7 +95,10 @@ struct debug_key final {
 class arena_app final : public gfx::app {
 public:
     arena_app(
-        gfx::engine& eng, task_executor& executor, std::optional<arena_shot> shot = std::nullopt
+        gfx::engine& eng,
+        task_executor& executor,
+        std::optional<arena_shot> shot = std::nullopt,
+        bool light_corner              = false
     );
     ~arena_app() override = default;
 

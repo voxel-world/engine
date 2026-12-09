@@ -7,8 +7,21 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 #define OCCUPANCY_SET 2
 #include "occupancy.glsl"
+
+#define MODEL_RAYS_SET 3
+#include "model_rays.glsl"
+
+#define VOXEL_RAYS_MODELS
 #include "voxel_rays.glsl"
 #include "ray_frame.glsl"
+
+#define LIGHT_FIELD_SET 4
+#include "light_field.glsl"
+
+bool sunUnderRock(RaySurface surface) {
+    vec3 face = surface.voxels + (surface.normal * 0.5) + vec3(ubo.occupancy_base.xyz * 64);
+    return lightLevelsAt(ivec3(floor(face))).x <= 0.0;
+}
 
 bool sunTracesAll() {
     return (rayFlagsSet() & (RAYS_FRESH | RAYS_RAW | RAYS_SUN_FRESH)) != 0u;
@@ -26,7 +39,7 @@ void shade(ivec2 pixel, bool traces) {
         imageStore(sunTracedOut, pixel, vec4(1.0, 0.0, 0.0, 0.0));
         return;
     }
-    if (dot(surface.normal, toLight) <= 0.0) {
+    if (dot(surface.normal, toLight) <= 0.0 || sunUnderRock(surface)) {
         imageStore(sunTracedOut, pixel, vec4(0.0, 0.0, 0.0, 0.0));
         return;
     }
@@ -41,7 +54,8 @@ void shade(ivec2 pixel, bool traces) {
     vec3 direction = discDirection(toLight, push.light.w, rayNoise(pixel, rayFrame(), 0u));
     VoxelHit hit   = traceVoxelRay(ray, direction, push.reach.x);
 
-    imageStore(sunTracedOut, pixel, hit.blocked ? vec4(0.0, hit.distance, 0.0, 0.0)
+    float shut = hit.level == VOXEL_HIT_MODEL ? RAY_SUN_SHUT_BY_MODEL : 0.0;
+    imageStore(sunTracedOut, pixel, hit.blocked ? vec4(shut, hit.distance, 0.0, 0.0)
                                                 : vec4(1.0, 0.0, 0.0, 0.0));
 }
 

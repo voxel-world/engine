@@ -1,0 +1,137 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+
+#define LIGHT_TILES_SET 1
+#define LIGHT_TILES_OWN_PUSH
+#include "light_tiles.glsl"
+
+#define OCCUPANCY_SET 3
+#include "occupancy.glsl"
+
+#define MODEL_RAYS_SET 4
+#include "model_rays.glsl"
+
+#define LIGHT_SHADOW_SET 2
+#define LIGHT_SHADOW_WRITE
+#include "light_shadow_maps.glsl"
+
+layout(push_constant) uniform LightShadowPush {
+    uvec4 shape;
+} push;
+
+shared uint groupModels;
+
+struct VoxelSample {
+    float distance;
+    uint block;
+};
+
+VoxelSample traceVoxels(vec3 lamp, vec3 direction, float reach, ivec3 base) {
+    OccupancyHit hit = marchOccupancy(ubo.occupancy_base.xyz, lamp, direction, reach, 0);
+    if (!hit.found) {
+        return VoxelSample(uintBitsToFloat(0x7F800000u), LIGHT_SHADOW_OPEN);
+    }
+    if (hit.entryAxis < 0) {
+        return VoxelSample(hit.distance, LIGHT_SHADOW_INSIDE);
+    }
+    ivec3 low = ((hit.voxel >> hit.level) << hit.level) - base - ivec3(floor(lamp));
+    return VoxelSample(hit.distance, lightShadowBlock(low, hit.level));
+}
+
+vec3 texelDirection(uint face, vec2 texel, uint side) {
+    return lightShadowDirection(face, (((texel + 0.5) / float(side)) * 2.0) - 1.0);
+}
+
+bool modelsInCone(vec3 lamp, float reach, vec3 axis, float spread, uint skipModel, uint first,
+                  uint stride) {
+    uint nodes = modelRayNodes.header.x;
+    for (uint at = first; at < nodes; at += stride) {
+        ModelRayNode node = modelRayNodes.nodes[at];
+        uint models = node.count & MODEL_RAY_COUNT_MASK;
+        if (models == 0u) {
+            continue;
+        }
+        bool others = false;
+        for (uint i = node.first; i < node.first + models; ++i) {
+            others = others || skipModel == 0u || modelRays.items[i].volume.z != skipModel;
+        }
+        if (!others) {
+            continue;
+        }
+        vec3 centre    = (node.low + node.high) * 0.5;
+        float radius   = length(node.high - node.low) * 0.5;
+        vec3 apart     = centre - lamp;
+        float distance = length(apart);
+        if (distance > reach + radius) {
+            continue;
+        }
+        if (distance <= radius) {
+            return true;
+        }
+        float angle = acos(clamp(dot(apart / distance, axis), -1.0, 1.0));
+        if (angle - asin(min(radius / distance, 1.0)) <= spread) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void main() {
+    uint side  = push.shape.y;
+    uint build = gl_WorkGroupID.z / LIGHT_SHADOW_FACES;
+    uint face  = gl_WorkGroupID.z % LIGHT_SHADOW_FACES;
+    if (build >= push.shape.x) {
+        return;
+    }
+    uint light = lightShadowTable.builds[build].x;
+    uint slot  = lightShadowTable.builds[build].y;
+
+    PointLight source = pointLights.items[light];
+    ivec3 base        = ubo.occupancy_base.xyz << OCCUPANCY_CHUNK_SHIFT;
+    vec3 lamp         = source.position - vec3(base);
+    float reach       = source.range + LIGHT_SHADOW_REACH;
+    uvec2 origin      = gl_WorkGroupID.xy * LIGHT_SHADOW_GROUP;
+    uint local        = gl_LocalInvocationIndex;
+    uint threads      = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
+
+    if (local == 0u) {
+        groupModels = 0u;
+    }
+    barrier();
+
+    {
+        vec2 middle  = vec2(origin) + (float(LIGHT_SHADOW_GROUP) * 0.5) - 0.5;
+        vec3 axis    = texelDirection(face, middle, side);
+        vec3 corner  = texelDirection(face, vec2(origin) - 0.5, side);
+        float spread = acos(clamp(dot(axis, corner), -1.0, 1.0)) * 1.05;
+        if (modelsInCone(lamp, reach, axis, spread, source.skipModel, local, threads)) {
+            atomicOr(groupModels, 1u);
+        }
+    }
+
+    barrier();
+
+    uvec2 at = origin + gl_LocalInvocationID.xy;
+    if (any(greaterThanEqual(at, uvec2(side)))) {
+        return;
+    }
+    vec3 direction     = texelDirection(face, vec2(at), side);
+    VoxelSample traced = traceVoxels(lamp, direction, reach, base);
+    float found        = traced.distance;
+    uint block         = traced.block;
+
+    if (groupModels != 0u) {
+        modelRaySkip = source.skipModel;
+        float model  = traceModelRays(lamp, direction, block == LIGHT_SHADOW_OPEN ? reach : found);
+        modelRaySkip = 0u;
+        if (model >= 0.0) {
+            found = model;
+            block = LIGHT_SHADOW_MODEL;
+        }
+    }
+
+    lightShadow.texels[lightShadowIndex(slot, side, face, at)] = uvec2(block, floatBitsToUint(found));
+}

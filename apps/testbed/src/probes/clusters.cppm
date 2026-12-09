@@ -48,17 +48,15 @@ private:
         gfx::cluster_check worst{};
     };
 
-    auto account_(gfx::cull_list kind, const gfx::cluster_readback& frame) -> void;
+    auto account_(const gfx::cluster_readback& frame) -> void;
 
-    auto verify_frame_(gfx::cull_list kind, const gfx::cluster_readback& frame) -> void;
-
-    auto report_list_(gfx::report& out, gfx::cull_list kind, std::string_view what) const -> void;
+    auto verify_frame_(const gfx::cluster_readback& frame) -> void;
 
     bool stats_          = false;
     uint32 verify_every_ = 0;
 
-    std::array<tally, gfx::cull_list_count> tally_{};
-    std::array<std::unique_ptr<gfx::cluster_lights>, gfx::cull_list_count> reference_;
+    tally tally_{};
+    std::unique_ptr<gfx::cluster_lights> reference_;
 };
 
 }  // namespace vw::testbed

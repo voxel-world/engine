@@ -263,7 +263,9 @@ TEST_CASE(
     CHECK(gfx::voxel_ray_zone(eye, eye) == Approx(1.0F));
     CHECK(gfx::voxel_ray_zone(vec3f{500.0F + 384.0F, 200.0F, 500.0F}, eye) == Approx(1.0F));
     CHECK(gfx::voxel_ray_zone(vec3f{500.0F + 400.0F, 200.0F, 500.0F}, eye) == Approx(0.5F));
-    CHECK(gfx::voxel_ray_zone(vec3f{500.0F, 200.0F + 230.0F, 500.0F}, eye) == Approx(0.0F));
+    CHECK(gfx::voxel_ray_zone(vec3f{500.0F, 200.0F + 460.0F, 500.0F}, eye) == Approx(1.0F));
+    CHECK(gfx::voxel_ray_zone(vec3f{500.0F, 200.0F - 472.0F, 500.0F}, eye) == Approx(0.5F));
+    CHECK(gfx::voxel_ray_zone(vec3f{500.0F, 200.0F + 486.0F, 500.0F}, eye) == Approx(0.0F));
 }
 
 TEST_CASE(
@@ -304,6 +306,15 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "default rays trace the sun and leave ambient occlusion to voxel corners", "[rays]"
+) {
+    const gfx::ray_settings settings;
+    const gfx::ray_frame steady{.key_light_lit = true};
+    CHECK((gfx::voxel_rays_flags(settings, steady) & gfx::ray_flags::sun) != 0);
+    CHECK((gfx::voxel_rays_flags(settings, steady) & gfx::ray_flags::ambient) == 0);
+}
+
+TEST_CASE(
     "a dark key light idles the sun and a turned one restarts its history", "[rays]"
 ) {
     gfx::ray_settings settings;
@@ -321,17 +332,18 @@ TEST_CASE(
     CHECK((gfx::voxel_rays_flags(settings, turned) & gfx::ray_flags::sun_fresh) != 0);
 
     settings.sun_shadows = false;
-    CHECK((gfx::voxel_rays_flags(settings, turned) &
-           (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::sun_fresh)) == 0);
+    CHECK(
+        (gfx::voxel_rays_flags(settings, turned) &
+         (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::sun_fresh)) == 0
+    );
 }
 
 TEST_CASE(
     "the key light counts as jumped when it was never traced or turned past the limit", "[rays]"
 ) {
-    const vec3f east = math::normalize(vec3f{1.0F, 0.0F, 0.1F});
-    const vec3f west = math::normalize(vec3f{-1.0F, 0.0F, 0.1F});
-    const vec3f risen =
-        math::normalize(vec3f{std::cos(0.002F), std::sin(0.002F), 0.1F});
+    const vec3f east  = math::normalize(vec3f{1.0F, 0.0F, 0.1F});
+    const vec3f west  = math::normalize(vec3f{-1.0F, 0.0F, 0.1F});
+    const vec3f risen = math::normalize(vec3f{std::cos(0.002F), std::sin(0.002F), 0.1F});
 
     CHECK(gfx::key_light_jumped(std::nullopt, east));
     CHECK_FALSE(gfx::key_light_jumped(east, east));
@@ -343,6 +355,7 @@ TEST_CASE(
     "the ray push carries the frame, flags, light and reaches", "[rays]"
 ) {
     gfx::ray_settings settings;
+    settings.ambient_rays   = true;
     settings.history_frames = 1000;
 
     const gfx::ray_frame frame{

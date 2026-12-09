@@ -29,12 +29,12 @@ struct packed_change {
 
 struct occupancy_params {
     alignas(16) std::array<vec4<int32>, gfx::occupancy_clipmap_layout::level_count> origin;
-    alignas(16) std::array<vec4<uint32>, 80> valid;
+    alignas(16) std::array<vec4<uint32>, 96> valid;
 };
 
 static_assert(offsetof(occupancy_params, valid) == 48);
-static_assert(sizeof(occupancy_params) == 1328);
-static_assert(gfx::occupancy_clipmap_layout::valid_word_count <= 80 * 4);
+static_assert(sizeof(occupancy_params) == 1584);
+static_assert(gfx::occupancy_clipmap_layout::valid_word_count <= 96 * 4);
 
 struct occupancy_stats {
     uint32 valid_slots    = 0;

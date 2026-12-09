@@ -23,9 +23,10 @@ inline constexpr uint32 halton_phase_count = 8;
 struct taa_push {
     alignas(16) vec4<uint32> extent;
     alignas(16) vec4f params;
+    alignas(16) vec4<uint32> source;
 };
 
-static_assert(sizeof(taa_push) == 32);
+static_assert(sizeof(taa_push) == 48);
 
 struct taa_inputs {
     vk::ImageView lit;
@@ -47,7 +48,8 @@ public:
         vulkan_context& context,
         vk::DescriptorPool descriptor_pool,
         vk::DescriptorSetLayout uniform_layout,
-        vk::Extent2D extent
+        vk::Extent2D extent,
+        vk::Extent2D source
     );
     ~temporal_aa();
 
@@ -56,7 +58,7 @@ public:
     temporal_aa(temporal_aa&&)                         = delete;
     auto operator=(temporal_aa&&) -> temporal_aa&      = delete;
 
-    auto resize(vk::Extent2D extent) -> void;
+    auto resize(vk::Extent2D extent, vk::Extent2D source) -> void;
     auto bind_inputs(const taa_inputs& inputs) -> void;
     auto advance() -> void;
 
@@ -83,6 +85,7 @@ private:
     vulkan_context* context_;
     vk::DescriptorPool descriptor_pool_;
     vk::Extent2D extent_;
+    vk::Extent2D source_;
     shader compute_;
     vk::Sampler sampler_                = nullptr;
     vk::DescriptorSetLayout set_layout_ = nullptr;

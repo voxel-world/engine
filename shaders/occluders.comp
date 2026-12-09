@@ -23,7 +23,7 @@ const float NO_OCCLUDER   = 3.0e38;
 const uint SOLID_BRICK    = 0xFFu;
 const float BRICK_VOXELS  = 2.0;
 const float CHUNK_VOXELS  = 64.0;
-const ivec3 FINE_WINDOW   = ivec3(16, 8, 16);
+const ivec3 FINE_WINDOW   = ivec3(16, 16, 16);
 
 float solidAlong(vec3 origin, vec3 direction, float thick, int most, float from, float until) {
     ivec3 baseVoxel = params.base_chunk.xyz << OCCUPANCY_CHUNK_SHIFT;
