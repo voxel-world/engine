@@ -339,7 +339,8 @@ auto light_map::refresh_(
     if (bytes == 0) {
         return true;
     }
-    if (staged_used_ + bytes > staged_size) {
+    if (staged_used_ + bytes > staged_size ||
+        (staged_used_ > 0 && staged_used_ + bytes > upload_budget)) {
         return false;
     }
 

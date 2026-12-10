@@ -159,6 +159,9 @@ private:
         std::unordered_set<vec2i> unlit_columns;
         light_relight relight;
         uint64 light_since = 0;
+        std::vector<vec2i> demotions;
+        std::vector<std::unique_ptr<gen_column>> retired_columns;
+        std::vector<std::shared_ptr<::vw::content::chunk_volume>> retired_volumes;
     };
 
     auto restore_boundaries_() -> void;
@@ -185,6 +188,8 @@ private:
         -> ::vw::content::model_view;
     auto queue_if_ready_(column_layer& layer, vec2i coord) -> void;
     auto demote_column_(column_layer& layer, vec2i coord) -> void;
+    auto retire_column_(column_layer& layer, vec2i coord) -> void;
+    auto settle_retired_(column_layer& layer) -> void;
     auto dispatch_column_requests_(column_layer& layer) -> void;
     auto update_grid_stats_() -> void;
     auto light_world_(column_layer& layer) -> void;
@@ -207,7 +212,8 @@ private:
 
     world* world_;
     std::vector<entity> boundary_requests_;
-    uint64 context_epoch_ = 1;
+    std::size_t boundary_next_ = 0;
+    uint64 context_epoch_      = 1;
     std::vector<fixture_host_entry> fixture_hosts_;
     column_layer columns_;
 

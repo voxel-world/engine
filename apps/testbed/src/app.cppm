@@ -129,6 +129,14 @@ public:
         return fly_speed_;
     }
 
+    [[nodiscard]] auto ring_radius_chunks() const -> float32 {
+        return ring_radius_chunks_;
+    }
+
+    [[nodiscard]] auto ring_voxels_per_frame() const -> float32 {
+        return ring_voxels_per_frame_;
+    }
+
     auto drop_emitter(voxel id, int32 radius) -> void;
 
 private:
@@ -189,9 +197,11 @@ private:
     bool benching_            = false;
     bool skips_fog_           = false;
 
-    float32 fly_speed_          = 10000.0f;
-    float32 quit_after_seconds_ = 0.0f;
-    float32 run_seconds_        = 0.0f;
+    float32 fly_speed_             = 10000.0f;
+    float32 ring_radius_chunks_    = 4.0f;
+    float32 ring_voxels_per_frame_ = 2.0f;
+    float32 quit_after_seconds_    = 0.0f;
+    float32 run_seconds_           = 0.0f;
 
     cluster_probe clusters_;
     direct_probe direct_;

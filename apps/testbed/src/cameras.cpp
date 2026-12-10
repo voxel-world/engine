@@ -49,11 +49,12 @@ constexpr auto entry_for(
             }};
 }
 
-const std::array<camera_entry, 10> camera_table{{
+const std::array<camera_entry, 11> camera_table{{
     entry_for<parked_rig>("parked"),
     entry_for<spin_rig>("spin"),
     entry_for<walk_rig>("walk"),
     entry_for<fly_rig>("fly"),
+    entry_for<ring_rig>("ring"),
     entry_for<orbit_rig>("orbit"),
     entry_for<cave_rig>("cave"),
     entry_for<rise_rig>("rise"),
@@ -144,6 +145,25 @@ auto fly_rig::drive(
     auto& camera = stand().camera();
     camera.set_position({x, *height_, from.z});
     camera.set_rotation(hint.pitch, 90.0f);
+}
+
+auto ring_rig::drive(
+    const camera_hint& hint, float32
+) -> void {
+    const auto unit         = static_cast<float32>(stand().world_units_per_voxel());
+    const float32 radius    = stand().ring_radius_chunks() * static_cast<float32>(ecs::chunk::size);
+    const float32 travelled = static_cast<float32>(frame_) * stand().ring_voxels_per_frame();
+    const float32 angle     = radius > 0.0f ? travelled / radius : 0.0f;
+    const vec3f centre      = eye(stand(), hint);
+
+    auto& camera = stand().camera();
+    camera.set_position(
+        centre + (vec3f{std::cos(angle) * radius, lift_voxels, std::sin(angle) * radius} * unit)
+    );
+    camera.set_rotation(pitch, math::degrees(std::atan2(-std::sin(angle), std::cos(angle))));
+    if (stand().is_bench_ready()) {
+        ++frame_;
+    }
 }
 
 auto fly_rig::ground_ahead_(

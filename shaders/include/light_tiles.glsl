@@ -63,6 +63,7 @@ layout(set = LIGHT_TILES_SET, binding = 2, std430) buffer LightCounters {
 const float POINT_FULL_RANGE = 16.0;
 const float POINT_FACING     = 0.5;
 const float POINT_FIELD_LIFT = 0.5;
+const float POINT_FIELD_SOFT = 0.5;
 
 float pointLightGeometry(PointLight light, vec3 point, vec3 normal) {
     vec3 apart = light.position - point;
@@ -77,8 +78,9 @@ float pointLightGeometry(PointLight light, vec3 point, vec3 normal) {
     float reach  = far;
     float facing = POINT_FACING;
     if (pointShapeField()) {
-        vec3 fromAir = abs(apart - (normal * POINT_FIELD_LIFT));
-        reach        = fromAir.x + fromAir.y + fromAir.z;
+        vec3 fromAir = apart - (normal * POINT_FIELD_LIFT);
+        vec3 soft    = sqrt((fromAir * fromAir) + (POINT_FIELD_SOFT * POINT_FIELD_SOFT)) - POINT_FIELD_SOFT;
+        reach        = soft.x + soft.y + soft.z;
         facing       = 0.0;
     }
     float level = max(light.range - reach, 0.0) / POINT_FULL_RANGE;

@@ -324,7 +324,7 @@ TEST_CASE(
     REQUIRE(table.get(material_id{200}).name.empty());
     REQUIRE(table.emission()[200] == 0);
     REQUIRE(table.emission()[material_ids::lamp.value] == 14 * light_level_step);
-    REQUIRE(table.emission()[material_ids::fire.value] == 255);
+    REQUIRE(table.emission()[material_ids::fire.value] == light_range_max * light_level_step);
 }
 
 TEST_CASE(

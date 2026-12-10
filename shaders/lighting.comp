@@ -56,6 +56,12 @@ vec3 pointsLit(ivec2 pixel) {
     return ubo.lamp_params.rgb * point.x * (point.y < 0.0 ? 1.0 : point.y);
 }
 
+vec3 lightsJoined(vec3 field, vec3 point) {
+    vec3 a = field * field;
+    vec3 b = point * point;
+    return sqrt(sqrt((a * a) + (b * b)));
+}
+
 const uint VIEW_AMBIENT_OCCLUSION = 1u;
 const uint VIEW_NORMALS           = 2u;
 const uint VIEW_SKY_LIGHT         = 3u;
@@ -262,7 +268,8 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         if (push.rays.z >= LOCAL_LIGHT_TILES) {
             points = filled;
             if (push.rays.w > POINT_LIGHTS_LIVE && detail > 0.0) {
-                points = max(points, pointsLit(pixel) * detail);
+                vec3 lit = pointsLit(pixel) * detail * aoFactor;
+                points   = lightsJoined(points, lit);
             }
         } else {
             float near  = directZone(voxelsFromWorld(fragPos) - ubo.occupancy_eye.xyz);

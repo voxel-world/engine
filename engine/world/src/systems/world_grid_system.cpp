@@ -144,6 +144,7 @@ auto world_grid_system::update(
     seat_fixtures_();
     if (!columns_.grid || !columns_.loader) {
         boundary_requests_.clear();
+        boundary_next_ = 0;
         return;
     }
 
@@ -154,6 +155,7 @@ auto world_grid_system::update(
     auto& reg = world_->registry();
 
     run_layer_(columns_);
+    settle_retired_(columns_);
     restore_boundaries_();
     stats_.light_ms = measure_ms([&] { light_world_(columns_); });
     update_grid_stats_();
@@ -261,7 +263,10 @@ auto world_grid_system::restore_boundaries_() -> void {
 
     stats_.boundary_restored = 0;
 
-    for (const entity ent : boundary_requests_) {
+    static constexpr float32 own_ms = 0.1F;
+    budget_slice slice{world_->resource<frame_budget>(), own_ms};
+    for (; boundary_next_ < boundary_requests_.size() && !slice.exhausted(); ++boundary_next_) {
+        const entity ent = boundary_requests_[boundary_next_];
         if (!reg.has<transform_component>(ent)) {
             continue;
         }
@@ -278,9 +283,13 @@ auto world_grid_system::restore_boundaries_() -> void {
 
         if (refresh_boundary_(columns_, cc)) {
             ++stats_.boundary_restored;
+            slice.done_one();
         }
     }
-    boundary_requests_.clear();
+    if (boundary_next_ == boundary_requests_.size()) {
+        boundary_requests_.clear();
+        boundary_next_ = 0;
+    }
 }
 
 auto world_grid_system::column_available_(
@@ -541,8 +550,9 @@ auto world_grid_system::dispatch_column_requests_(
 }
 
 auto world_grid_system::update_grid_stats_() -> void {
-    stats_.active_count      = static_cast<uint32>(columns_.active_columns.size());
-    stats_.pending_count     = columns_.loader->pending_count();
+    stats_.active_count = static_cast<uint32>(columns_.active_columns.size());
+    stats_.pending_count =
+        columns_.loader->pending_count() + static_cast<uint32>(columns_.demotions.size());
     stats_.loaded_count      = columns_.grid->chunk_count();
     stats_.drawn_count       = columns_.grid->drawn_chunk_count();
     stats_.staged_count      = static_cast<uint32>(columns_.staged_columns.size());
@@ -596,10 +606,45 @@ auto world_grid_system::demote_column_(
         }
     }
 
-    layer.grid->unload_column(coord);
+    retire_column_(layer, coord);
 
     col->set_phase(column_phase::terrain);
     layer.staged_columns[coord] = std::move(col);
+}
+
+auto world_grid_system::retire_column_(
+    column_layer& layer, vec2i coord
+) -> void {
+    for (int32 y : layer.grid->column_levels(coord)) {
+        if (const auto* placed = layer.grid->get_chunk({coord.x, y, coord.y})) {
+            layer.retired_volumes.push_back(placed->get_volume());
+        }
+    }
+    layer.grid->unload_column(coord);
+}
+
+auto world_grid_system::settle_retired_(
+    column_layer& layer
+) -> void {
+    static constexpr float32 own_ms = 0.1F;
+    budget_slice slice{world_->resource<frame_budget>(), own_ms};
+    while (!slice.exhausted()) {
+        if (!layer.demotions.empty()) {
+            const vec2i coord = layer.demotions.back();
+            layer.demotions.pop_back();
+            if (layer.active_columns.contains(coord) && !within_draw_(layer, coord) &&
+                layer.grid->has_column(coord)) {
+                demote_column_(layer, coord);
+            }
+        } else if (!layer.retired_columns.empty()) {
+            layer.retired_columns.pop_back();
+        } else if (!layer.retired_volumes.empty()) {
+            layer.retired_volumes.pop_back();
+        } else {
+            break;
+        }
+        slice.done_one();
+    }
 }
 
 auto world_grid_system::unload_inactive_columns_(
@@ -607,14 +652,18 @@ auto world_grid_system::unload_inactive_columns_(
 ) -> void {
     layer.active_columns.for_each([&](vec2i coord) {
         if (!layer.pending_active_columns.contains(coord)) {
-            layer.grid->unload_column(coord);
+            retire_column_(layer, coord);
         } else if (!within_draw_(layer, coord) && layer.grid->has_column(coord)) {
-            demote_column_(layer, coord);
+            layer.demotions.push_back(coord);
         }
     });
 
-    std::erase_if(layer.staged_columns, [&layer](const auto& entry) -> bool {
-        return !layer.pending_active_columns.contains(entry.first);
+    std::erase_if(layer.staged_columns, [&layer](auto& entry) -> bool {
+        if (layer.pending_active_columns.contains(entry.first)) {
+            return false;
+        }
+        layer.retired_columns.push_back(std::move(entry.second));
+        return true;
     });
 
     std::erase_if(layer.ready_columns, [&layer](vec2i coord) -> bool {
@@ -734,6 +783,7 @@ auto world_grid_system::clear_grid_transient_state_(
     layer.staged_columns.clear();
     layer.ready_columns.clear();
     layer.integrating.reset();
+    layer.demotions.clear();
     layer.unlit_columns.clear();
     layer.relight.clear();
     layer.active_columns         = {};

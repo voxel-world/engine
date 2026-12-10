@@ -44,10 +44,11 @@ public:
     static constexpr uint16 unknown_entry = 256;
     static constexpr uint16 first_page    = 512;
 
-    static constexpr uint32 sampled_bindings    = 2 * channels;
-    static constexpr uint32 checks_per_frame    = 512;
-    static constexpr vk::DeviceSize staged_size = vk::DeviceSize{8} << 20U;
-    static constexpr uint32 atlas_texel_bytes   = 1;
+    static constexpr uint32 sampled_bindings      = 2 * channels;
+    static constexpr uint32 checks_per_frame      = 512;
+    static constexpr vk::DeviceSize staged_size   = vk::DeviceSize{1} << 20U;
+    static constexpr vk::DeviceSize upload_budget = vk::DeviceSize{256} << 10U;
+    static constexpr uint32 atlas_texel_bytes     = 1;
 
     static_assert(::vw::content::light_field::max_level < unknown_entry);
     static_assert(atlas_pages + first_page <= std::numeric_limits<uint16>::max());
