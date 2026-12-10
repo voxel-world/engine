@@ -423,6 +423,7 @@ private:
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
     buffer_handle draw_lists_;
+    buffer_handle grass_draws_;
 
     std::vector<vk::Semaphore> image_available_semaphores_;
     std::vector<vk::Semaphore> render_finished_semaphores_;

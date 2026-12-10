@@ -32,7 +32,8 @@ float solidAlong(vec3 origin, vec3 direction, float thick, int most, float from,
     float solidSince = -1.0;
     bool seenOpen    = from > 0.0;
 
-    for (int taken = 0; taken < most; ++taken) {
+    int finishing = most + int(ceil(thick / BRICK_VOXELS));
+    for (int taken = 0; taken < most || (solidSince >= 0.0 && taken < finishing); ++taken) {
         if (travelled >= until && solidSince < 0.0) {
             return NO_OCCLUDER;
         }

@@ -170,6 +170,7 @@ renderer::renderer(
             .light_map = light_map_->get_layout(),
         },
         fragment_shader_->get_stage_info(),
+        cull_pipeline_->get_view_descriptor_set_layout(),
         *model_volumes_,
         *catalog_
     );
@@ -957,6 +958,7 @@ auto renderer::render(
         const std::array culled{
             buffer_use{.buffer = mesh_data_, .how = accesses::compute_read},
             buffer_use{.buffer = draw_lists_, .how = cull_output},
+            buffer_use{.buffer = grass_draws_, .how = cull_output},
         };
         graph_.record(cmd, graph_.plan(frame_pass{.name = "cull", .buffers = culled}));
 
@@ -1033,6 +1035,7 @@ auto renderer::render(
             command_buffers_[current_frame_], combined_buffer_pool_->get_buffers(), current_frame_
         );
         frame_probe_->copy_cull_counts(cmd, combined_buffer_pool_->get_buffers(), current_frame_);
+        grass_->cull(cmd, current_frame_, cull_pipeline_->get_view_descriptor_set(current_frame_));
 
         gpu_timer_->end(cmd, gpu_stage::compute_cull);
     });
@@ -2273,6 +2276,7 @@ auto renderer::render_forward_(
     const std::array buffers{
         buffer_use{.buffer = mesh_data_, .how = accesses::geometry_read},
         buffer_use{.buffer = draw_lists_, .how = accesses::indirect_read},
+        buffer_use{.buffer = grass_draws_, .how = accesses::indirect_read},
     };
 
     auto cmd = command_buffers_[current_frame_];
@@ -2334,6 +2338,7 @@ auto renderer::render_deferred_(
     const std::array buffers{
         buffer_use{.buffer = mesh_data_, .how = accesses::geometry_read},
         buffer_use{.buffer = draw_lists_, .how = accesses::indirect_read},
+        buffer_use{.buffer = grass_draws_, .how = accesses::indirect_read},
     };
 
     auto cmd = command_buffers_[current_frame_];
@@ -2883,8 +2888,9 @@ auto renderer::track_frame_resources_() -> void {
         shown_targets_.push_back(graph_.add_image(shown, vk::ImageAspectFlagBits::eColor));
     }
 
-    mesh_data_  = graph_.add_buffer();
-    draw_lists_ = graph_.add_buffer();
+    mesh_data_   = graph_.add_buffer();
+    draw_lists_  = graph_.add_buffer();
+    grass_draws_ = graph_.add_buffer();
 }
 
 auto renderer::render_world(

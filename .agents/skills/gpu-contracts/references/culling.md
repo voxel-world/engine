@@ -5,8 +5,9 @@
   (`render/cull_pipeline.cpp`); `draw_command` (`resource/combined_buffer.cppm`);
   `write_bounds_`, `update_compute_descriptor_set_`, `write_visibility`
   (`combined_buffer.cpp`); чтение результата в `renderer::render_world`.
-- **GLSL:** `CullFrustumData`, `DrawCommand`, `AABB`, буферы набора 1, блок
-  `PC` с `instance_count`, `local_size_x = 64`.
+- **GLSL:** `CullFrustumData` и `OccluderDepths` (набор 0) в `include/cull_view.glsl`,
+  общем для `cull.comp` и `grass_cull.comp`; `DrawCommand`, `AABB`, буферы набора 1,
+  блок `PC` с `instance_count`, `local_size_x = 64` в `cull.comp`.
 - **Менять вместе:**
   - `AABB.min_point.w` — флаг «оси модели совпадают с мировыми»
     (`is_axis_aligned` в `combined_buffer.cpp`). `faces_away` применяется только
@@ -44,7 +45,7 @@
   `cull_pipeline.cppm` и `draw_command`
   (0, 4, 8, 12, 16, `sizeof == 20` и равенство
   `sizeof(vk::DrawIndexedIndirectCommand)`) в `combined_buffer.cppm`. Сдвинул
-  поле в C++ — сборка встала, это и есть момент сдвинуть его в `cull.comp`.
+  поле в C++ — сборка встала, это и есть момент сдвинуть его в `cull_view.glsl`.
   Сдвиг только в шейдере не ловит ничто. Слои валидации в Debug ловят привязки и
   размеры; смысл полей — ничто.
 - **Если разошлись:** модели пропадают или мигают при повороте камеры. Кольцо за
@@ -65,7 +66,7 @@
   `combined_buffer`.
 - **GLSL:** `OccluderParams` в `occluders.comp`; `LevelPush` в
   `occluder_levels.comp`; хвост `CullFrustumData`, `OccluderDepths` (набор 0,
-  привязка 1) и `behind_occluders` в `cull.comp`; `mark.frag` берёт кадровый uniform из
+  привязка 1) и `behind_occluders` в `include/cull_view.glsl`; `mark.frag` берёт кадровый uniform из
   `frame_uniform.glsl`.
 - **Менять вместе:**
   - раскладку буфера глубин: сначала `stretches` плоскостей по
@@ -90,3 +91,30 @@
   и массивы `vec4`/`ivec4`. Время прохода лучей задаёт длина цепочки зависимых
   выборок, а не число лучей: удлинять отрезок или поднимать `most_steps` — значит
   платить по микросекунде за шаг.
+- **Дошагивание сплошного.** `most_steps` ограничивает путь по воздуху, а не толщину заслона:
+  вошедший в сплошное луч получает до `ceil(thickness / 2)` шагов сверх `most_steps`, чтобы
+  договорить `thickness_voxels`. Без этого луч из комнаты тратил шаги на её воздух и обрывался в
+  потолке, ничего не пряча; порог толщины для этого опускать нельзя — он не даёт стволам,
+  кронам и решёткам между редкими лучами стать заслоном.
+
+## Отсев травы (`grass_cull.comp`)
+
+- **C++:** `grass_cull_chunk`, `grass_renderer::prepare` (команды, `command_chunks_`,
+  рамки чанков), `grass_renderer::cull` (push константа — число команд,
+  `dispatch((count + 63) / 64, 1, 1)`), набор 0 — `cull_pipeline::get_view_descriptor_set`
+  (`render/grass_renderer.*`); в графе кадра — `renderer::grass_draws_`: запись в проходе
+  `cull`, `indirect_read` в проходах геометрии.
+- **GLSL:** `GrassChunk`, `DrawCommand`, привязки набора 1: 0 рамки чанков, 1 номер чанка
+  команды, 2 готовые команды CPU, 3 выходные команды; блок `GrassCull` с `command_count`.
+- **Менять вместе:**
+  - команда одна на пару «чанк × сетка кустика»; `firstInstance` указывает на отрезок
+    экземпляров чанка в буфере `instances`, который пишет CPU, и шейдер его не трогает:
+    скрытая команда получает `instance_count = 0`, остальные копируются как есть;
+  - рамка чанка — основания кустиков, расширенные на полвокселя, `grass_bend` и высоту
+    кустика `grass_tuft_max_height / grass_tuft_footprint` вокселя. Поднял высоту
+    кустика или размах ветра в `grass.vert` — расширь рамку, иначе трава у края экрана
+    и за пригорком пропадает;
+  - отсев идёт только в режиме `occlusion_mode::cull`; в `check` трава рисуется вся.
+- **Сторож:** `static_assert` на смещения `grass_cull_chunk` (`high` 16, `sizeof == 32`).
+- **Если разошлись:** кустики целиком мигают при повороте камеры или пропадают за
+  гребнем холма.
