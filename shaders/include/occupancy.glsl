@@ -65,16 +65,15 @@ int occupancyFirstValidBit(int level) {
 }
 
 bool occupancyKnows(ivec3 chunk, int level) {
-    ivec3 side  = ivec3(16);
-    ivec3 local = chunk - occupancy.origin[level].xyz;
-    if (any(lessThan(local, ivec3(0))) || any(greaterThanEqual(local, side))) {
+    uvec3 local = uvec3(chunk - occupancy.origin[level].xyz);
+    if (any(greaterThanEqual(local, uvec3(16u)))) {
         return false;
     }
 
-    ivec3 slot = chunk & (side - 1);
-    int bit    = occupancyFirstValidBit(level) + slot.x + (side.x * (slot.y + (side.y * slot.z)));
-    uint word  = occupancy.valid[bit >> 7][(bit >> 5) & 3];
-    return ((word >> uint(bit & 31)) & 1u) != 0u;
+    ivec3 slot = chunk & 15;
+    uint bit   = uint(occupancyFirstValidBit(level) + (slot.x | (slot.y << 4) | (slot.z << 8)));
+    uint word  = occupancy.valid[bit >> 7u][(bit >> 5u) & 3u];
+    return ((word >> (bit & 31u)) & 1u) != 0u;
 }
 
 uint occupancyBrickAt(ivec3 voxel, int level) {
@@ -97,27 +96,40 @@ struct OccupancyBricks {
     uint parityV;
 };
 
-OccupancyBricks occupancyBricksAround(ivec3 centre, int u, int v) {
-    ivec3 corner = centre;
-    corner[u] -= 1;
-    corner[v] -= 1;
+ivec3 faceAcrossOf(int axis) {
+    return axis == 0 ? ivec3(0, 1, 0) : (axis == 1 ? ivec3(0, 0, 1) : ivec3(1, 0, 0));
+}
 
-    ivec3 brick   = corner >> 1;
-    ivec3 brickU  = brick;
-    brickU[u]    += 1;
-    ivec3 brickV  = brick;
-    brickV[v]    += 1;
-    ivec3 brickUV = brickU;
-    brickUV[v]   += 1;
+ivec3 faceDownOf(int axis) {
+    return axis == 0 ? ivec3(0, 0, 1) : (axis == 1 ? ivec3(1, 0, 0) : ivec3(0, 1, 0));
+}
+
+vec3 faceSpaceOf(vec3 position, int axis) {
+    return axis == 0 ? position.yzx : (axis == 1 ? position.zxy : position);
+}
+
+int faceDepthOf(ivec3 position, int axis) {
+    return axis == 0 ? position.x : (axis == 1 ? position.y : position.z);
+}
+
+uint occupancyParityAlong(ivec3 odd, ivec3 unit) {
+    ivec3 held = odd & unit;
+    return uint(held.x | held.y | held.z);
+}
+
+OccupancyBricks occupancyBricksAround(ivec3 centre, ivec3 across, ivec3 down) {
+    ivec3 corner = centre - across - down;
+    ivec3 brick  = corner >> 1;
 
     uint low       = texelFetch(occupancyBricks[0], brick & OCCUPANCY_FINE_MASK, 0).r;
-    uint alongU    = texelFetch(occupancyBricks[0], brickU & OCCUPANCY_FINE_MASK, 0).r;
-    uint alongV    = texelFetch(occupancyBricks[0], brickV & OCCUPANCY_FINE_MASK, 0).r;
-    uint alongBoth = texelFetch(occupancyBricks[0], brickUV & OCCUPANCY_FINE_MASK, 0).r;
+    uint alongU    = texelFetch(occupancyBricks[0], (brick + across) & OCCUPANCY_FINE_MASK, 0).r;
+    uint alongV    = texelFetch(occupancyBricks[0], (brick + down) & OCCUPANCY_FINE_MASK, 0).r;
+    uint alongBoth = texelFetch(occupancyBricks[0], (brick + across + down) & OCCUPANCY_FINE_MASK, 0).r;
 
+    ivec3 odd = corner & 1;
     return OccupancyBricks(
         low | (alongU << 8u) | (alongV << 16u) | (alongBoth << 24u),
-        uint(corner[u] & 1), uint(corner[v] & 1)
+        occupancyParityAlong(odd, across), occupancyParityAlong(odd, down)
     );
 }
 

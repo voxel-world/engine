@@ -35,8 +35,8 @@ float lightChannelAt(uint entry, float unknown, ivec3 inPage, bool sky) {
 }
 
 bool lightFieldInWindow(ivec3 voxel) {
-    ivec3 rel = (voxel >> 6) - ubo.sky_window.xyz;
-    return all(greaterThanEqual(rel, ivec3(0))) && all(lessThan(rel, ivec3(LIGHT_WINDOW)));
+    uvec3 rel = uvec3((voxel >> 6) - ubo.sky_window.xyz);
+    return all(lessThan(rel, uvec3(LIGHT_WINDOW)));
 }
 
 uvec2 lightEntriesAt(ivec3 voxel) {
@@ -91,15 +91,11 @@ vec2 lightConstantOf(uvec2 entries) {
 
 vec2 lightFieldOnFace(vec3 face, int axis) {
     ivec3 front = ivec3(floor(face));
-    int acrossAxis = (axis + 1) % 3;
-    int downAxis   = (axis + 2) % 3;
-    ivec3 across = ivec3(0);
-    ivec3 down   = ivec3(0);
-    across[acrossAxis] = 1;
-    down[downAxis]     = 1;
-    vec3 inside   = face - vec3(front) - 0.5;
-    vec3 acrossBy = lightSplineWeights(inside[acrossAxis]);
-    vec3 downBy   = lightSplineWeights(inside[downAxis]);
+    ivec3 across  = faceAcrossOf(axis);
+    ivec3 down    = faceDownOf(axis);
+    vec3 inside   = faceSpaceOf(face - vec3(front) - 0.5, axis);
+    vec3 acrossBy = lightSplineWeights(inside.x);
+    vec3 downBy   = lightSplineWeights(inside.y);
 
     ivec3 first = front - across - down;
     ivec3 last  = front + across + down;
@@ -130,8 +126,8 @@ vec2 lightFieldOnFace(vec3 face, int axis) {
     bool oneChunk = all(equal(first >> 6, last >> 6));
     if (oneChunk) {
         if (lightFieldKnows(front)) {
-            OccupancyBricks held = occupancyBricksAround(front, acrossAxis, downAxis);
-            open                 = ~occupancyPatch(held, front[axis], axis) & 0x1FFu;
+            OccupancyBricks held = occupancyBricksAround(front, across, down);
+            open                 = ~occupancyPatch(held, faceDepthOf(front, axis), axis) & 0x1FFu;
         }
     } else {
         for (int tap = 0; tap < 9; ++tap) {
@@ -170,15 +166,15 @@ vec2 lightFieldOnFace(vec3 face, int axis) {
         return mass > 1.0e-4 ? levels / mass : lightLevelsAt(front);
     }
 
-    int lowAcross = first[acrossAxis] >> 3;
-    int lowDown   = first[downAxis] >> 3;
+    ivec3 firstPage = first >> 3;
     for (int tap = 0; tap < 9; ++tap) {
         if (((reach >> uint(tap)) & 1u) == 0u) {
             continue;
         }
-        ivec3 voxel  = first + (across * (tap % 3)) + (down * (tap / 3));
-        bool farAcross = (voxel[acrossAxis] >> 3) != lowAcross;
-        bool farDown   = (voxel[downAxis] >> 3) != lowDown;
+        ivec3 voxel    = first + (across * (tap % 3)) + (down * (tap / 3));
+        ivec3 apart    = (voxel >> 3) - firstPage;
+        bool farAcross = any(notEqual(apart * across, ivec3(0)));
+        bool farDown   = any(notEqual(apart * down, ivec3(0)));
         uvec2 entries  = farDown ? (farAcross ? pageBoth : pageDown) : (farAcross ? pageAcross : pageLow);
         float weight   = acrossBy[tap % 3] * downBy[tap / 3];
         levels += lightLevelsOf(entries, voxel) * weight;

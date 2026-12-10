@@ -23,20 +23,24 @@ const uint MATERIAL_SHIFT = 18u;
 const vec3 CORNER_REACH = vec3(416.0, 480.0, 416.0);
 const vec3 CORNER_FADE  = vec3(32.0, 16.0, 32.0);
 
-float cornerLevel(uint a, uint b, uint diagonal) {
-    return (a + b == 2u) ? 3.0 : float(a + b + diagonal);
+float bitShare(uint bits, uint bit) {
+    return (bits & bit) != 0u ? 1.0 : 0.0;
+}
+
+float cornerLevel(float a, float b, float diagonal) {
+    return (a + b == 2.0) ? 3.0 : a + b + diagonal;
 }
 
 float cornersAcross(uint around, vec2 at) {
-    uint minusU = (around >> 3u) & 1u;
-    uint plusU  = (around >> 5u) & 1u;
-    uint minusV = (around >> 1u) & 1u;
-    uint plusV  = (around >> 7u) & 1u;
+    float minusU = bitShare(around, 0x8u);
+    float plusU  = bitShare(around, 0x20u);
+    float minusV = bitShare(around, 0x2u);
+    float plusV  = bitShare(around, 0x80u);
 
-    float c00 = cornerLevel(minusU, minusV, around & 1u);
-    float c10 = cornerLevel(plusU, minusV, (around >> 2u) & 1u);
-    float c11 = cornerLevel(plusU, plusV, (around >> 8u) & 1u);
-    float c01 = cornerLevel(minusU, plusV, (around >> 6u) & 1u);
+    float c00 = cornerLevel(minusU, minusV, bitShare(around, 0x1u));
+    float c10 = cornerLevel(plusU, minusV, bitShare(around, 0x4u));
+    float c11 = cornerLevel(plusU, plusV, bitShare(around, 0x100u));
+    float c01 = cornerLevel(minusU, plusV, bitShare(around, 0x40u));
 
     return mix(mix(c00, c10, at.x), mix(c01, c11, at.x), at.y) * (1.0 / 3.0);
 }
@@ -47,9 +51,10 @@ vec3 tentShares(float at) {
     return vec3(below, 1.0 - below - above, above);
 }
 
-vec3 rowOf(uint around, uint row) {
+float rowOf(uint around, uint row, vec3 across) {
     uint bits = around >> (row * 3u);
-    return vec3(float(bits & 1u), float((bits >> 1u) & 1u), float((bits >> 2u) & 1u));
+    return ((bits & 1u) != 0u ? across.x : 0.0) + ((bits & 2u) != 0u ? across.y : 0.0) +
+           ((bits & 4u) != 0u ? across.z : 0.0);
 }
 
 float occludedAcross(uint around, vec2 at) {
@@ -61,31 +66,26 @@ float occludedAcross(uint around, vec2 at) {
 
     vec3 across = tentShares(at.x);
     vec3 along  = tentShares(at.y);
-    return (along.x * dot(across, rowOf(filled, 0u))) + (along.y * dot(across, rowOf(filled, 1u))) +
-           (along.z * dot(across, rowOf(filled, 2u)));
+    return (along.x * rowOf(filled, 0u, across)) + (along.y * rowOf(filled, 1u, across)) +
+           (along.z * rowOf(filled, 2u, across));
 }
 
 vec3 cornersFromOccupancy() {
     uint face = (fragConvexMask >> FACE_SHIFT) & 7u;
 
     int axis = int(face >> 1u);
-    int u    = (axis + 1) % 3;
-    int v    = (axis + 2) % 3;
 
-    ivec3 outward = ivec3(0);
-    outward[axis] = (face & 1u) == 0u ? 1 : -1;
+    ivec3 alongU  = faceAcrossOf(axis);
+    ivec3 alongV  = faceDownOf(axis);
+    ivec3 normalOf = ivec3(1) - alongU - alongV;
+    ivec3 outward = (face & 1u) == 0u ? normalOf : -normalOf;
 
     bool wantsExposure = face == 2u && (fragConvexMask & FLAT_ONLY) == 0u;
 
-    vec2 at = vec2(fract(fragGridPos[u]), fract(fragGridPos[v]));
+    vec2 at = fract(faceSpaceOf(fragGridPos, axis).xy);
 
     if (fragInstanceLight.z > 0.5) {
         ModelVolume volume = modelVolumeOf(fragInstanceLight.zw);
-
-        ivec3 alongU = ivec3(0);
-        alongU[u]    = 1;
-        ivec3 alongV = ivec3(0);
-        alongV[v]    = 1;
 
         ivec3 within = ivec3(floor(fragGridPos - (0.5 * vec3(outward))));
 
@@ -111,18 +111,19 @@ vec3 cornersFromOccupancy() {
 
     ivec3 front = host + outward;
 
-    OccupancyBricks ahead = occupancyBricksAround(front, u, v);
+    OccupancyBricks ahead = occupancyBricksAround(front, alongU, alongV);
+    int frontLayer        = faceDepthOf(front, axis);
 
     float occlusion = 0.0;
-    if ((ahead.packed & occupancyLayerBits(front[axis], axis)) != 0u) {
-        occlusion = occludedAcross(occupancyPatch(ahead, front[axis], axis), at);
+    if ((ahead.packed & occupancyLayerBits(frontLayer, axis)) != 0u) {
+        occlusion = occludedAcross(occupancyPatch(ahead, frontLayer, axis), at);
     }
 
     float exposure = 0.0;
     if (wantsExposure) {
         OccupancyBricks under = ahead;
         if ((host.y >> 1) != (front.y >> 1)) {
-            under = occupancyBricksAround(host, u, v);
+            under = occupancyBricksAround(host, alongU, alongV);
         }
         uint ground = occupancyLayerBits(host.y, axis);
         if ((under.packed & ground) != ground) {

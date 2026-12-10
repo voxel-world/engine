@@ -38,6 +38,7 @@ vec3 rgbOf(vec3 ycocg) {
 
 shared vec4 tileColor[TILE.y][TILE.x];
 shared float tileDepth[TILE.y][TILE.x];
+shared vec2 tileMotion[TILE.y][TILE.x];
 
 vec4 historyAt(vec2 uv) {
     vec2 size     = vec2(push.extent.xy);
@@ -118,6 +119,7 @@ void main() {
         vec4 seen    = texelFetch(lit, inside, 0);
         tileColor[cell.y][cell.x] = vec4(ycocgOf(seen.rgb), seen.a);
         tileDepth[cell.y][cell.x] = push.extent.z != 0u ? 0.0 : texelFetch(depthMap, inside, 0).r;
+        tileMotion[cell.y][cell.x] = push.extent.z != 0u ? vec2(0.0) : texelFetch(motionMap, inside, 0).xy;
     }
     barrier();
 
@@ -159,7 +161,7 @@ void main() {
     float alphaLow  = current.a;
     float alphaHigh = current.a;
     float nearest   = -1.0;
-    ivec2 nearestAt = source;
+    ivec2 nearestAt = local;
 
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
@@ -173,13 +175,13 @@ void main() {
             float depth = tileDepth[at.y][at.x];
             if (depth > nearest) {
                 nearest   = depth;
-                nearestAt = clamp(source + ivec2(x, y), ivec2(0), last);
+                nearestAt = at;
             }
         }
     }
     vec2 size   = vec2(push.extent.xy);
     vec2 uv     = (vec2(pixel) + 0.5) / size;
-    vec2 motion = nearest > 0.0 ? texelFetch(motionMap, nearestAt, 0).xy : skyMotion(uv);
+    vec2 motion = nearest > 0.0 ? tileMotion[nearestAt.y][nearestAt.x] : skyMotion(uv);
     vec2 back   = uv - motion;
 
     if (any(lessThan(back, vec2(0.0))) || any(greaterThan(back, vec2(1.0)))) {

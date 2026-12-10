@@ -36,6 +36,7 @@ const int SUN_TILE_SPAN   = (8 + (2 * SUN_TILE_BORDER)) / 2;
 const vec3 SUN_OUTSIDE  = vec3(1.0, RAY_SUN_SKIPPED, 0.0);
 
 shared vec3 sunTile[SUN_TILE_SPAN * SUN_TILE_SPAN];
+shared float pointTile[SUN_TILE_SPAN * SUN_TILE_SPAN];
 
 bool flagged(uint flag) {
     return (rayFlagsSet() & flag) != 0u;
@@ -52,13 +53,19 @@ vec3 sunFetched(ivec2 tap) {
 }
 
 void loadTiles() {
-    uint index = gl_LocalInvocationIndex;
-    uint count = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
-    if (flagged(RAYS_SUN) && !flagged(RAYS_SUN_IDLE)) {
-        for (uint slot = index; slot < uint(SUN_TILE_SPAN * SUN_TILE_SPAN); slot += count) {
-            ivec2 quad  = ivec2(int(slot) % SUN_TILE_SPAN, int(slot) / SUN_TILE_SPAN);
-            ivec2 tap   = groupOrigin() - SUN_TILE_BORDER + (quad * 2) + rayQuadTurn(rayFrame());
+    uint index  = gl_LocalInvocationIndex;
+    uint count  = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
+    bool sun    = flagged(RAYS_SUN) && !flagged(RAYS_SUN_IDLE);
+    bool points = flagged(RAYS_POINTS);
+    for (uint slot = index; slot < uint(SUN_TILE_SPAN * SUN_TILE_SPAN); slot += count) {
+        ivec2 quad  = ivec2(int(slot) % SUN_TILE_SPAN, int(slot) / SUN_TILE_SPAN);
+        ivec2 tap   = groupOrigin() - SUN_TILE_BORDER + (quad * 2) + rayQuadTurn(rayFrame());
+        bool inside = all(greaterThanEqual(tap, ivec2(0))) && all(lessThan(uvec2(tap), push.extent.xy));
+        if (sun) {
             sunTile[slot] = sunFetched(tap);
+        }
+        if (points) {
+            pointTile[slot] = inside ? texelFetch(pointTraced, tap, 0).g : -1.0;
         }
     }
     barrier();
@@ -74,6 +81,10 @@ ivec2 sunQuadPixel(ivec2 quad) {
 
 vec3 sunQuad(ivec2 quad) {
     return sunTile[(quad.y * SUN_TILE_SPAN) + quad.x];
+}
+
+float pointQuad(ivec2 quad) {
+    return pointTile[(quad.y * SUN_TILE_SPAN) + quad.x];
 }
 
 ivec2 sunQuadFirst(ivec2 pixel, int reach) {
@@ -252,18 +263,14 @@ float pointOnFace(float stored, uint face) {
 PointNear pointNear(ivec2 pixel, uint face) {
     PointNear near = PointNear(1.0, 0.0, 0.0, 0.0);
     ivec2 odd      = (pixel - rayQuadTurn(rayFrame())) & 1;
-    ivec2 first    = pixel - odd;
+    ivec2 first    = sunQuadBelow(pixel);
     ivec2 span     = (odd * 2) + 1;
     for (int index = 0; index < 4; ++index) {
         ivec2 step = ivec2(index & 1, index >> 1);
         if (any(greaterThanEqual(step, span))) {
             continue;
         }
-        ivec2 tap = first + (step * 2);
-        if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, ivec2(push.extent.xy)))) {
-            continue;
-        }
-        float ratio = pointOnFace(texelFetch(pointTraced, tap, 0).g, face);
+        float ratio = pointOnFace(pointQuad(first + step), face);
         if (ratio < 0.0) {
             continue;
         }
@@ -342,7 +349,8 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     float point = 1.0;
     if (flagged(RAYS_POINTS)) {
         uint face        = pointFaceOf(centre.normal, centre.rayFlags);
-        float pointNow   = pointOnFace(texelFetch(pointTraced, pixel, 0).g, face);
+        bool tracedHere  = all(equal((pixel - rayQuadTurn(rayFrame())) & 1, ivec2(0)));
+        float pointNow   = tracedHere ? pointOnFace(pointQuad(sunQuadBelow(pixel)), face) : -1.0;
         PointNear near   = pointNear(pixel, face);
         float pointFill  = near.count > 0.0 ? near.sum / near.count : -1.0;
         float pointTaken = pointNow >= 0.0 ? pointNow : pointFill;
