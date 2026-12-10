@@ -11,6 +11,7 @@ layout(location = 0) in vec2 fragUV;
 layout(location = 0) out vec4 outColor;
 
 const float GLOW_CEILING = 64.0;
+const float GLOW_FINITE  = 1.0e30;
 
 vec3 glowOf(vec2 uv) {
     vec4 texel = texture(source, uv);
@@ -19,7 +20,7 @@ vec3 glowOf(vec2 uv) {
     }
 
     vec3 glow = texel.rgb * texel.a;
-    if (any(isnan(glow)) || any(isinf(glow))) {
+    if (!(abs(glow.x + glow.y + glow.z) < GLOW_FINITE)) {
         return vec3(0.0);
     }
     return clamp(glow, 0.0, GLOW_CEILING);

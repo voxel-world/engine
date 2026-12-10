@@ -71,15 +71,9 @@ struct light_tile_stats {
 
 class light_tiles final {
 public:
-    static constexpr uint32 data_bindings = 3;
+    static constexpr uint32 data_bindings = 2;
 
-    light_tiles(
-        vulkan_context& context,
-        deletion_queue& deletion,
-        vk::DescriptorPool descriptor_pool,
-        vk::DescriptorSetLayout uniform,
-        vk::Extent2D extent
-    );
+    light_tiles(vulkan_context& context, vk::DescriptorPool descriptor_pool, vk::Extent2D extent);
     ~light_tiles();
 
     light_tiles(const light_tiles&)                    = delete;
@@ -88,13 +82,9 @@ public:
     auto operator=(light_tiles&&) -> light_tiles&      = delete;
 
     auto resize(vk::Extent2D extent) -> void;
-    auto bind_inputs(vk::ImageView depth) -> void;
     auto bind_lights(vk::Buffer lights) -> void;
 
     auto clear_counters(vk::CommandBuffer cmd) const -> void;
-    auto record(
-        vk::CommandBuffer cmd, vk::DescriptorSet uniform, const light_tiles_push& push
-    ) const -> void;
     auto record_readback(vk::CommandBuffer cmd, uint32 frame) -> void;
     auto collect_stats(uint32 frame) -> void;
     auto mark_idle() -> void;
@@ -111,30 +101,17 @@ public:
         return stats_;
     }
 
-    [[nodiscard]] auto mask_bytes() const -> vk::DeviceSize;
-
 private:
-    auto create_buffers_() -> void;
-    auto destroy_buffers_() -> void;
     auto write_sets_() -> void;
 
     vulkan_context* context_;
-    deletion_queue* deletion_;
     vk::DescriptorPool descriptor_pool_;
     vk::Extent2D extent_;
-    vk::ImageView depth_ = nullptr;
-    vk::Buffer lights_   = nullptr;
+    vk::Buffer lights_ = nullptr;
 
-    shader shader_;
-    vk::Sampler sampler_                  = nullptr;
-    vk::DescriptorSetLayout input_layout_ = nullptr;
-    vk::DescriptorSetLayout data_layout_  = nullptr;
-    vk::PipelineLayout layout_            = nullptr;
-    vk::Pipeline pipeline_                = nullptr;
-    vk::DescriptorSet input_set_          = nullptr;
-    vk::DescriptorSet data_set_           = nullptr;
+    vk::DescriptorSetLayout data_layout_ = nullptr;
+    vk::DescriptorSet data_set_          = nullptr;
 
-    std::unique_ptr<device_storage_buffer> masks_;
     std::unique_ptr<device_storage_buffer> counters_;
     std::array<std::unique_ptr<buffer>, frames_in_flight> readback_;
     std::array<bool, frames_in_flight> pending_{};

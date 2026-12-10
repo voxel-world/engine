@@ -60,41 +60,12 @@ auto light_tile_touches(
 }
 
 light_tiles::light_tiles(
-    vulkan_context& context,
-    deletion_queue& deletion,
-    vk::DescriptorPool descriptor_pool,
-    vk::DescriptorSetLayout uniform,
-    vk::Extent2D extent
+    vulkan_context& context, vk::DescriptorPool descriptor_pool, vk::Extent2D extent
 )
     : context_(&context)
-    , deletion_(&deletion)
     , descriptor_pool_(descriptor_pool)
-    , extent_(extent)
-    , shader_(context, "shaders/light_tiles.comp.spv", shader_type::COMPUTE) {
+    , extent_(extent) {
     const vk::Device device = context_->get_device();
-
-    sampler_ = vk_must(
-        device.createSampler({
-            .magFilter    = vk::Filter::eNearest,
-            .minFilter    = vk::Filter::eNearest,
-            .mipmapMode   = vk::SamplerMipmapMode::eNearest,
-            .addressModeU = vk::SamplerAddressMode::eClampToEdge,
-            .addressModeV = vk::SamplerAddressMode::eClampToEdge,
-            .addressModeW = vk::SamplerAddressMode::eClampToEdge,
-        }),
-        "create light tiles sampler"
-    );
-
-    const vk::DescriptorSetLayoutBinding depth_binding{
-        .binding         = 0,
-        .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
-        .descriptorCount = 1,
-        .stageFlags      = vk::ShaderStageFlagBits::eCompute,
-    };
-    input_layout_ = vk_must(
-        device.createDescriptorSetLayout({.bindingCount = 1, .pBindings = &depth_binding}),
-        "create light tiles input layout"
-    );
 
     std::array<vk::DescriptorSetLayoutBinding, data_bindings> data{};
     for (uint32 binding = 0; binding < data_bindings; ++binding) {
@@ -113,39 +84,15 @@ light_tiles::light_tiles(
         "create light tiles data layout"
     );
 
-    const std::array set_layouts{uniform, input_layout_, data_layout_};
-    const vk::PushConstantRange push_range{
-        .stageFlags = vk::ShaderStageFlagBits::eCompute,
-        .offset     = 0,
-        .size       = sizeof(light_tiles_push),
-    };
-    layout_ = vk_must(
-        device.createPipelineLayout({
-            .setLayoutCount         = static_cast<uint32>(set_layouts.size()),
-            .pSetLayouts            = set_layouts.data(),
-            .pushConstantRangeCount = 1,
-            .pPushConstantRanges    = &push_range,
-        }),
-        "create light tiles pipeline layout"
-    );
-    pipeline_ = vk_must(
-        device.createComputePipeline(
-            nullptr, {.stage = shader_.get_stage_info(), .layout = layout_}
-        ),
-        "create light tiles pipeline"
-    );
-
-    const std::array own_layouts{input_layout_, data_layout_};
     const std::vector<vk::DescriptorSet> allocated = vk_must(
         device.allocateDescriptorSets({
             .descriptorPool     = descriptor_pool_,
-            .descriptorSetCount = static_cast<uint32>(own_layouts.size()),
-            .pSetLayouts        = own_layouts.data(),
+            .descriptorSetCount = 1,
+            .pSetLayouts        = &data_layout_,
         }),
-        "allocate light tiles descriptor sets"
+        "allocate light tiles descriptor set"
     );
-    input_set_ = allocated[0];
-    data_set_  = allocated[1];
+    data_set_ = allocated[0];
 
     counters_ = std::make_unique<device_storage_buffer>(*context_, counter_bytes);
     for (auto& readback : readback_) {
@@ -156,50 +103,18 @@ light_tiles::light_tiles(
             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
         );
     }
-    create_buffers_();
 }
 
 light_tiles::~light_tiles() {
     const vk::Device device = context_->get_device();
-    destroy_buffers_();
-    std::ignore = device.freeDescriptorSets(descriptor_pool_, std::array{input_set_, data_set_});
-    device.destroyPipeline(pipeline_);
-    device.destroyPipelineLayout(layout_);
+    std::ignore             = device.freeDescriptorSets(descriptor_pool_, data_set_);
     device.destroyDescriptorSetLayout(data_layout_);
-    device.destroyDescriptorSetLayout(input_layout_);
-    device.destroySampler(sampler_);
-}
-
-auto light_tiles::mask_bytes() const -> vk::DeviceSize {
-    const vec2<uint32> tiles = light_tiles_of(extent_of(extent_));
-    return vk::DeviceSize{tiles.x} * tiles.y * light_tile_most_words * sizeof(uint32);
-}
-
-auto light_tiles::create_buffers_() -> void {
-    masks_ = std::make_unique<device_storage_buffer>(*context_, mask_bytes());
-    write_sets_();
-}
-
-auto light_tiles::destroy_buffers_() -> void {
-    if (masks_ != nullptr) {
-        deletion_->retire(std::move(masks_));
-    }
 }
 
 auto light_tiles::resize(
     vk::Extent2D extent
 ) -> void {
     extent_ = extent;
-    depth_  = nullptr;
-    destroy_buffers_();
-    create_buffers_();
-}
-
-auto light_tiles::bind_inputs(
-    vk::ImageView depth
-) -> void {
-    depth_ = depth;
-    write_sets_();
 }
 
 auto light_tiles::bind_lights(
@@ -210,27 +125,11 @@ auto light_tiles::bind_lights(
 }
 
 auto light_tiles::write_sets_() -> void {
-    if (depth_ != nullptr) {
-        const vk::DescriptorImageInfo image{
-            sampler_, depth_, vk::ImageLayout::eShaderReadOnlyOptimal
-        };
-        context_->get_device().updateDescriptorSets(
-            vk::WriteDescriptorSet{
-                .dstSet          = input_set_,
-                .dstBinding      = 0,
-                .descriptorCount = 1,
-                .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
-                .pImageInfo      = &image,
-            },
-            nullptr
-        );
-    }
-    if (lights_ == nullptr || masks_ == nullptr) {
+    if (lights_ == nullptr) {
         return;
     }
     const std::array<vk::DescriptorBufferInfo, data_bindings> buffers{{
         {lights_, 0, vk::WholeSize},
-        {masks_->get_buffer(), 0, vk::WholeSize},
         {counters_->get_buffer(), 0, vk::WholeSize},
     }};
     context_->get_device().updateDescriptorSets(
@@ -267,41 +166,6 @@ auto light_tiles::clear_counters(
         {},
         vk::MemoryBarrier{
             .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
-            .dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite,
-        },
-        nullptr,
-        nullptr
-    );
-}
-
-auto light_tiles::record(
-    vk::CommandBuffer cmd, vk::DescriptorSet uniform, const light_tiles_push& push
-) const -> void {
-    cmd.pipelineBarrier(
-        vk::PipelineStageFlagBits::eComputeShader,
-        vk::PipelineStageFlagBits::eComputeShader,
-        {},
-        vk::MemoryBarrier{
-            .srcAccessMask = vk::AccessFlagBits::eShaderRead,
-            .dstAccessMask = vk::AccessFlagBits::eShaderWrite,
-        },
-        nullptr,
-        nullptr
-    );
-    cmd.bindPipeline(vk::PipelineBindPoint::eCompute, pipeline_);
-    cmd.bindDescriptorSets(
-        vk::PipelineBindPoint::eCompute, layout_, 0, {uniform, input_set_, data_set_}, nullptr
-    );
-    cmd.pushConstants(
-        layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(light_tiles_push), &push
-    );
-    cmd.dispatch(push.extent.z, light_tiles_of(vec2<uint32>{push.extent.x, push.extent.y}).y, 1);
-    cmd.pipelineBarrier(
-        vk::PipelineStageFlagBits::eComputeShader,
-        vk::PipelineStageFlagBits::eComputeShader,
-        {},
-        vk::MemoryBarrier{
-            .srcAccessMask = vk::AccessFlagBits::eShaderWrite,
             .dstAccessMask = vk::AccessFlagBits::eShaderRead | vk::AccessFlagBits::eShaderWrite,
         },
         nullptr,

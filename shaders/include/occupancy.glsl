@@ -163,6 +163,9 @@ OccupancyHit marchOccupancy(
 
     float travelled = 0.0;
     int entryAxis   = -1;
+    bvec3 moving    = notEqual(direction, vec3(0.0));
+    vec3 inverse    = 1.0 / mix(vec3(1.0), direction, moving);
+    vec3 ahead      = vec3(greaterThan(direction, vec3(0.0)));
 
     ivec3 knownChunk = ivec3(-2147483647);
     bvec3 known      = bvec3(false);
@@ -206,21 +209,11 @@ OccupancyHit marchOccupancy(
             }
         }
 
-        float leavesAt = never;
-        for (int axis = 0; axis < 3; ++axis) {
-            float along = direction[axis];
-            if (along == 0.0) {
-                continue;
-            }
-
-            float low  = floor(at[axis] / box) * box;
-            float wall = along > 0.0 ? low + box : low;
-
-            float reaches = (wall - origin[axis]) / along;
-            if (reaches < leavesAt) {
-                leavesAt  = reaches;
-                entryAxis = axis;
-            }
+        vec3 wall      = (floor(at * (1.0 / box)) + ahead) * box;
+        vec3 reaches   = mix(vec3(never), (wall - origin) * inverse, moving);
+        float leavesAt = min(reaches.x, min(reaches.y, reaches.z));
+        if (leavesAt < never) {
+            entryAxis = reaches.x == leavesAt ? 0 : (reaches.y == leavesAt ? 1 : 2);
         }
 
         travelled = max(leavesAt, travelled) + OCCUPANCY_NUDGE;

@@ -143,9 +143,15 @@ auto vulkan_context::create_instance_() -> void {
 
     auto extensions = plat::window::required_extensions();
 
-#ifndef NDEBUG
-    extensions.push_back(vk::EXTDebugUtilsExtensionName);
-#endif
+    const auto available_extensions = vk::enumerateInstanceExtensionProperties();
+    if (available_extensions.has_value()) {
+        labels_passes_ = std::ranges::any_of(*available_extensions, [](const auto& available) {
+            return std::string_view{available.extensionName.data()} == vk::EXTDebugUtilsExtensionName;
+        });
+    }
+    if (labels_passes_) {
+        extensions.push_back(vk::EXTDebugUtilsExtensionName);
+    }
 
     log::debug(lc_, "Requested instance extensions:");
     for (const auto& extension : extensions) {

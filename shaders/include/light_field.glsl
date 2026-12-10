@@ -72,63 +72,65 @@ vec3 lightSplineWeights(float offset) {
     return vec3(0.5 * before * before, 0.75 - (offset * offset), 0.5 * after * after);
 }
 
-vec4 lightSplineTaps(vec3 weights) {
-    float split = weights.y * 0.5;
-    float low   = weights.x + split;
-    float high  = split + weights.z;
-    return vec4(-1.0 + (split / max(low, 1.0e-6)), weights.z / max(high, 1.0e-6), low, high);
-}
-
-float lightSplineSampled(uint entry, float unknown, vec3 centre, vec3 across, vec3 down, vec4 acrossTaps,
-                         vec4 downTaps, bool sky) {
-    if (entry < LIGHT_UNKNOWN) {
-        return float(entry) / LIGHT_LEVELS;
-    }
-    if (entry < LIGHT_FIRST_PAGE) {
-        return unknown;
-    }
-    vec3 texel = vec3(lightAtlasCorner(entry)) + centre;
-    vec3 size  = vec3(sky ? textureSize(skyAtlas, 0) : textureSize(blockAtlas, 0));
-    float sum  = 0.0;
-    for (int tap = 0; tap < 4; ++tap) {
-        int side      = tap & 1;
-        int row       = tap >> 1;
-        vec3 at       = texel + (across * acrossTaps[side]) + (down * downTaps[row]);
-        float weight  = acrossTaps[2 + side] * downTaps[2 + row];
-        float sampled = sky ? textureLod(skyAtlas, at / size, 0.0).r : textureLod(blockAtlas, at / size, 0.0).r;
-        sum += sampled * weight;
-    }
-    return sum;
-}
-
 bool lightOnGridFace(vec3 face, vec3 normal, out int axis) {
     vec3 along = abs(normal);
     axis       = along.x > along.y ? (along.x > along.z ? 0 : 2) : (along.y > along.z ? 1 : 2);
     return along[axis] > 1.0 - LIGHT_FIELD_SNAP && abs(fract(face[axis]) - 0.5) < LIGHT_FIELD_SNAP;
 }
 
+const uvec2 LIGHT_OPEN_ENTRIES = uvec2(16u, 0u);
+
+uvec2 lightPageEntriesAt(ivec3 voxel) {
+    return lightFieldInWindow(voxel) ? lightEntriesAt(voxel) : LIGHT_OPEN_ENTRIES;
+}
+
+vec2 lightConstantOf(uvec2 entries) {
+    return vec2(entries.x < LIGHT_UNKNOWN ? float(entries.x) / LIGHT_LEVELS : LIGHT_OPEN.x,
+                entries.y < LIGHT_UNKNOWN ? float(entries.y) / LIGHT_LEVELS : LIGHT_OPEN.y);
+}
+
 vec2 lightFieldOnFace(vec3 face, int axis) {
     ivec3 front = ivec3(floor(face));
+    int acrossAxis = (axis + 1) % 3;
+    int downAxis   = (axis + 2) % 3;
     ivec3 across = ivec3(0);
     ivec3 down   = ivec3(0);
-    across[(axis + 1) % 3] = 1;
-    down[(axis + 2) % 3]   = 1;
+    across[acrossAxis] = 1;
+    down[downAxis]     = 1;
     vec3 inside   = face - vec3(front) - 0.5;
-    vec3 acrossBy = lightSplineWeights(inside[(axis + 1) % 3]);
-    vec3 downBy   = lightSplineWeights(inside[(axis + 2) % 3]);
+    vec3 acrossBy = lightSplineWeights(inside[acrossAxis]);
+    vec3 downBy   = lightSplineWeights(inside[downAxis]);
 
-    ivec3 first   = front - across - down;
-    ivec3 last    = front + across + down;
-    bool inWindow = lightFieldInWindow(first) && lightFieldInWindow(last);
-    bool onePage  = all(equal(first >> 3, last >> 3));
-    uvec2 entries = inWindow && onePage ? lightEntriesAt(front) : uvec2(0u);
+    ivec3 first = front - across - down;
+    ivec3 last  = front + across + down;
+    uvec2 pageLow;
+    uvec2 pageAcross;
+    uvec2 pageDown;
+    uvec2 pageBoth;
+    if (lightFieldInWindow(first) && lightFieldInWindow(last)) {
+        pageLow    = lightEntriesAt(first);
+        pageAcross = lightEntriesAt(first + (across * 2));
+        pageDown   = lightEntriesAt(first + (down * 2));
+        pageBoth   = lightEntriesAt(last);
+    } else {
+        pageLow    = lightPageEntriesAt(first);
+        pageAcross = lightPageEntriesAt(first + (across * 2));
+        pageDown   = lightPageEntriesAt(first + (down * 2));
+        pageBoth   = lightPageEntriesAt(last);
+    }
+
+    bool onePage = all(equal(pageLow, pageAcross)) && all(equal(pageLow, pageDown)) &&
+                   all(equal(pageLow, pageBoth));
+    if (onePage && all(lessThan(pageLow, uvec2(LIGHT_FIRST_PAGE)))) {
+        return lightConstantOf(pageLow);
+    }
 
     uint open = 0x1FFu;
 #ifdef LIGHT_FIELD_AIR_ONLY
     bool oneChunk = all(equal(first >> 6, last >> 6));
     if (oneChunk) {
         if (lightFieldKnows(front)) {
-            OccupancyBricks held = occupancyBricksAround(front, (axis + 1) % 3, (axis + 2) % 3);
+            OccupancyBricks held = occupancyBricksAround(front, acrossAxis, downAxis);
             open                 = ~occupancyPatch(held, front[axis], axis) & 0x1FFu;
         }
     } else {
@@ -147,28 +149,39 @@ vec2 lightFieldOnFace(vec3 face, int axis) {
     uint reach = open;
 #endif
 
-    if (inWindow && onePage && reach == 0x1FFu) {
-        vec3 centre     = vec3(front & 7) + 0.5;
-        vec4 acrossTaps = lightSplineTaps(acrossBy);
-        vec4 downTaps   = lightSplineTaps(downBy);
-        return vec2(
-            lightSplineSampled(entries.x, LIGHT_OPEN.x, centre, vec3(across), vec3(down), acrossTaps, downTaps, true),
-            lightSplineSampled(entries.y, LIGHT_OPEN.y, centre, vec3(across), vec3(down), acrossTaps, downTaps, false)
-        );
-    }
-
     vec2 levels = vec2(0.0);
     float mass  = 0.0;
+    if (onePage) {
+        bvec2 paged     = greaterThanEqual(pageLow, uvec2(LIGHT_FIRST_PAGE));
+        vec2 steady     = lightConstantOf(pageLow);
+        ivec3 skyBase   = lightAtlasCorner(pageLow.x);
+        ivec3 blockBase = lightAtlasCorner(pageLow.y);
+        for (int tap = 0; tap < 9; ++tap) {
+            if (((reach >> uint(tap)) & 1u) == 0u) {
+                continue;
+            }
+            ivec3 inPage = (first + (across * (tap % 3)) + (down * (tap / 3))) & 7;
+            float weight = acrossBy[tap % 3] * downBy[tap / 3];
+            vec2 found   = vec2(paged.x ? texelFetch(skyAtlas, skyBase + inPage, 0).r : steady.x,
+                                paged.y ? texelFetch(blockAtlas, blockBase + inPage, 0).r : steady.y);
+            levels += found * weight;
+            mass   += weight;
+        }
+        return mass > 1.0e-4 ? levels / mass : lightLevelsAt(front);
+    }
+
+    int lowAcross = first[acrossAxis] >> 3;
+    int lowDown   = first[downAxis] >> 3;
     for (int tap = 0; tap < 9; ++tap) {
         if (((reach >> uint(tap)) & 1u) == 0u) {
             continue;
         }
-        float weight = acrossBy[tap % 3] * downBy[tap / 3];
-        ivec3 voxel  = front + (across * ((tap % 3) - 1)) + (down * ((tap / 3) - 1));
-        vec2 found   = !inWindow ? lightLevelsAt(voxel)
-                     : onePage   ? lightLevelsOf(entries, voxel)
-                                 : lightLevelsOf(lightEntriesAt(voxel), voxel);
-        levels += found * weight;
+        ivec3 voxel  = first + (across * (tap % 3)) + (down * (tap / 3));
+        bool farAcross = (voxel[acrossAxis] >> 3) != lowAcross;
+        bool farDown   = (voxel[downAxis] >> 3) != lowDown;
+        uvec2 entries  = farDown ? (farAcross ? pageBoth : pageDown) : (farAcross ? pageAcross : pageLow);
+        float weight   = acrossBy[tap % 3] * downBy[tap / 3];
+        levels += lightLevelsOf(entries, voxel) * weight;
         mass   += weight;
     }
     return mass > 1.0e-4 ? levels / mass : lightLevelsAt(front);

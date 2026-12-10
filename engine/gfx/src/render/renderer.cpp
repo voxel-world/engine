@@ -46,6 +46,7 @@ renderer::renderer(
     , present_(present)
     , mesh_pool_(catalog, jobs)
     , catalog_(&catalog) {
+    graph_.label_passes(context_->labels_passes());
     vertex_shader_ =
         std::make_unique<shader>(*context_, "shaders/voxel.vert.spv", shader_type::VERTEX);
     fragment_shader_ =
@@ -225,9 +226,7 @@ renderer::renderer(
         },
         direct_extent_()
     );
-    light_tiles_ = std::make_unique<light_tiles>(
-        *context_, deletion_queue_, descriptor_pool_, uniform_descriptor_set_layout_, render_extent_
-    );
+    light_tiles_ = std::make_unique<light_tiles>(*context_, descriptor_pool_, render_extent_);
     light_tiles_->bind_lights(point_light_set_->get_buffer());
     point_lights_ = std::make_unique<point_lights>(
         *context_,
@@ -270,7 +269,6 @@ auto renderer::bind_lighting_inputs_() -> void {
             .point   = point_lights_->light().view,
         }
     );
-    light_tiles_->bind_inputs(depth_image_view_);
     point_lights_->bind_inputs(depth_image_view_, gbuffer_->normal().view);
     direct_rays_->bind_inputs(
         direct_rays_inputs{
@@ -2466,9 +2464,6 @@ auto renderer::trace_point_lights_() -> bool {
         0,
     };
 
-    const std::array tiled{
-        image_use{.image = depth_target_, .how = accesses::compute_sampled},
-    };
     const std::array shaded{
         image_use{.image = depth_target_, .how = accesses::compute_sampled},
         image_use{.image = normal_target_, .how = accesses::compute_sampled},
@@ -2477,24 +2472,18 @@ auto renderer::trace_point_lights_() -> bool {
         },
     };
 
-    gpu_timer_->begin(cmd, gpu_stage::light_tiles);
-    graph_.run(cmd, frame_pass{.name = "light tiles", .images = tiled}, [&] {
-        light_tiles_->clear_counters(cmd);
-        light_tiles_->record(cmd, descriptor_sets_[current_frame_], push);
-    });
-    gpu_timer_->end(cmd, gpu_stage::light_tiles);
-
+    light_tiles_->clear_counters(cmd);
     const point_lights_sets sets{
         .uniform   = descriptor_sets_[current_frame_],
         .tiles     = light_tiles_->get_data_set(),
         .occupancy = occupancy_->get_descriptor_set(current_frame_),
         .models    = model_rays_->get_set(current_frame_),
     };
-    gpu_timer_->begin(cmd, gpu_stage::point_lights);
     graph_.run(cmd, frame_pass{.name = "point lights", .images = shaded}, [&] {
+        gpu_timer_->begin(cmd, gpu_stage::point_lights);
         point_lights_->record_trace(cmd, sets, push);
+        gpu_timer_->end(cmd, gpu_stage::point_lights);
     });
-    gpu_timer_->end(cmd, gpu_stage::point_lights);
 
     light_tiles_->record_readback(cmd, current_frame_);
     return true;
@@ -2676,16 +2665,16 @@ auto renderer::trace_rays_(
         image_use{.image = point_light_target_, .how = accesses::compute_storage_read},
     };
 
-    gpu_timer_->begin(cmd, gpu_stage::ray_denoise);
     graph_.run(cmd, frame_pass{.name = "ray_accumulate", .images = gathered}, [&] {
+        gpu_timer_->begin(cmd, gpu_stage::ray_denoise);
         rays_->accumulate(cmd, sets, push);
+        gpu_timer_->end(cmd, gpu_stage::ray_denoise);
     });
-    gpu_timer_->end(cmd, gpu_stage::ray_denoise);
-    gpu_timer_->begin(cmd, gpu_stage::ray_settle);
     graph_.run(cmd, frame_pass{.name = "ray_settle", .images = settled}, [&] {
+        gpu_timer_->begin(cmd, gpu_stage::ray_settle);
         rays_->settle(cmd, sets, push);
+        gpu_timer_->end(cmd, gpu_stage::ray_settle);
     });
-    gpu_timer_->end(cmd, gpu_stage::ray_settle);
 
     ++ray_frame_;
     rays_fresh_ = false;
@@ -2764,13 +2753,13 @@ auto renderer::render_post_() -> void {
     const std::array scene_read{
         image_use{.image = scene_target_, .how = accesses::fragment_sampled},
     };
-    gpu_timer_->begin(cmd, gpu_stage::bloom);
     graph_.run(cmd, frame_pass{.name = "bloom", .images = scene_read}, [&] {
+        gpu_timer_->begin(cmd, gpu_stage::bloom);
         if (bloom_settings_.enabled) {
             post_process_->record_bloom(cmd);
         }
+        gpu_timer_->end(cmd, gpu_stage::bloom);
     });
-    gpu_timer_->end(cmd, gpu_stage::bloom);
 
     vk::RenderingAttachmentInfo shown{};
     shown.imageView   = swapchain_image_views_[current_image_index_];

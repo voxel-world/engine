@@ -1,4 +1,3 @@
-const uint LIGHT_TILE_SIZE       = 16u;
 const uint LIGHT_TILE_MOST_WORDS = 8u;
 
 const uint LIGHT_COUNTER_RAYS      = 0u;
@@ -29,10 +28,6 @@ uint lightTileWords() {
     return push.extent.w;
 }
 
-uint lightTileIndex(ivec2 pixel) {
-    return (uint(pixel.y) / LIGHT_TILE_SIZE) * push.extent.z + (uint(pixel.x) / LIGHT_TILE_SIZE);
-}
-
 bool pointShapeField() {
     return push.tune.y > 0.5;
 }
@@ -51,11 +46,7 @@ layout(set = LIGHT_TILES_SET, binding = 0, std430) readonly buffer PointLights {
     PointLight items[];
 } pointLights;
 
-layout(set = LIGHT_TILES_SET, binding = 1, std430) buffer LightTileMasks {
-    uint words[];
-} lightTileMasks;
-
-layout(set = LIGHT_TILES_SET, binding = 2, std430) buffer LightCounters {
+layout(set = LIGHT_TILES_SET, binding = 1, std430) buffer LightCounters {
     uint values[];
 } lightCounters;
 #endif
@@ -90,40 +81,92 @@ float pointLightGeometry(PointLight light, vec3 point, vec3 normal) {
 const vec3 POINT_LIGHT_LUMA = vec3(0.2126, 0.7152, 0.0722);
 
 #if defined(LIGHT_TILES_SET) && !defined(LIGHT_TILES_OWN_PUSH)
-bool lightTileEmpty(uint tile) {
-    uint words = lightTileWords();
-    uint any   = 0u;
-    for (uint word = 0u; word < words; ++word) {
-        any |= lightTileMasks.words[(tile * words) + word];
-    }
-    return any == 0u;
-}
-
 #ifdef LIGHT_TILES_GROUP_LIGHTS
 shared PointLight groupLights[LIGHT_TILE_MOST_WORDS * 32u];
+shared uint groupLightIndex[LIGHT_TILE_MOST_WORDS * 32u];
 shared uint groupLightCount;
+shared uint groupMask[LIGHT_TILE_MOST_WORDS];
+shared uint groupLow[3];
+shared uint groupHigh[3];
+shared uint groupSeen;
 
-void gatherTileLights(uint tile, uint slot, uint threads) {
+uint orderedOf(float value) {
+    uint bits = floatBitsToUint(value);
+    return (bits & 0x80000000u) != 0u ? ~bits : (bits | 0x80000000u);
+}
+
+float floatOfOrdered(uint ordered) {
+    uint bits = (ordered & 0x80000000u) != 0u ? (ordered & 0x7FFFFFFFu) : ~ordered;
+    return uintBitsToFloat(bits);
+}
+
+void openTileBounds(uint slot) {
+    if (slot == 0u) {
+        for (int axis = 0; axis < 3; ++axis) {
+            groupLow[axis]  = 0xFFFFFFFFu;
+            groupHigh[axis] = 0u;
+        }
+        groupSeen = 0u;
+    }
+    if (slot < LIGHT_TILE_MOST_WORDS) {
+        groupMask[slot] = 0u;
+    }
+}
+
+void widenTileBounds(vec3 low, vec3 high) {
+    for (int axis = 0; axis < 3; ++axis) {
+        atomicMin(groupLow[axis], orderedOf(low[axis]));
+        atomicMax(groupHigh[axis], orderedOf(high[axis]));
+    }
+    groupSeen = 1u;
+}
+
+void gatherTileLights(uint slot, uint threads) {
     uint words = lightTileWords();
+    if (groupSeen != 0u && -floatOfOrdered(groupHigh[2]) < ubo.fog.detail_far) {
+        vec3 low    = vec3(floatOfOrdered(groupLow[0]), floatOfOrdered(groupLow[1]), floatOfOrdered(groupLow[2]));
+        vec3 high   = vec3(floatOfOrdered(groupHigh[0]), floatOfOrdered(groupHigh[1]), floatOfOrdered(groupHigh[2]));
+        mat3 toView = mat3(ubo.view);
+        float units = 1.0 / ubo.light_grid.w;
+        uint count  = min(push.lights.x, words * 32u);
+        for (uint index = slot; index < count; index += threads) {
+            PointLight light = pointLights.items[index];
+            vec3 centre      = toView * ((light.position * units) - ubo.viewPos);
+            float radius     = light.range * units;
+            vec3 outside     = max(low - centre, vec3(0.0)) + max(centre - high, vec3(0.0));
+            if (dot(outside, outside) <= radius * radius) {
+                atomicOr(groupMask[index >> 5u], 1u << (index & 31u));
+            }
+        }
+    }
+    barrier();
+
     for (uint bit = slot; bit < words * 32u; bit += threads) {
         uint word = bit >> 5u;
-        uint mask = lightTileMasks.words[(tile * words) + word];
+        uint mask = groupMask[word];
         uint own  = 1u << (bit & 31u);
         if ((mask & own) == 0u) {
             continue;
         }
         uint before = uint(bitCount(mask & (own - 1u)));
         for (uint earlier = 0u; earlier < word; ++earlier) {
-            before += uint(bitCount(lightTileMasks.words[(tile * words) + earlier]));
+            before += uint(bitCount(groupMask[earlier]));
         }
-        groupLights[before] = pointLights.items[bit];
+        groupLights[before]     = pointLights.items[bit];
+        groupLightIndex[before] = bit;
     }
     if (slot == 0u) {
         uint count = 0u;
         for (uint word = 0u; word < words; ++word) {
-            count += uint(bitCount(lightTileMasks.words[(tile * words) + word]));
+            count += uint(bitCount(groupMask[word]));
         }
         groupLightCount = count;
+        atomicAdd(lightCounters.values[LIGHT_COUNTER_TILES], 1u);
+        atomicAdd(lightCounters.values[LIGHT_COUNTER_BUCKETS + lightBucketOf(count)], 1u);
+        atomicMax(lightCounters.values[LIGHT_COUNTER_MOST], count);
+        if (count > 0u) {
+            atomicAdd(lightCounters.values[LIGHT_COUNTER_LIT_TILES], 1u);
+        }
     }
     barrier();
 }

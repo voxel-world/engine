@@ -10,6 +10,7 @@ layout(set = 1, binding = 1) uniform sampler2D normalMap;
 layout(set = 1, binding = 2, rg16f) uniform writeonly image2D pointLightOut;
 
 #define LIGHT_TILES_SET 2
+#define LIGHT_TILES_GROUP_LIGHTS
 #include "light_tiles.glsl"
 
 #define OCCUPANCY_SET 3
@@ -38,45 +39,38 @@ struct PointShade {
 
 const uint POINT_SORTED_MOST = 4u;
 
-PointShade shadeOrdered(RaySurface surface, vec3 point, uint tile, bool traces) {
+PointShade shadeOrdered(RaySurface surface, vec3 point, bool traces) {
     uint picked[POINT_SORTED_MOST];
     float weight[POINT_SORTED_MOST];
     uint kept = 0u;
 
     PointShade shade = PointShade(0.0, 0.0, 0u);
     float lampLuma   = dot(ubo.lamp_params.rgb, POINT_LIGHT_LUMA);
-    uint words       = lightTileWords();
-    for (uint word = 0u; word < words; ++word) {
-        uint bits = lightTileMasks.words[(tile * words) + word];
-        while (bits != 0u) {
-            uint bit = uint(findLSB(bits));
-            bits &= bits - 1u;
-            uint index        = (word << 5u) + bit;
-            PointLight source = pointLights.items[index];
-            float arriving    = pointLightGeometry(source, point, surface.normal);
-            float luma        = arriving * lampLuma;
-            if (luma <= push.tune.x) {
-                continue;
-            }
-            shade.all = max(shade.all, arriving);
-            if (!traces || (kept == POINT_SORTED_MOST && luma <= weight[POINT_SORTED_MOST - 1u])) {
-                continue;
-            }
-            uint at = kept < POINT_SORTED_MOST ? kept++ : POINT_SORTED_MOST - 1u;
-            while (at > 0u && weight[at - 1u] < luma) {
-                picked[at] = picked[at - 1u];
-                weight[at] = weight[at - 1u];
-                --at;
-            }
-            picked[at] = index;
-            weight[at] = luma;
+    uint count       = groupLightCount;
+    for (uint slot = 0u; slot < count; ++slot) {
+        float arriving = pointLightGeometry(groupLights[slot], point, surface.normal);
+        float luma     = arriving * lampLuma;
+        if (luma <= push.tune.x) {
+            continue;
         }
+        shade.all = max(shade.all, arriving);
+        if (!traces || (kept == POINT_SORTED_MOST && luma <= weight[POINT_SORTED_MOST - 1u])) {
+            continue;
+        }
+        uint at = kept < POINT_SORTED_MOST ? kept++ : POINT_SORTED_MOST - 1u;
+        while (at > 0u && weight[at - 1u] < luma) {
+            picked[at] = picked[at - 1u];
+            weight[at] = weight[at - 1u];
+            --at;
+        }
+        picked[at] = slot;
+        weight[at] = luma;
     }
 
     for (uint i = 0u; i < kept; ++i) {
-        PointLight source = pointLights.items[picked[i]];
+        PointLight source = groupLights[picked[i]];
         ++shade.rays;
-        float seen = pointShadowed(surface, source.position, picked[i]) ? 0.0 : 1.0;
+        float seen = pointShadowed(surface, source.position, groupLightIndex[picked[i]]) ? 0.0 : 1.0;
         shade.lit  = max(shade.lit, pointLightGeometry(source, point, surface.normal) * seen);
         if (seen >= 1.0) {
             break;
@@ -87,7 +81,7 @@ PointShade shadeOrdered(RaySurface surface, vec3 point, uint tile, bool traces) 
 
 const float POINT_RATIO_SKIPPED = -1.0;
 
-uint ratioShade(ivec2 pixel, uint tile, bool empty, bool traces, bool onFace) {
+uint ratioShade(ivec2 pixel, bool empty, bool traces, bool onFace) {
     if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
         return 0u;
     }
@@ -96,7 +90,7 @@ uint ratioShade(ivec2 pixel, uint tile, bool empty, bool traces, bool onFace) {
     PointShade shade   = PointShade(0.0, 0.0, 0u);
     if (surface.present && detailFade(surface.viewDepth) > 0.0) {
         vec3 point = surface.voxels + vec3(ubo.occupancy_base.xyz * 64);
-        shade      = shadeOrdered(surface, point, tile, traces);
+        shade      = shadeOrdered(surface, point, traces);
     }
     float ratio = !traces || shade.all <= 0.0 ? POINT_RATIO_SKIPPED : min(shade.lit / shade.all, 1.0);
     if (ratio >= 0.0 && onFace) {
@@ -107,27 +101,43 @@ uint ratioShade(ivec2 pixel, uint tile, bool empty, bool traces, bool onFace) {
 }
 
 void main() {
-    if (gl_LocalInvocationIndex == 0u) {
+    uint local = gl_LocalInvocationIndex;
+    if (local == 0u) {
         groupRays = 0u;
     }
-    if (gl_LocalInvocationIndex < LIGHT_COUNTER_STATS) {
-        groupStats[gl_LocalInvocationIndex] = 0u;
+    if (local < LIGHT_COUNTER_STATS) {
+        groupStats[local] = 0u;
     }
+    openTileBounds(local);
     barrier();
 
-    uint rays = 0u;
-    if (push.shadow.x == POINT_RATIO_QUADS) {
-        uint tile    = lightTileIndex(ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy) * 2);
-        bool empty   = lightTileEmpty(tile);
-        ivec2 first  = ivec2(gl_GlobalInvocationID.xy) * 2;
-        ivec2 traced = rayQuadTurn(push.shadow.y);
-        for (int corner = 0; corner < 4; ++corner) {
-            ivec2 offset = ivec2(corner & 1, corner >> 1);
-            rays += ratioShade(first + offset, tile, empty, offset == traced, true);
+    ivec2 first = ivec2(gl_GlobalInvocationID.xy) * 2;
+    vec3 low    = vec3(1.0e30);
+    vec3 high   = vec3(-1.0e30);
+    bool seen   = false;
+    for (int corner = 0; corner < 4; ++corner) {
+        ivec2 pixel = first + ivec2(corner & 1, corner >> 1);
+        float depth = all(lessThan(uvec2(pixel), push.extent.xy)) ? texelFetch(depthMap, pixel, 0).r : 0.0;
+        if (depth > 0.0) {
+            vec3 eyeTo = eyeOffsetOf(pixel, depth, push.extent.xy);
+            low        = min(low, eyeTo);
+            high       = max(high, eyeTo);
+            seen       = true;
         }
-    } else {
-        uint tile = lightTileIndex(ivec2(gl_WorkGroupID.xy * gl_WorkGroupSize.xy));
-        rays      = ratioShade(ivec2(gl_GlobalInvocationID.xy), tile, lightTileEmpty(tile), true, false);
+    }
+    if (seen) {
+        widenTileBounds(low, high);
+    }
+    barrier();
+    gatherTileLights(local, gl_WorkGroupSize.x * gl_WorkGroupSize.y);
+    bool empty = groupLightCount == 0u;
+
+    bool quads   = push.shadow.x == POINT_RATIO_QUADS;
+    ivec2 traced = rayQuadTurn(push.shadow.y);
+    uint rays    = 0u;
+    for (int corner = 0; corner < 4; ++corner) {
+        ivec2 offset = ivec2(corner & 1, corner >> 1);
+        rays += ratioShade(first + offset, empty, !quads || offset == traced, quads);
     }
 
     if (rays > 0u) {

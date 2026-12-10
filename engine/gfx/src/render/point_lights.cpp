@@ -184,9 +184,9 @@ auto point_lights::record_trace(
     cmd.pushConstants(
         layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(light_tiles_push), &push
     );
-    const uint32 step    = push.shadow.x == point_ratio_quads ? 2U : 1U;
-    const uint32 cells_x = (push.extent.x + step - 1) / step;
-    const uint32 cells_y = (push.extent.y + step - 1) / step;
+    constexpr uint32 step = 2;
+    const uint32 cells_x  = (push.extent.x + step - 1) / step;
+    const uint32 cells_y  = (push.extent.y + step - 1) / step;
     cmd.dispatch(
         (cells_x + group_size - 1) / group_size, (cells_y + group_size - 1) / group_size, 1
     );
