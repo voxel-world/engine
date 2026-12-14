@@ -902,18 +902,14 @@ auto renderer::render(
         static_emitters_->record_uploads(cmd, current_frame_);
         light_sources_->update(world);
         light_sources_->record_uploads(cmd, current_frame_);
-        point_light_set_->update(
-            world,
-            camera.get_frustum(),
-            camera.get_position(),
-            block_light_settings_.color * block_light_settings_.intensity
-        );
+        point_light_set_->update(world, camera.get_frustum(), camera.get_position());
         const vec3f light_base{occupancy_->centre_chunk() * occupancy_clipmap_layout::chunk_voxels};
         model_ray_lights_.clear();
         for (const gpu_point_light& light : point_light_set_->mirror()) {
             model_ray_lights_.push_back({
-                .centre     = light.position - light_base,
-                .radius     = light.range + model_ray_light_margin,
+                .centre = light.position - light_base,
+                .radius =
+                    light.range + point_light_reach_gain(light.half_size) + model_ray_light_margin,
                 .skip_model = light.skip_model,
             });
         }
@@ -2457,15 +2453,18 @@ auto renderer::trace_point_lights_() -> bool {
         extent_of(render_extent_),
         point_light_set_->mask_words(),
         point_light_set_->count(),
+        settings.tile_keep,
         settings.min_contribution
     );
     push.tune.y = settings.field_shape ? 1.0F : 0.0F;
+    push.tune.z = settings.summed ? 1.0F : 0.0F;
+    push.tune.w = settings.sum_most;
     push.shadow = vec4<uint32>{
         ray_settings_.sun_shadows ?
             point_lights::point_ratio_quads :
             point_lights::point_ratio_every,
         ray_frame_,
-        0,
+        static_cast<uint32>(std::lround(std::clamp(settings.bounce, 0.0F, 1.0F) * 1000.0F)),
         0,
     };
 

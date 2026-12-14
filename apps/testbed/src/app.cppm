@@ -215,6 +215,8 @@ private:
     int32 shot_frames_          = 0;
     int32 shot_frame_           = 0;
     int32 shot_requested_frame_ = 0;
+    int32 shot_count_           = 1;
+    int32 shots_taken_          = 0;
     bool shot_requested_        = false;
 
     std::unique_ptr<scene> scene_;

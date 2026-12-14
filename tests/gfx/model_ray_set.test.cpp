@@ -324,9 +324,23 @@ TEST_CASE(
         std::set<uint32> listed;
         const vec2<uint32> span = lists.spans[light];
         for (uint32 i = span.x; i < span.x + span.y; ++i) {
-            CHECK(listed.insert(lists.boxes[i].first).second);
+            const gfx::gpu_model_node& node = lists.boxes[i];
+            const uint32 skip               = gfx::model_ray_node_skip(node);
+            CHECK((skip == gfx::model_ray_skip_end || (skip >= span.x && skip < span.x + span.y)));
+            if (gfx::model_ray_node_models(node) == 0) {
+                REQUIRE(node.first + 1 < span.x + span.y);
+                for (const uint32 child : {node.first, node.first + 1}) {
+                    const gfx::gpu_model_node& inner = lists.boxes[child];
+                    CHECK(math::min(inner.low, node.low) == node.low);
+                    CHECK(math::max(inner.high, node.high) == node.high);
+                }
+                continue;
+            }
+            CHECK(gfx::model_ray_node_models(node) == 1);
+            CHECK(listed.insert(node.first).second);
         }
         CHECK(listed == expected);
+        CHECK(span.y == (expected.empty() ? 0 : (expected.size() * 2) - 1));
 
         for (int32 ray = 0; ray < 60; ++ray) {
             const vec3f offset =

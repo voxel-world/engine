@@ -30,7 +30,7 @@ auto player_shadow() -> ecs::blob_shadow_component {
 }  // namespace
 
 arena_app::arena_app(
-    gfx::engine& eng, task_executor& executor, std::optional<arena_shot> shot, bool light_corner
+    gfx::engine& eng, task_executor& executor, std::optional<arena_shot> shot
 )
     : app{eng}
     , executor_{&executor}
@@ -139,7 +139,7 @@ arena_app::arena_app(
     const auto result = setup_world_grid(get_engine().get_world(), *executor_);
     generator_params_ = result.generator_params;
 
-    ground_.emplace(world, vec2i{0, 0}, light_corner);
+    ground_.emplace(world, vec2i{0, 0});
     const vec2f post = ground_->player_post();
 
     session_.emplace(
@@ -335,6 +335,9 @@ struct prop_spot final {
 };
 
 constexpr std::string_view chest_prefab = "p_chest";
+constexpr std::string_view torch_prefab = "p_torch";
+constexpr float32 torch_range           = 12.0f;
+constexpr vec3f torch_flame{0.0f, 30.0f, 0.0f};
 
 constexpr std::array<prop_spot, 2> prop_spots{{
     {.prefab = "p_chest", .child = "lid", .aside = -40.0f, .ahead = 40.0f},
@@ -801,6 +804,10 @@ auto arena_app::load_assets() -> game::item_catalog {
             vw::content::asset_ref{std::format("prefabs/{}.vox", prop.prefab)}
         );
     }
+    assets_.load_prefab(
+        std::string{torch_prefab},
+        vw::content::asset_ref{std::format("prefabs/{}.vox", torch_prefab)}
+    );
     ui_shapes_.clear();
     for (const game::item_template& kind : items.kinds()) {
         ui_shapes_.push_back(client::shape_showcase(assets_, kind.looks.showcase));
@@ -832,6 +839,19 @@ auto arena_app::place_props_() -> void {
         if (!prop.child.empty()) {
             world.system<ecs::hierarchy_system>().set_parent(node(prop.prefab, prop.child), made);
         }
+    }
+    for (const vec2f at : ground_->torch_posts()) {
+        const auto torch =
+            world.create()
+                .with<ecs::hierarchy_component>()
+                .with<ecs::transform_component>()
+                .with<ecs::spatial_component>()
+                .with<ecs::light_component>()
+                .get_entity();
+        ecs::apply_node(world, torch, assets_.get_entity(torch_prefab, "root"), assets_.library());
+        world.edit<ecs::light_component>(torch) = {.range = torch_range, .offset = torch_flame};
+        world.edit<ecs::transform_component>(torch).set_position({at.x, 500.0f, at.y});
+        world.system<game::surface_placement_system>().place_fixture(torch, at, 1.0f);
     }
     place_chest_();
     props_placed_ = true;

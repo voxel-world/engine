@@ -1,4 +1,5 @@
-const float POINT_SHADOW_SHORTEN = 0.05;
+const float POINT_SHADOW_SHORTEN    = 0.05;
+const float POINT_SHADOW_SLANT_LIFT = 0.06;
 
 uint pointRaysLit     = 0u;
 uint pointRaysRock    = 0u;
@@ -11,6 +12,9 @@ bool pointShadowed(RaySurface surface, vec3 target, uint light) {
     VoxelRay ray = voxelRayFrom(surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w,
                                 surface.rayFlags);
     vec3 toward  = (target - base) - ray.origin;
+    float slant  = dot(surface.normal, toward) * inversesqrt(max(dot(toward, toward), 1.0e-6));
+    ray.origin  += surface.normal * (POINT_SHADOW_SLANT_LIFT * sqrt(max(1.0 - (slant * slant), 0.0)));
+    toward       = (target - base) - ray.origin;
     float apart  = length(toward);
     float reach  = apart - POINT_SHADOW_SHORTEN;
     if (apart <= POINT_SHADOW_SHORTEN || reach <= ray.skip) {

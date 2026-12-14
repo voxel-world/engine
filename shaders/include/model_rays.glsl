@@ -151,13 +151,23 @@ layout(std430, set = MODEL_RAYS_SET, binding = 3) readonly buffer ModelLightBoxe
 bool modelLightBlocked(uint light, vec3 origin, vec3 direction, float reach) {
     uvec2 span = modelLightSpans.items[light];
     vec3 inv   = modelRayInverse(direction);
-    for (uint i = span.x; i < span.x + span.y; ++i) {
-        ModelRayNode box = modelLightBoxes.items[i];
+    uint at    = span.y == 0u ? MODEL_RAY_SKIP_END : span.x;
+    while (at != MODEL_RAY_SKIP_END) {
+        ModelRayNode node = modelLightBoxes.items[at];
 #ifdef MODEL_RAYS_COUNT
         ++modelRayNodesVisited;
 #endif
-        if (modelRayBox(box.low, box.high, origin, inv, reach) >= 0.0 &&
-            traceModelVolume(modelRays.items[box.first], origin, direction, reach) >= 0.0) {
+        uint skip = node.count >> MODEL_RAY_SKIP_SHIFT;
+        if (modelRayBox(node.low, node.high, origin, inv, reach) < 0.0) {
+            at = skip;
+            continue;
+        }
+        if ((node.count & MODEL_RAY_COUNT_MASK) == 0u) {
+            at = node.first;
+            continue;
+        }
+        at = skip;
+        if (traceModelVolume(modelRays.items[node.first], origin, direction, reach) >= 0.0) {
             return true;
         }
     }

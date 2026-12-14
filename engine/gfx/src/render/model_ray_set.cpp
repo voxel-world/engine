@@ -96,6 +96,36 @@ auto sphere_meets_box(
     return math::dot(apart, apart) <= radius * radius;
 }
 
+struct light_tree_builder {
+    std::vector<gpu_model_node> leaves;
+    std::vector<gpu_model_node>* out = nullptr;
+
+    auto build(
+        uint32 node, uint32 first, uint32 count, uint32 skip
+    ) -> void {
+        if (count == 1) {
+            gpu_model_node& leaf = (*out)[node];
+            leaf                 = leaves[first];
+            leaf.count           = 1U | (skip << model_ray_skip_shift);
+            return;
+        }
+
+        const uint32 half   = count / 2;
+        const auto children = static_cast<uint32>(out->size());
+        out->resize(out->size() + 2);
+        build(children, first, half, children + 1);
+        build(children + 1, first + half, count - half, skip);
+
+        const gpu_model_node& left  = (*out)[children];
+        const gpu_model_node& right = (*out)[children + 1];
+        gpu_model_node& inner       = (*out)[node];
+        inner.low                   = math::min(left.low, right.low);
+        inner.high                  = math::max(left.high, right.high);
+        inner.first                 = children;
+        inner.count                 = skip << model_ray_skip_shift;
+    }
+};
+
 struct builder {
     std::span<const model_ray_entry> entries;
     std::vector<uint32> order;
@@ -266,9 +296,10 @@ auto build_model_ray_light_lists(
     out.spans.clear();
     out.boxes.clear();
     out.spans.reserve(lights.size());
+    light_tree_builder tree{.out = &out.boxes};
     for (const model_ray_light& light : lights) {
-        const auto first = static_cast<uint32>(out.boxes.size());
-        uint32 at        = scene.nodes.empty() ? model_ray_skip_end : 0;
+        tree.leaves.clear();
+        uint32 at = scene.nodes.empty() ? model_ray_skip_end : 0;
         while (at != model_ray_skip_end) {
             const gpu_model_node& node = scene.nodes[at];
             const uint32 models        = model_ray_node_models(node);
@@ -286,9 +317,14 @@ auto build_model_ray_light_lists(
                 const bool skipped =
                     light.skip_model != 0 && scene.models[i].volume.z == light.skip_model;
                 if (!skipped && sphere_meets_box(light.centre, light.radius, box.low, box.high)) {
-                    out.boxes.push_back(box);
+                    tree.leaves.push_back(box);
                 }
             }
+        }
+        const auto first = static_cast<uint32>(out.boxes.size());
+        if (!tree.leaves.empty()) {
+            out.boxes.resize(out.boxes.size() + 1);
+            tree.build(first, 0, static_cast<uint32>(tree.leaves.size()), model_ray_skip_end);
         }
         out.spans.push_back({first, static_cast<uint32>(out.boxes.size()) - first});
     }
@@ -308,10 +344,19 @@ auto trace_model_light_list(
     }
     const vec3f inv          = safe_inverse(direction);
     const vec2<uint32>& span = lists.spans[light];
-    for (uint32 i = span.x; i < span.x + span.y; ++i) {
-        const gpu_model_node& box = lists.boxes[i];
-        if (box_entry(box.low, box.high, origin, inv, reach) &&
-            trace_model_volume(words, scene.models[box.first], origin, direction, reach)) {
+    uint32 at                = span.y == 0 ? model_ray_skip_end : span.x;
+    while (at != model_ray_skip_end) {
+        const gpu_model_node& node = lists.boxes[at];
+        if (!box_entry(node.low, node.high, origin, inv, reach)) {
+            at = model_ray_node_skip(node);
+            continue;
+        }
+        if (model_ray_node_models(node) == 0) {
+            at = node.first;
+            continue;
+        }
+        at = model_ray_node_skip(node);
+        if (trace_model_volume(words, scene.models[node.first], origin, direction, reach)) {
             return true;
         }
     }
@@ -499,9 +544,8 @@ auto model_ray_set::reserve_(
     auto fresh_nodes = std::make_unique<storage_buffer>(
         *context_, header_bytes + (held.node_capacity * sizeof(gpu_model_node))
     );
-    auto fresh_models = std::make_unique<storage_buffer>(
-        *context_, held.model_capacity * sizeof(gpu_model_ray)
-    );
+    auto fresh_models =
+        std::make_unique<storage_buffer>(*context_, held.model_capacity * sizeof(gpu_model_ray));
     if (held.nodes != nullptr) {
         deletion_->retire(std::exchange(held.nodes, std::move(fresh_nodes)));
         deletion_->retire(std::exchange(held.models, std::move(fresh_models)));
@@ -529,12 +573,10 @@ auto model_ray_set::reserve_lights_(
         held.box_capacity *= 2;
     }
 
-    auto fresh_spans = std::make_unique<storage_buffer>(
-        *context_, held.span_capacity * sizeof(vec2<uint32>)
-    );
-    auto fresh_boxes = std::make_unique<storage_buffer>(
-        *context_, held.box_capacity * sizeof(gpu_model_node)
-    );
+    auto fresh_spans =
+        std::make_unique<storage_buffer>(*context_, held.span_capacity * sizeof(vec2<uint32>));
+    auto fresh_boxes =
+        std::make_unique<storage_buffer>(*context_, held.box_capacity * sizeof(gpu_model_node));
     if (held.spans != nullptr) {
         deletion_->retire(std::exchange(held.spans, std::move(fresh_spans)));
         deletion_->retire(std::exchange(held.boxes, std::move(fresh_boxes)));

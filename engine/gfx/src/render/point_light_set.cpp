@@ -35,6 +35,13 @@ auto point_light_mask_words(
     return (point_light_capacity_of(capacity) + point_light_mask_bits - 1) / point_light_mask_bits;
 }
 
+auto point_light_reach_gain(
+    vec3f half_size
+) -> float32 {
+    const vec3f single{point_light_half_voxel, point_light_half_voxel, point_light_half_voxel};
+    return math::length(math::max(half_size - single, vec3f{}));
+}
+
 auto point_light_capacity_of(
     uint32 wanted
 ) -> uint32 {
@@ -54,6 +61,71 @@ auto point_light_sphere_visible(
         }
     }
     return true;
+}
+
+auto merge_point_lights(
+    std::vector<point_light_candidate>& candidates,
+    std::vector<gpu_point_light>& shaped,
+    float32 cell,
+    float32 voxel_units,
+    std::unordered_map<vec3i, uint32>& cells
+) -> uint32 {
+    if (cell <= 0.0F || candidates.size() < 2) {
+        return 0;
+    }
+
+    cells.clear();
+    std::vector<point_light_candidate> kept;
+    std::vector<gpu_point_light> kept_shaped;
+    std::vector<vec3f> lows;
+    std::vector<vec3f> highs;
+    kept.reserve(candidates.size());
+    kept_shaped.reserve(candidates.size());
+    lows.reserve(candidates.size());
+    highs.reserve(candidates.size());
+    for (uint32 index = 0; index < candidates.size(); ++index) {
+        const point_light_candidate& light = candidates[index];
+        const gpu_point_light& drawn       = shaped[index];
+        const vec3i home{
+            static_cast<int32>(std::floor(drawn.position.x / cell)),
+            static_cast<int32>(std::floor(drawn.position.y / cell)),
+            static_cast<int32>(std::floor(drawn.position.z / cell)),
+        };
+        const vec3f low           = drawn.position - drawn.half_size;
+        const vec3f high          = drawn.position + drawn.half_size;
+        const auto [at, new_cell] = cells.try_emplace(home, static_cast<uint32>(kept.size()));
+        if (new_cell) {
+            kept.push_back(light);
+            kept_shaped.push_back(drawn);
+            lows.push_back(low);
+            highs.push_back(high);
+            continue;
+        }
+        const uint32 into           = at->second;
+        point_light_candidate& held = kept[into];
+        held.key                    = std::min(held.key, light.key);
+        held.range                  = std::max(held.range, light.range);
+        held.strength               = std::max(held.strength, light.strength);
+        held.reserved               = held.reserved || light.reserved;
+        kept_shaped[into].range     = std::max(kept_shaped[into].range, drawn.range);
+        lows[into]                  = math::min(lows[into], low);
+        highs[into]                 = math::max(highs[into], high);
+    }
+
+    const auto merged = static_cast<uint32>(candidates.size() - kept.size());
+    if (merged == 0) {
+        return 0;
+    }
+    for (uint32 index = 0; index < kept.size(); ++index) {
+        gpu_point_light& drawn = kept_shaped[index];
+        drawn.position         = (lows[index] + highs[index]) * 0.5F;
+        drawn.half_size        = (highs[index] - lows[index]) * 0.5F;
+        kept[index].position   = drawn.position * voxel_units;
+        kept[index].extent     = point_light_reach_gain(drawn.half_size) * voxel_units;
+    }
+    candidates = std::move(kept);
+    shaped     = std::move(kept_shaped);
+    return merged;
 }
 
 auto select_point_lights(
@@ -79,7 +151,7 @@ auto select_point_lights(
     for (uint32 index = 0; index < candidates.size(); ++index) {
         const point_light_candidate& light = candidates[index];
         if (light.range <= 0.0F || light.strength <= 0.0F ||
-            !point_light_sphere_visible(view, light.position, light.range)) {
+            !point_light_sphere_visible(view, light.position, light.range + light.extent)) {
             continue;
         }
         float32 score = score_of(light, eye);
@@ -112,7 +184,7 @@ point_light_set::point_light_set(
     : records_(context, deletion, point_light_capacity, point_light_capacity) {}
 
 auto point_light_set::update(
-    world_type& world, const spatial::frustum& view, vec3f eye, vec3f lamp
+    world_type& world, const spatial::frustum& view, vec3f eye
 ) -> void {
     const ecs::world_grid* grid = world.system<ecs::world_grid_system>().grid();
     if (grid == nullptr) {
@@ -140,20 +212,27 @@ auto point_light_set::update(
                 const bool skips_own =
                     !light.cast_by_self && world.try_get<ecs::model_component>(ent) != nullptr;
                 shaped_.push_back({
-                    .position   = at * per_unit,
-                    .range      = reach,
-                    .radiance   = lamp,
+                    .position = at * per_unit,
+                    .range    = reach,
+                    .half_size =
+                        vec3f{
+                            point_light_half_voxel, point_light_half_voxel, point_light_half_voxel
+                        },
                     .skip_model = skips_own ? ent.index + 1 : 0,
                 });
             }
         );
     }
 
+    const uint32 merged =
+        merge_point_lights(candidates_, shaped_, settings_.merge_voxels, 1.0F / per_unit, cells_);
+
     const uint32 uploaded = stats_.uploaded;
     stats_                = select_point_lights(
         candidates_, view, eye, settings_.capacity, settings_.hysteresis, previous_, chosen_
     );
     stats_.uploaded = uploaded;
+    stats_.merged   = merged;
 
     previous_.clear();
     uint32 used = 0;

@@ -144,13 +144,15 @@ TEST_CASE(
     CHECK(gfx::light_tiles_of({2560, 1440}) == vec2<uint32>{160, 90});
     CHECK(gfx::light_tiles_of({1281, 721}) == vec2<uint32>{81, 46});
 
-    const auto push = gfx::light_tiles_push_of({2560, 1440}, 8, 200, 0.01F);
+    const auto push = gfx::light_tiles_push_of({2560, 1440}, 8, 200, 16, 0.01F);
     CHECK(push.extent == vec4<uint32>{2560, 1440, 160, 8});
-    CHECK(push.lights == vec4<uint32>{200, 0, 0, 0});
+    CHECK(push.lights == vec4<uint32>{200, 16, 0, 0});
     CHECK(push.tune.x == 0.01F);
 
-    const auto wide = gfx::light_tiles_push_of({64, 64}, 99, 1, 0.0F);
+    const auto wide = gfx::light_tiles_push_of({64, 64}, 99, 1, 999, 0.0F);
     CHECK(wide.extent.w == gfx::light_tile_most_words);
+    CHECK(wide.lights.y == gfx::light_tile_keep_most);
+    CHECK(gfx::light_tiles_push_of({64, 64}, 1, 1, 0, 0.0F).lights.y == 0);
 }
 
 TEST_CASE(
@@ -187,4 +189,80 @@ TEST_CASE(
     CHECK(gfx::light_counter::first_ray == 12);
     CHECK(gfx::light_counter::ray_stats == 8);
     CHECK(gfx::light_counter::count == 20);
+}
+
+namespace {
+
+auto voxel_lights(
+    std::span<const gfx::point_light_candidate> lights, float32 voxel_units
+) -> std::vector<gfx::gpu_point_light> {
+    std::vector<gfx::gpu_point_light> shaped;
+    for (const auto& light : lights) {
+        shaped.push_back({
+            .position  = light.position / voxel_units,
+            .range     = light.range / voxel_units,
+            .half_size = vec3f{0.5F, 0.5F, 0.5F},
+        });
+    }
+    return shaped;
+}
+
+}  // namespace
+
+TEST_CASE(
+    "point lights in one grid cell merge into a box around them", "[lights][points]"
+) {
+    std::vector<gfx::point_light_candidate> lights{
+        light_at(5, {0.5F, 0.5F, 0.5F}, 8.0F, 4.0F),
+        light_at(2, {1.5F, 0.5F, 0.5F}, 12.0F, 6.0F),
+        light_at(3, {1.5F, 1.5F, 1.5F}, 6.0F, 2.0F, true),
+        light_at(4, {2.5F, 0.5F, 0.5F}, 8.0F, 1.0F),
+    };
+    std::vector<gfx::gpu_point_light> shaped = voxel_lights(lights, 1.0F);
+    std::unordered_map<vec3i, uint32> cells;
+
+    CHECK(gfx::merge_point_lights(lights, shaped, 2.0F, 1.0F, cells) == 2);
+    REQUIRE(lights.size() == 2);
+    REQUIRE(shaped.size() == 2);
+    CHECK(lights[0].key == 2);
+    CHECK(lights[0].position == vec3f{1.0F, 1.0F, 1.0F});
+    CHECK(lights[0].range == 12.0F);
+    CHECK(lights[0].strength == 6.0F);
+    CHECK(lights[0].reserved);
+    CHECK(lights[0].extent == gfx::point_light_reach_gain(vec3f{1.0F, 1.0F, 1.0F}));
+    CHECK(lights[0].extent > 0.8F);
+    CHECK(gfx::point_light_reach_gain(vec3f{0.5F, 0.5F, 0.5F}) == 0.0F);
+    CHECK(shaped[0].position == vec3f{1.0F, 1.0F, 1.0F});
+    CHECK(shaped[0].half_size == vec3f{1.0F, 1.0F, 1.0F});
+    CHECK(shaped[0].range == 12.0F);
+    CHECK(lights[1].key == 4);
+    CHECK(shaped[1].position == vec3f{2.5F, 0.5F, 0.5F});
+    CHECK(shaped[1].half_size == vec3f{0.5F, 0.5F, 0.5F});
+}
+
+TEST_CASE(
+    "merged lights split again once they leave the cell", "[lights][points]"
+) {
+    std::vector<gfx::point_light_candidate> lights{
+        light_at(1, {0.5F, 0.5F, 0.5F}, 8.0F),
+        light_at(2, {1.5F, 0.5F, 0.5F}, 8.0F),
+    };
+    std::vector<gfx::gpu_point_light> shaped = voxel_lights(lights, 0.5F);
+    std::unordered_map<vec3i, uint32> cells;
+    CHECK(gfx::merge_point_lights(lights, shaped, 4.0F, 0.5F, cells) == 1);
+    CHECK(lights.size() == 1);
+    CHECK(lights[0].position == vec3f{1.0F, 0.5F, 0.5F});
+    CHECK(shaped[0].half_size == vec3f{1.5F, 0.5F, 0.5F});
+
+    lights = {
+        light_at(1, {0.5F, 0.5F, 0.5F}, 8.0F),
+        light_at(2, {2.5F, 0.5F, 0.5F}, 8.0F),
+    };
+    shaped = voxel_lights(lights, 0.5F);
+    CHECK(gfx::merge_point_lights(lights, shaped, 4.0F, 0.5F, cells) == 0);
+    REQUIRE(lights.size() == 2);
+    CHECK(shaped[0].half_size == vec3f{0.5F, 0.5F, 0.5F});
+    CHECK(shaped[1].position == vec3f{5.0F, 1.0F, 1.0F});
+
+    CHECK(gfx::merge_point_lights(lights, shaped, 0.0F, 0.5F, cells) == 0);
 }

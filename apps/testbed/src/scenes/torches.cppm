@@ -57,7 +57,13 @@ private:
     [[nodiscard]] auto build_crowd_() -> bool;
     [[nodiscard]] auto build_slope_() -> bool;
     auto place_torch_on_post_(vec3i foot) -> void;
-    auto place_hero_(vec3i foot) -> void;
+    auto place_bare_torch_(vec3i foot) -> ecs::entity;
+    auto drift_flank_() -> void;
+    auto build_flank_() -> bool;
+    [[nodiscard]] auto build_sides_() -> bool;
+    auto drift_sides_() -> void;
+    [[nodiscard]] auto sides_pose_() const -> camera_hint;
+    auto place_hero_(vec3i foot) -> ecs::entity;
     auto place_brazier_(vec3i foot) -> void;
     auto place_lantern_(vec3i at) -> ecs::entity;
     auto set_door_(bool shut) -> void;
@@ -75,6 +81,8 @@ private:
     uint32 torches_wanted_ = 64;
     uint32 bodies_wanted_  = 8;
     bool walk_             = false;
+    bool bare_             = false;
+    int32 field_spacing_   = 0;
     bool door_cycles_      = true;
 
     std::optional<camera_hint> framing_;
@@ -91,6 +99,24 @@ private:
 
     ecs::entity arm_ = ecs::invalid_entity;
     std::vector<walker> walkers_;
+
+    struct drifter {
+        ecs::entity light;
+        vec3f home;
+        bool side = false;
+    };
+
+    std::vector<drifter> drifters_;
+    struct stander {
+        ecs::entity body;
+        vec3f home;
+        float32 phase = 0.0F;
+    };
+    std::vector<stander> standers_;
+    int32 station_       = -1;
+    bool pillars_        = false;
+    float32 drift_       = 0.0F;
+    uint32 drift_frames_ = 0;
     vec3i door_low_{};
     vec3i door_high_{};
     bool door_shut_ = false;

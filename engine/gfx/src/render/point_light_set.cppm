@@ -18,13 +18,14 @@ export namespace vw::gfx {
 
 class vulkan_context;
 
-inline constexpr uint32 point_light_capacity  = 256;
-inline constexpr uint32 point_light_mask_bits = 32;
+inline constexpr uint32 point_light_capacity    = 256;
+inline constexpr uint32 point_light_mask_bits   = 32;
+inline constexpr float32 point_light_half_voxel = 0.5F;
 
 struct gpu_point_light {
     alignas(16) vec3f position;
     float32 range = 0.0F;
-    alignas(16) vec3f radiance;
+    alignas(16) vec3f half_size;
     uint32 skip_model = 0;
 
     auto operator==(const gpu_point_light&) const -> bool = default;
@@ -32,7 +33,7 @@ struct gpu_point_light {
 
 static_assert(offsetof(gpu_point_light, position) == 0);
 static_assert(offsetof(gpu_point_light, range) == 12);
-static_assert(offsetof(gpu_point_light, radiance) == 16);
+static_assert(offsetof(gpu_point_light, half_size) == 16);
 static_assert(offsetof(gpu_point_light, skip_model) == 28);
 static_assert(sizeof(gpu_point_light) == 32);
 
@@ -48,8 +49,13 @@ struct point_light_settings {
     uint32 capacity          = point_light_capacity;
     float32 hysteresis       = 1.25F;
     float32 min_contribution = 0.002F;
+    float32 merge_voxels     = 1.0F;
+    uint32 tile_keep         = 16;
     bool enabled             = true;
     bool field_shape         = true;
+    bool summed              = true;
+    float32 sum_most         = 2.0F;
+    float32 bounce           = 0.3F;
 };
 
 struct point_light_candidate {
@@ -57,10 +63,12 @@ struct point_light_candidate {
     vec3f position{};
     float32 range    = 0.0F;
     float32 strength = 0.0F;
+    float32 extent   = 0.0F;
     bool reserved    = false;
 };
 
 struct point_light_stats {
+    uint32 merged     = 0;
     uint32 considered = 0;
     uint32 visible    = 0;
     uint32 selected   = 0;
@@ -70,11 +78,20 @@ struct point_light_stats {
 };
 
 [[nodiscard]] auto point_light_mask_words(uint32 capacity) -> uint32;
+[[nodiscard]] auto point_light_reach_gain(vec3f half_size) -> float32;
 [[nodiscard]] auto point_light_capacity_of(uint32 wanted) -> uint32;
 
 [[nodiscard]] auto point_light_sphere_visible(
     const spatial::frustum& view, vec3f centre, float32 radius
 ) -> bool;
+
+auto merge_point_lights(
+    std::vector<point_light_candidate>& candidates,
+    std::vector<gpu_point_light>& shaped,
+    float32 cell,
+    float32 voxel_units,
+    std::unordered_map<vec3i, uint32>& cells
+) -> uint32;
 
 auto select_point_lights(
     std::span<const point_light_candidate> candidates,
@@ -98,7 +115,7 @@ public:
     auto operator=(point_light_set&&) -> point_light_set&      = delete;
     ~point_light_set()                                         = default;
 
-    auto update(world_type& world, const spatial::frustum& view, vec3f eye, vec3f lamp) -> void;
+    auto update(world_type& world, const spatial::frustum& view, vec3f eye) -> void;
     auto record_uploads(vk::CommandBuffer cmd, uint32 frame) -> void;
 
     [[nodiscard]] auto get_buffer() const -> vk::Buffer {
@@ -135,6 +152,7 @@ private:
     std::vector<gpu_point_light> shaped_;
     std::vector<uint32> chosen_;
     std::vector<uint64> previous_;
+    std::unordered_map<vec3i, uint32> cells_;
     uint32 used_ = 0;
 
     point_light_settings settings_;

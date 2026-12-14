@@ -19,15 +19,28 @@ constexpr vec3i torch_size{2, 12, 2};
 constexpr vec3f torch_flame{1.0F, 11.5F, 1.0F};
 constexpr vec3i post_size{3, 28, 3};
 constexpr vec3f post_flame{1.5F, 27.5F, 1.5F};
-constexpr int32 slope_half    = 24;
-constexpr int32 slope_run     = 1;
-constexpr int32 slope_ring    = 6;
-constexpr int32 slope_depth   = 4;
-constexpr int32 slope_clear   = 24;
-constexpr float32 slope_lift  = 1.5F;
-constexpr float32 slope_back  = 9.0F;
-constexpr float32 slope_rise  = 6.0F;
-constexpr float32 slope_swing = 50.0F;
+constexpr float32 bare_flame_lift   = 2.5F;
+constexpr int32 flank_spacing       = 2;
+constexpr int32 flank_cluster       = 4;
+constexpr int32 flank_side          = 6;
+constexpr int32 flank_posts         = 8;
+constexpr int32 flank_post_gap      = 5;
+constexpr int32 flank_post_tall     = 4;
+constexpr int32 flank_rock          = 4;
+constexpr int32 flank_height        = 18;
+constexpr float32 flank_circle      = 1.5F;
+constexpr float32 flank_turn_spread = 0.7F;
+constexpr float32 flank_side_pace   = 0.5F;
+constexpr float32 flank_side_sweep  = 4.0F;
+constexpr int32 slope_half          = 24;
+constexpr int32 slope_run           = 1;
+constexpr int32 slope_ring          = 6;
+constexpr int32 slope_depth         = 4;
+constexpr int32 slope_clear         = 24;
+constexpr float32 slope_lift        = 1.5F;
+constexpr float32 slope_back        = 9.0F;
+constexpr float32 slope_rise        = 6.0F;
+constexpr float32 slope_swing       = 50.0F;
 constexpr vec3i brazier_size{16, 10, 16};
 constexpr vec3f brazier_flame{8.0F, 12.0F, 8.0F};
 constexpr vec3i body_size{10, 24, 6};
@@ -62,6 +75,16 @@ auto layout_name(
     return "torch-room";
 }
 
+auto bare_flame_at(
+    vec3i foot
+) -> vec3f {
+    return {
+        static_cast<float32>(foot.x) + 0.5F,
+        static_cast<float32>(foot.y) + bare_flame_lift,
+        static_cast<float32>(foot.z) + 0.5F,
+    };
+}
+
 }  // namespace
 
 torch_scene::torch_scene(
@@ -73,13 +96,20 @@ torch_scene::torch_scene(
     , torches_wanted_{args.count("--torches", layout == torch_layout::crowd ? 20U : 64U)}
     , bodies_wanted_{args.count("--bodies", 8)}
     , walk_{args.flag("--torch-walk")}
+    , bare_{args.flag("--bare-torches")}
+    , field_spacing_{std::max(args.integer("--torch-field", 0), 0)}
     , door_cycles_{!args.flag("--door-still")}
-    , slope_turn_{args.real("--slope-turn", 0.1F)} {
+    , slope_turn_{args.real("--slope-turn", 0.1F)}
+    , drift_{std::max(args.real("--torch-drift", 0.0F), 0.0F)}
+    , station_{args.integer("--sides-station", -1)}
+    , pillars_{args.text("--sides-object").value_or("body") == "pillar"} {
     if (view_ != "room" && view_ != "door" && view_ != "brazier" && view_ != "slope" &&
-        view_ != "pillar") {
+        view_ != "pillar" && view_ != "flank" && view_ != "carpet" && view_ != "sides") {
         throw std::runtime_error(
             std::format(
-                "unknown --torch-view '{}'; known: room, door, brazier, slope, pillar", view_
+                "unknown --torch-view '{}'; known: room, door, brazier, slope, pillar, flank, "
+                "carpet, sides",
+                view_
             )
         );
     }
@@ -173,6 +203,108 @@ auto torch_scene::place_torch_on_post_(
     ++torches_;
 }
 
+auto torch_scene::place_bare_torch_(
+    vec3i foot
+) -> ecs::entity {
+    auto& world = stand().world();
+    const auto torch =
+        world.create().with<ecs::transform_component>().with<ecs::light_component>().get_entity();
+    world.edit<ecs::transform_component>(torch).set_position(world_at_(bare_flame_at(foot)));
+    world.edit<ecs::light_component>(torch) = torch_light_(false);
+    ++torches_;
+    return torch;
+}
+
+auto torch_scene::drift_flank_() -> void {
+    if (drift_ <= 0.0F || drifters_.empty() || !stand().is_bench_ready()) {
+        return;
+    }
+    auto& world         = stand().world();
+    const float32 phase = static_cast<float32>(drift_frames_++) * drift_;
+    for (std::size_t i = 0; i < drifters_.size(); ++i) {
+        const drifter& one = drifters_[i];
+        vec3f at           = one.home;
+        if (one.side) {
+            at.z += std::sin(phase * flank_side_pace) * flank_side_sweep;
+        } else {
+            const float32 turn = phase + (static_cast<float32>(i) * flank_turn_spread);
+            at.x += std::cos(turn) * flank_circle;
+            at.z += std::sin(turn) * flank_circle;
+        }
+        world.edit<ecs::transform_component>(one.light).set_position(world_at_(at));
+    }
+}
+
+auto torch_scene::build_flank_() -> bool {
+    auto& grid   = stand().grid();
+    int32 lowest = std::numeric_limits<int32>::max();
+    for (int32 z = -room_half_z - 2; z <= room_half_z + 2; z += 4) {
+        for (int32 x = room_low_x - 2; x <= chamber_high_x + 2; x += 4) {
+            const auto surface = grid.get_surface_voxel_y(x, z);
+            if (!surface) {
+                return false;
+            }
+            lowest = std::min(lowest, *surface);
+        }
+    }
+    const int32 ceiling = lowest - flank_rock;
+    floor_              = ceiling - flank_height;
+    {
+        auto edit = grid.begin_edit();
+        if (!edit) {
+            return false;
+        }
+        const auto count = [this](std::expected<uint32, ecs::world_edit_error> written) -> bool {
+            if (!written) {
+                return false;
+            }
+            voxels_ += *written;
+            return true;
+        };
+        const voxel stone{color_ids::gray[8]};
+        if (!count(edit->fill_voxels(
+                {room_low_x - 2, floor_ - 2, -room_half_z - 2},
+                {chamber_high_x + 2, ceiling + 1, room_half_z + 2},
+                stone
+            ))) {
+            return false;
+        }
+        if (!count(edit->carve(
+                {room_low_x, floor_, -room_half_z}, {chamber_high_x, ceiling - 1, room_half_z}
+            ))) {
+            return false;
+        }
+        for (int32 z = -flank_posts; z <= flank_posts; z += flank_post_gap) {
+            if (!count(
+                    edit->fill_voxels({0, floor_, z}, {1, floor_ + flank_post_tall, z + 2}, stone)
+                )) {
+                return false;
+            }
+        }
+        if (!edit->commit()) {
+            return false;
+        }
+    }
+
+    const int32 spacing = field_spacing_ > 0 ? field_spacing_ : flank_spacing;
+    const auto side     = static_cast<int32>(
+        std::ceil(std::sqrt(static_cast<float32>(std::max(torches_wanted_, 1U))))
+    );
+    for (uint32 i = 0; i < torches_wanted_; ++i) {
+        const auto row    = static_cast<int32>(i) / side;
+        const auto column = static_cast<int32>(i) % side;
+        const vec3i foot{
+            -flank_cluster - (column * spacing),
+            floor_,
+            (row * spacing) - (((side - 1) * spacing) / 2)
+        };
+        drifters_.push_back({place_bare_torch_(foot), bare_flame_at(foot), false});
+    }
+    const vec3i side_foot{flank_side, floor_, 0};
+    drifters_.push_back({place_bare_torch_(side_foot), bare_flame_at(side_foot), true});
+    return true;
+}
+
 auto torch_scene::place_brazier_(
     vec3i foot
 ) -> void {
@@ -213,7 +345,7 @@ auto torch_scene::place_lantern_(
 
 auto torch_scene::place_hero_(
     vec3i foot
-) -> void {
+) -> ecs::entity {
     auto& world     = stand().world();
     auto& models    = world.system<ecs::model_system>();
     auto& hierarchy = world.system<ecs::hierarchy_system>();
@@ -259,6 +391,7 @@ auto torch_scene::place_hero_(
     world.edit<ecs::light_component>(torch) = light;
     ++torches_;
     swing_arm_();
+    return torch;
 }
 
 auto torch_scene::swing_arm_() -> void {
@@ -353,7 +486,7 @@ auto torch_scene::build_room_() -> bool {
     if (view_ == "pillar") {
         return true;
     }
-    place_hero_({2, floor_, -3});
+    static_cast<void>(place_hero_({2, floor_, -3}));
     place_lantern_({17, floor_ + 4, 6});
     place_lantern_({room_low_x + 1, floor_ + 6, -room_half_z + 1});
     return true;
@@ -388,16 +521,33 @@ auto torch_scene::build_crowd_() -> bool {
     }
     floor_ = *at + 1;
 
+    const auto side = static_cast<int32>(
+        std::ceil(std::sqrt(static_cast<float32>(std::max(torches_wanted_, 1U))))
+    );
     for (uint32 i = 0; i < torches_wanted_; ++i) {
-        const float32 angle = 2.0F * math::pi * static_cast<float32>(i) /
-            static_cast<float32>(std::max(torches_wanted_, 1U));
-        const auto x       = static_cast<int32>(std::lround(std::cos(angle) * crowd_radius));
-        const auto z       = static_cast<int32>(std::lround(std::sin(angle) * crowd_radius));
+        int32 x = 0;
+        int32 z = 0;
+        if (field_spacing_ > 0) {
+            const auto row    = static_cast<int32>(i) / side;
+            const auto column = static_cast<int32>(i) % side;
+            x                 = (column * field_spacing_) - (((side - 1) * field_spacing_) / 2);
+            z                 = (row * field_spacing_) - (((side - 1) * field_spacing_) / 2);
+        } else {
+            const float32 angle = 2.0F * math::pi * static_cast<float32>(i) /
+                static_cast<float32>(std::max(torches_wanted_, 1U));
+            x = static_cast<int32>(std::lround(std::cos(angle) * crowd_radius));
+            z = static_cast<int32>(std::lround(std::sin(angle) * crowd_radius));
+        }
         const auto surface = grid.get_surface_voxel_y(x, z);
         if (!surface) {
             return false;
         }
-        place_torch_on_post_({x, *surface + 1, z});
+        if (bare_) {
+            const vec3i foot{x, *surface + 1, z};
+            drifters_.push_back({place_bare_torch_(foot), bare_flame_at(foot), false});
+        } else {
+            place_torch_on_post_({x, *surface + 1, z});
+        }
     }
 
     for (uint32 i = 0; i < bodies_wanted_; ++i) {
@@ -542,7 +692,11 @@ auto torch_scene::on_world_ready() -> void {
     bool done = false;
     switch (layout_) {
         case torch_layout::room:
-            done = build_room_();
+            if (view_ == "sides") {
+                done = build_sides_();
+            } else {
+                done = view_ == "flank" || view_ == "carpet" ? build_flank_() : build_room_();
+            }
             break;
         case torch_layout::street:
             done = build_street_();
@@ -570,6 +724,14 @@ auto torch_scene::on_world_ready() -> void {
                 eye   = {5.0F, static_cast<float32>(floor_ + 9), 10.0F};
                 pitch = -80.0F;
                 yaw   = 180.0F;
+            } else if (view_ == "carpet") {
+                eye   = {1.5F, static_cast<float32>(floor_ + 9), 0.5F};
+                pitch = -50.0F;
+                yaw   = -90.0F;
+            } else if (view_ == "flank") {
+                eye   = {18.0F, static_cast<float32>(floor_ + 14), 0.5F};
+                pitch = -38.0F;
+                yaw   = -90.0F;
             } else if (view_ == "brazier") {
                 eye   = {-1.5F, static_cast<float32>(floor_ + 6), 3.5F};
                 pitch = -25.0F;
@@ -594,6 +756,9 @@ auto torch_scene::on_world_ready() -> void {
     if (layout_ == torch_layout::crowd && view_ == "slope") {
         framing_ = slope_pose_();
     }
+    if (layout_ == torch_layout::room && view_ == "sides") {
+        framing_ = sides_pose_();
+    }
     walk_from_ = at;
     walk_yaw_  = yaw;
 }
@@ -609,7 +774,10 @@ auto torch_scene::tick(
     move_walkers_();
     walk_camera_();
     swing_camera_();
-    if (layout_ == torch_layout::room && door_cycles_ && frames_ % door_period == 0) {
+    drift_flank_();
+    drift_sides_();
+    if (layout_ == torch_layout::room && view_ != "flank" && view_ != "carpet" &&
+        view_ != "sides" && door_cycles_ && frames_ % door_period == 0) {
         set_door_(!door_shut_);
     }
 }
@@ -621,6 +789,8 @@ auto torch_scene::collect_report(
         .value("built", built_)
         .value("view", view_)
         .value("torches", static_cast<uint64>(torches_))
+        .value("bare", bare_)
+        .value("field_spacing", static_cast<int64>(field_spacing_))
         .value("lanterns", static_cast<uint64>(lanterns_))
         .value("braziers", static_cast<uint64>(braziers_))
         .value("bodies", static_cast<uint64>(walkers_.size()))

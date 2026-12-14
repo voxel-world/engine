@@ -27,6 +27,8 @@ bool sunTracesAll() {
     return (rayFlagsSet() & (RAYS_FRESH | RAYS_RAW | RAYS_SUN_FRESH)) != 0u;
 }
 
+const float SUN_SLANT_LIFT = 0.06;
+
 void shade(ivec2 pixel, bool traces) {
     if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
         return;
@@ -52,6 +54,8 @@ void shade(ivec2 pixel, bool traces) {
     VoxelRay ray = voxelRayFrom(
         surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w, surface.rayFlags
     );
+    float slant    = dot(surface.normal, toLight);
+    ray.origin    += surface.normal * (SUN_SLANT_LIFT * sqrt(max(1.0 - (slant * slant), 0.0)));
     vec3 direction = discDirection(toLight, push.light.w, rayNoise(pixel, rayFrame(), 0u));
     VoxelHit hit   = traceVoxelRay(ray, direction, push.reach.x);
 

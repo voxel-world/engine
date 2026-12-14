@@ -62,6 +62,7 @@ target_sources(${PROJECT_NAME}
         src/scenes/corridors.cpp
         src/scenes/lit_corridor.cpp
         src/scenes/torches.cpp
+        src/scenes/torch_sides.cpp
         src/scenes/turning_model.cpp
 )
 

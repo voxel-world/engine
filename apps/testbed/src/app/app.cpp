@@ -34,6 +34,7 @@ testbed_app::testbed_app(
     if (const auto shot = args.text("--shot")) {
         shot_path_  = std::filesystem::path{*shot};
         shot_frame_ = std::max(args.integer("--shot-frame", 0), 0);
+        shot_count_ = std::max(args.integer("--shot-count", 1), 1);
     }
     if (args.text("--pitch")) {
         pitch_ = args.real("--pitch", 0.0f);
@@ -147,6 +148,21 @@ testbed_app::testbed_app(
         }
         renderer.get_point_light_settings().mode =
             static_cast<gfx::local_light_mode>(found - gfx::local_light_mode_names.begin());
+    }
+    if (args.text("--light-merge")) {
+        renderer.get_point_light_settings().merge_voxels = args.real("--light-merge", 1.0F);
+    }
+    if (args.flag("--light-max")) {
+        renderer.get_point_light_settings().summed = false;
+    }
+    if (args.text("--light-bounce")) {
+        renderer.get_point_light_settings().bounce = args.real("--light-bounce", 0.0F);
+    }
+    if (args.text("--light-sum-most")) {
+        renderer.get_point_light_settings().sum_most = args.real("--light-sum-most", 2.0F);
+    }
+    if (args.text("--tile-lights")) {
+        renderer.get_point_light_settings().tile_keep = args.count("--tile-lights", 16);
     }
     if (args.text("--light-capacity")) {
         renderer.get_point_light_settings().capacity =
@@ -388,14 +404,29 @@ auto testbed_app::tick_shot_() -> void {
         return;
     }
 
+    std::filesystem::path target = *shot_path_;
+    if (shot_count_ > 1) {
+        target.replace_filename(
+            std::format(
+                "{}_{:04}{}",
+                shot_path_->stem().string(),
+                shot_requested_frame_,
+                shot_path_->extension().string()
+            )
+        );
+    }
     if (const auto encoded = gfx::encode_png(*frame)) {
-        if (const auto saved = fs::write_bytes(*shot_path_, *encoded); saved) {
-            log::info(lc, "frame written to {}", shot_path_->string());
+        if (const auto saved = fs::write_bytes(target, *encoded); saved) {
+            log::info(lc, "frame written to {}", target.string());
         } else {
             log::error(lc, "cannot write frame: {}", saved.error().describe());
         }
     } else {
         log::warn(lc, "the frame could not be encoded");
+    }
+    if (shot_frame_ > 0 && ++shots_taken_ < shot_count_) {
+        shot_requested_ = false;
+        return;
     }
     shot_path_.reset();
     if (shot_frame_ == 0) {

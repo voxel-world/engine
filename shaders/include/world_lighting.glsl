@@ -22,6 +22,12 @@ layout(set = 3, binding = 3, std430) readonly buffer BlobIndices {
     uint indices[];
 } blobIndices;
 
+const float SUN_TERMINATOR = 0.2;
+
+float sunTerminator(vec3 normal) {
+    return smoothstep(0.0, SUN_TERMINATOR, dot(normalize(-ubo.directional_light.direction), normal));
+}
+
 vec3 calculateDirectionalLight(vec3 normal) {
     vec3 lightDir = normalize(-ubo.directional_light.direction);
 

@@ -632,10 +632,11 @@ auto engine::write_bench_report_(
     const light_tile_stats tiles   = renderer_->get_light_tile_stats();
     std::format_to(
         std::back_inserter(report_text),
-        "point lights ({}): {} placed, {} in view, {} chosen, {} over, {} reserved; "
+        "point lights ({}): {} placed, {} merged, {} in view, {} chosen, {} over, {} reserved; "
         "{} of {} tiles lit, at most {} a tile, {} rays\n",
         renderer_->get_local_light_name(),
-        points.considered,
+        points.considered + points.merged,
+        points.merged,
         points.visible,
         points.selected,
         points.overflow,
@@ -737,7 +738,9 @@ auto engine::write_bench_report_(
     auto& lights = structured.section("lights");
     lights.value("mode", renderer_->get_local_light_name())
         .value("capacity", static_cast<uint64>(renderer_->get_point_light_settings().capacity))
-        .value("placed", static_cast<uint64>(points.considered))
+        .value("placed", static_cast<uint64>(points.considered + points.merged))
+        .value("merged", static_cast<uint64>(points.merged))
+        .value("tile_keep", static_cast<uint64>(renderer_->get_point_light_settings().tile_keep))
         .value("in_view", static_cast<uint64>(points.visible))
         .value("chosen", static_cast<uint64>(points.selected))
         .value("overflow", static_cast<uint64>(points.overflow))

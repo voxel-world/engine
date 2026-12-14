@@ -217,6 +217,14 @@ auto debug_window::render_local_light_panel() -> void {
     if (ImGui::Combo("shape", &shape, "sphere\0like field\0")) {
         points.field_shape = shape == 1;
     }
+    int joined = points.summed ? 1 : 0;
+    if (ImGui::Combo("join", &joined, "maximum sum up to one ")) {
+        points.summed = joined == 1;
+    }
+    if (points.summed) {
+        ImGui::SliderFloat("sum most", &points.sum_most, 1.0f, 4.0f, "%.2f");
+    }
+    ImGui::SliderFloat("bounce", &points.bounce, 0.0f, 0.5f, "%.2f");
     int capacity = static_cast<int>(points.capacity);
     if (ImGui::SliderInt("capacity", &capacity, 1, static_cast<int>(point_light_capacity))) {
         points.capacity = static_cast<uint32>(capacity);

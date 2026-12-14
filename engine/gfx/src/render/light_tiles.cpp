@@ -23,12 +23,12 @@ auto light_tiles_of(
 }
 
 auto light_tiles_push_of(
-    vec2<uint32> extent, uint32 words, uint32 lights, float32 min_contribution
+    vec2<uint32> extent, uint32 words, uint32 lights, uint32 keep, float32 min_contribution
 ) -> light_tiles_push {
     const vec2<uint32> tiles = light_tiles_of(extent);
     return light_tiles_push{
         .extent = vec4<uint32>{extent.x, extent.y, tiles.x, std::min(words, light_tile_most_words)},
-        .lights = vec4<uint32>{lights, 0, 0, 0},
+        .lights = vec4<uint32>{lights, std::min(keep, light_tile_keep_most), 0, 0},
         .tune   = vec4f{min_contribution, 0.0F, 0.0F, 0.0F},
     };
 }
@@ -62,9 +62,7 @@ auto light_tile_touches(
 light_tiles::light_tiles(
     vulkan_context& context, vk::DescriptorPool descriptor_pool, vk::Extent2D extent
 )
-    : context_(&context)
-    , descriptor_pool_(descriptor_pool)
-    , extent_(extent) {
+    : context_(&context), descriptor_pool_(descriptor_pool), extent_(extent) {
     const vk::Device device = context_->get_device();
 
     std::array<vk::DescriptorSetLayoutBinding, data_bindings> data{};

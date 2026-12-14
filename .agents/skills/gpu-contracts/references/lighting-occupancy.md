@@ -392,10 +392,13 @@
     воксели сетки лучей (отсчёт от базового чанка, `light_grid`) в ячейки модели,
     `volume.x` — размер по 8 бит на ось (`pack_model_volume`), `volume.y` — смещение
     слов объёма; строки объёма — как у `modelSolid`;
-  - привязки 2 и 3 (только с `MODEL_RAYS_LIGHTS`, `point_lights.comp`) — списки моделей
-    огней `build_model_ray_light_lists`: `uvec2` (начало, число) на огонь в порядке
-    `point_light_set::mirror` и записи `gpu_model_node` ↔ `ModelRayNode` с коробкой
-    модели и её индексом в привязке 1 в `first`; в список огня попадают модели, чья
+  - привязки 2 и 3 (только с `MODEL_RAYS_LIGHTS`, `point_lights.comp`) — деревья моделей
+    огней `build_model_ray_light_lists`: `uvec2` (корень, число узлов) на огонь в порядке
+    `point_light_set::mirror` и узлы `gpu_model_node` ↔ `ModelRayNode` без стека, как у
+    общего дерева: `count` — число моделей (0 у внутреннего узла, 1 у листа) и `skip` в
+    старших битах, абсолютный индекс узла привязки 3 или `MODEL_RAY_SKIP_END`; у
+    внутреннего узла `first` — первый ребёнок, второй следом, у листа — индекс модели в
+    привязке 1; `n` моделей дают `2n − 1` узлов; в дерево огня попадают модели, чья
     коробка задевает сферу радиуса огня с запасом `model_ray_light_margin`, кроме
     модели с меткой `skip_model`; `modelLightBlocked` ↔ `trace_model_light_list`;
   - расстояния в обоих уровнях — в вокселях сетки: направление луча переводится той же
@@ -403,6 +406,25 @@
   - нулевая составляющая направления — `±1e30` вместо обратной величины
     (`modelRayInverse` ↔ `safe_inverse`), шаг по оси 0;
   - глубина дерева меньше `model_ray_stack` (32), стек обхода — того же размера.
+
+Плитки точечных огней (`point_lights.comp`, `light_tiles.glsl`):
+
+- **Менять вместе:** `light_tiles_push` ↔ `LightTilesPush` (`light_tiles_push_of`):
+  `extent` (размер кадра, плиток по x, слов маски), `lights.x` — число огней,
+  `lights.y` — предел огней на плитку `tile_keep` (0 — без предела), зажатый
+  `light_tile_keep_most` ↔ `LIGHT_TILE_KEEP_MOST` (32: размер `groupPicked`), `tune.x` —
+  порог вклада, `tune.y` — форма поля, `tune.z` — сложение огней вместо максимума (`point_light_settings::summed`), `tune.w` — предел сложения `sum_most` (до `POINT_SUM_KNEE` = 1 свет как есть, выше плавно к пределу, `pointSumSoft`), `shadow.z` — доля отражённого света `bounce` в тысячных (`POINT_BOUNCE_STEP`); `light_tile_most_words` ↔ `LIGHT_TILE_MOST_WORDS`
+  задаёт и общие массивы плитки (`groupLights` хранит `vec4` положение и дальность,
+  `groupLightIndex` — индекс огня в младших 8 битах и полуразмер коробки по осям в трёх
+  старших байтах шагом 1/64 вокселя, `tileLightPacked` / `tileLightIndexOf` /
+  `tileLightHalfOf`; индекс меньше 256 = `light_tile_most_words` · 32). Тест `[lights][tiles]`.
+- **Менять вместе:** `gpu_point_light` ↔ `PointLight` (32 байта std430): `position` 0,
+  `range` 12, `half_size` 16 (полуразмер коробки в вокселях, у одиночного огня
+  `point_light_half_voxel` ↔ `POINT_LIGHT_HALF_VOXEL` = 0,5), `skip_model` 28 (читает только
+  CPU для деревьев моделей); цвет огня — общий `lamp_params`, своего у записи нет;
+  `point_light_reach_gain` ↔ `pointLightReachGain` — на сколько слитый огонь достаёт дальше
+  одиночного, этим запасом растут сфера отбора, сфера плитки и радиус дерева моделей.
+  Тест `[lights][points]`.
 - **Сторож:** `[model_rays]` (`tests/gfx/model_ray_set.test.cpp`): упаковка объёма,
   сдвиг, масштаб, поворот и база сетки, старт внутри коробки, дерево против перебора
   на случайных лучах, списки огней против перебора по сфере и по отрезкам к огню. GLSL сверяется видом `sun shadow` в сцене `turning-model`.
