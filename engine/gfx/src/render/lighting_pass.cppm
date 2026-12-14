@@ -27,8 +27,6 @@ struct lighting_layouts {
     vk::DescriptorSetLayout uniform;
     vk::DescriptorSetLayout occupancy;
     vk::DescriptorSetLayout lights;
-    vk::DescriptorSetLayout emitters;
-    vk::DescriptorSetLayout candidates;
     vk::DescriptorSetLayout light_map;
 };
 
@@ -36,8 +34,6 @@ struct lighting_sets {
     vk::DescriptorSet uniform;
     vk::DescriptorSet occupancy;
     vk::DescriptorSet lights;
-    vk::DescriptorSet emitters;
-    vk::DescriptorSet candidates;
     vk::DescriptorSet light_map;
 };
 
@@ -49,7 +45,6 @@ struct lighting_inputs {
     vk::ImageView depth;
     vk::ImageView lit;
     vk::ImageView rays;
-    vk::ImageView direct;
     vk::ImageView point;
 };
 
@@ -58,7 +53,7 @@ public:
     static constexpr uint32 group_size     = 8;
     static constexpr uint32 sampled_inputs = 5;
     static constexpr uint32 storage_inputs = 1;
-    static constexpr uint32 ray_inputs     = 3;
+    static constexpr uint32 ray_inputs     = 2;
 
     lighting_pass(
         vulkan_context& context, vk::DescriptorPool descriptor_pool, const lighting_layouts& layouts

@@ -38,7 +38,7 @@
   дрожания не содержат; `lighting.comp` вычитает его из NDC пикселя перед
   восстановлением позиции. Вне TAA он нулевой.
 - **Если разошлись:** неверные пиксели без единой ошибки; а если на чужое место
-  попала граница цикла (`point_lights_count`, `clusters.cap`, `blob_dims`) —
+  попала граница цикла (`clusters.cap`, `blob_dims`) —
   зависшее устройство.
 
 Правила:
@@ -104,15 +104,13 @@
 | Набор | C++ | GLSL |
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
-| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays` (`eGeneral`, выборка), 7 прямой свет `lighting_inputs::direct` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight`, `directLight` |
+| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays` (`eGeneral`, выборка), 7 точечные огни `lighting_inputs::point` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight`, `pointLight` |
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра (`lighting_sets::occupancy`) | `occupancy.glsl` с `OCCUPANCY_SET 2`; `lightFieldSolid` |
-| 3 | набор источников и пятен | `world_lighting.glsl`, `light_pool.glsl` |
-| 4 | `static_emitter_set::get_set` кадра (`lighting_sets::emitters`) | `light_tree.glsl` с `LIGHT_TREE_SET 4` |
-| 5 | `light_candidates::get_read_set` (`lighting_sets::candidates`): 0 таблица страниц, 1 кандидаты | `light_candidates.glsl` с `LIGHT_CANDIDATES_SET 5` |
-| 6 | `light_map::get_set` | `skyTable`, `skyAtlas`, `blockTable`, `blockAtlas` (`light_field.glsl`) |
-| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — посчитаны ли лучи солнца в этом кадре (бит 0; остальные свободны; `trace_rays_` ↔ `LIGHT_SUN_RAYS`), `rays.x` не используется (0), `rays.y` — `bounce` поля блоков внутри зоны прямого света | `LightingPush` |
+| 3 | набор пятен (`renderer::light_sets_`) | `world_lighting.glsl`, `blob_clusters.glsl` |
+| 4 | `light_map::get_set` | `skyTable`, `skyAtlas`, `blockTable`, `blockAtlas` (`light_field.glsl` с `LIGHT_FIELD_SET 4`) |
+| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — посчитаны ли лучи солнца в этом кадре (бит 0; остальные свободны; `trace_rays_` ↔ `LIGHT_SUN_RAYS`), `extent.w` — биты точечных огней (`POINTS_RATIO`, `POINTS_DENOISED`), `rays.xyz` не используются (0), `rays.w` > 0,5 — точечные огни посчитаны в этом кадре | `LightingPush` |
 
-Раскладки наборов 0, 2, 3, 4 и 6 видимы стадии compute; барьер `light_grid` после
+Раскладки наборов 0, 2, 3 и 4 видимы стадии compute; барьер `light_grid` после
 отсева ждёт и фрагментную, и вычислительную стадию.
 
 ## Временное сглаживание
@@ -184,24 +182,9 @@
 - **Если разошлись:** тень сдвинута или в полосах по пикселям, AO сеткой 2×2,
   шлейфы тени за движущейся камерой.
 
-
-## Прямой свет
-
-| Набор | C++ | GLSL |
-|---|---|---|
-| 0 | кадровый uniform | `UniformBufferObject` |
-| 1 | `direct_rays::sets_[written]`: 0 глубина, 1 нормаль, 2 движение, 3 сырое, 4–5 история и глубина прошлого слота, 6–7 текущего (выборка); 8 сырое, 9 история, 10 глубина, 11 итог (`rgba16f`, запись); 12 резервуары прошлого кадра, 13 временные, 14 итоговые, 15 пробы эталона | `direct_frame.glsl` |
-| 2 | занятость кадра | `occupancy.glsl` с `OCCUPANCY_SET 2` |
-| 3 | набор источников и пятен | `light_pool.glsl` |
-| 4 | дерево излучателей | `light_tree.glsl` |
-| 5 | `light_candidates::get_read_set` | `light_candidates.glsl` |
-| 6 | `model_ray_set::get_set` кадра | `model_rays.glsl` с `MODEL_RAYS_SET 6` |
-| push | `direct_rays_push` (32 байта): `extent` (ширина, высота, кадр, флаги `direct_flags`), `tune` (кадры истории, радиус соседей в ячейках, число соседей, начальные выборки) | `DirectPush` |
-
 Общие функции поверхности и плоскости (`raySurfaceAt`, `markedDepth`, `planeOf`,
 `planeWeight`) лежат в `ray_surface.glsl` и ожидают в шейдере `depthMap`, `normalMap` и
-`push.extent`; их подключают `ray_frame.glsl` и `direct_frame.glsl`. Луч тени прямого света —
-`direct_shadow.glsl` (`direct_shade.comp`, `direct_reference.comp`).
+`push.extent`; их подключают `ray_frame.glsl` и `point_lights.comp`.
 
 ## Наборы и вершинный вход
 
@@ -210,7 +193,7 @@
 | мировой | 0 | `uniform_buffer_object` | `UniformBufferObject` |
 | | 1 | `combined_buffer::update_descriptor_set_`: 0 модели, 1 нормали (столбец 3 — вспышка и адрес углов), 2 квады, 3 матрицы прошлого кадра | `ModelMatrices`, `NormalMatrices`, `Quads`, `PreviousModels` |
 | | 2 | `vacant_descriptor_sets_` — пустой набор, держит номера следующих | не объявлен |
-| | 3 | набор источников и пятен | см. выше |
+| | 3 | набор пятен | см. выше |
 | | 4 | `palette_buffer` | `PaletteBuffer` |
 | | 5 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]`, `ModelOccupancy` |
 | | 6 | `light_map::get_set` | `skyTable`, `skyAtlas`, `blockTable`, `blockAtlas` |

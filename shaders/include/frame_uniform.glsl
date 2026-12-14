@@ -49,7 +49,6 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 glow_params;
     vec4 tonemap_params;
 
-    uint point_lights_count;
     uint debug_view;
     FogData fog;
     float blob_strength;

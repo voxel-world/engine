@@ -73,8 +73,6 @@ lighting_pass::lighting_pass(
         set_layout_,
         layouts.occupancy,
         layouts.lights,
-        layouts.emitters,
-        layouts.candidates,
         layouts.light_map,
     };
     const vk::PushConstantRange push_range{
@@ -133,7 +131,6 @@ auto lighting_pass::bind_inputs(
     const vk::DescriptorImageInfo scene{nullptr, inputs.lit, vk::ImageLayout::eGeneral};
     const std::array<vk::DescriptorImageInfo, lighting_pass::ray_inputs> rays{{
         {sampler_, inputs.rays, vk::ImageLayout::eGeneral},
-        {sampler_, inputs.direct, vk::ImageLayout::eGeneral},
         {sampler_, inputs.point, vk::ImageLayout::eGeneral},
     }};
 
@@ -171,13 +168,7 @@ auto lighting_pass::dispatch(
         vk::PipelineBindPoint::eCompute,
         layout_,
         0,
-        {sets.uniform,
-         set_,
-         sets.occupancy,
-         sets.lights,
-         sets.emitters,
-         sets.candidates,
-         sets.light_map},
+        {sets.uniform, set_, sets.occupancy, sets.lights, sets.light_map},
         nullptr
     );
     cmd.pushConstants(layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(lighting_push), &push);

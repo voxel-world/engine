@@ -37,11 +37,9 @@ struct PointShade {
     uint rays;
 };
 
-const uint POINT_SORTED_MOST     = 4u;
-const uint POINT_NONE            = 0xFFFFFFFFu;
-const float POINT_BLOCKED_SIMILAR = 0.906;
-const float POINT_BLOCKED_REPEAT  = 0.25;
-const float POINT_SUM_KNEE        = 1.0;
+const uint POINT_SORTED_MOST = 4u;
+const uint POINT_NONE        = 0xFFFFFFFFu;
+const float POINT_SUM_KNEE   = 1.0;
 
 float pointSumSoft(float sum) {
     float room = pointSumMost() - POINT_SUM_KNEE;
@@ -52,15 +50,7 @@ float pointSumSoft(float sum) {
     return POINT_SUM_KNEE + (room * (1.0 - exp(-over / room)));
 }
 
-vec3 pointToward(PointLight light, vec3 point) {
-    vec3 apart = light.position - point;
-    return apart * inversesqrt(max(dot(apart, apart), 1.0e-6));
-}
-
 PointShade shadeOrdered(RaySurface surface, vec3 point, bool traces) {
-    vec3 blockedA = vec3(0.0);
-    vec3 blockedB = vec3(0.0);
-    vec3 blockedC = vec3(0.0);
     uint triedA   = POINT_NONE;
     uint triedB   = POINT_NONE;
     uint triedC   = POINT_NONE;
@@ -68,7 +58,6 @@ PointShade shadeOrdered(RaySurface surface, vec3 point, bool traces) {
     PointShade shade = PointShade(0.0, 0.0, 0u);
     float lampLuma   = dot(ubo.lamp_params.rgb, POINT_LIGHT_LUMA);
     uint count       = groupLightCount;
-    bool summed      = pointSummed();
     float unseen     = 0.0;
     for (uint attempt = 0u; attempt < POINT_SORTED_MOST; ++attempt) {
         uint best         = POINT_NONE;
@@ -82,7 +71,7 @@ PointShade shadeOrdered(RaySurface surface, vec3 point, bool traces) {
                 continue;
             }
             if (attempt == 0u) {
-                shade.all = summed ? shade.all + arriving : max(shade.all, arriving);
+                shade.all += arriving;
                 if (traces && luma > bestWeight) {
                     best        = slot;
                     bestWeight  = luma;
@@ -93,16 +82,9 @@ PointShade shadeOrdered(RaySurface surface, vec3 point, bool traces) {
             if (slot == triedA || slot == triedB || slot == triedC) {
                 continue;
             }
-            float weight = luma;
-            if (!summed) {
-                vec3 toward   = pointToward(light, point);
-                float like    = max(dot(toward, blockedA), max(dot(toward, blockedB), dot(toward, blockedC)));
-                float novelty = clamp((1.0 - like) / (1.0 - POINT_BLOCKED_SIMILAR), POINT_BLOCKED_REPEAT, 1.0);
-                weight        = luma * novelty;
-            }
-            if (weight > bestWeight) {
+            if (luma > bestWeight) {
                 best        = slot;
-                bestWeight  = weight;
+                bestWeight  = luma;
                 bestReached = arriving;
             }
         }
@@ -112,28 +94,17 @@ PointShade shadeOrdered(RaySurface surface, vec3 point, bool traces) {
         ++shade.rays;
         PointLight source = groupLightAt(best);
         bool blocked      = pointShadowed(surface, source.position, tileLightIndexOf(groupLightIndex[best]));
-        if (summed) {
-            unseen += blocked ? bestReached : 0.0;
-        } else if (!blocked) {
-            shade.lit = bestReached;
-            break;
-        }
-        vec3 toward = pointToward(source, point);
+        unseen += blocked ? bestReached : 0.0;
         if (attempt == 0u) {
-            blockedA = toward;
-            triedA   = best;
+            triedA = best;
         } else if (attempt == 1u) {
-            blockedB = toward;
-            triedB   = best;
+            triedB = best;
         } else {
-            blockedC = toward;
-            triedC   = best;
+            triedC = best;
         }
     }
-    if (summed) {
-        shade.lit = pointSumSoft(max(shade.all - unseen, 0.0));
-        shade.all = pointSumSoft(shade.all);
-    }
+    shade.lit = pointSumSoft(max(shade.all - unseen, 0.0));
+    shade.all = pointSumSoft(shade.all);
     return shade;
 }
 

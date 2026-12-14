@@ -31,28 +31,8 @@ uint lightTileWords() {
     return push.extent.w;
 }
 
-bool pointShapeField() {
-    return push.tune.y > 0.5;
-}
-
-bool pointSummed() {
-    return push.tune.z > 0.5;
-}
-
 float pointSumMost() {
     return push.tune.w;
-}
-#else
-bool pointShapeField() {
-    return false;
-}
-
-bool pointSummed() {
-    return false;
-}
-
-float pointSumMost() {
-    return 1.0;
 }
 #endif
 
@@ -71,7 +51,6 @@ layout(set = LIGHT_TILES_SET, binding = 1, std430) buffer LightCounters {
 #endif
 
 const float POINT_FULL_RANGE = 16.0;
-const float POINT_FACING     = 0.5;
 const float POINT_FIELD_LIFT = 0.5;
 const float POINT_FIELD_SOFT = 0.5;
 const float POINT_LIGHT_HALF_VOXEL = 0.5;
@@ -94,21 +73,12 @@ float pointLightGeometry(PointLight light, vec3 point, vec3 normal) {
         return 0.0;
     }
     float terminator = smoothstep(0.0, POINT_TERMINATOR, toward * inversesqrt(dot(apart, apart)));
-    bool field   = pointShapeField();
-    vec3 fromAir = field ? apart - (normal * POINT_FIELD_LIFT) : apart;
+    vec3 fromAir = apart - (normal * POINT_FIELD_LIFT);
     vec3 gap     = max(abs(fromAir) - light.halfSize, vec3(0.0));
-    float far2   = dot(gap, gap);
-    float reach  = 0.0;
-    float facing = 1.0;
-    if (field) {
-        vec3 soft = sqrt((gap * gap) + (POINT_FIELD_SOFT * POINT_FIELD_SOFT)) - POINT_FIELD_SOFT;
-        reach     = soft.x + soft.y + soft.z;
-    } else if (far2 > 0.0) {
-        reach  = sqrt(far2);
-        facing = mix(1.0, max(dot(normal, sign(fromAir) * gap) / reach, 0.0), POINT_FACING);
-    }
-    float level = max(light.range - reach, 0.0) / POINT_FULL_RANGE;
-    return terminator * facing * level * level;
+    vec3 soft    = sqrt((gap * gap) + (POINT_FIELD_SOFT * POINT_FIELD_SOFT)) - POINT_FIELD_SOFT;
+    float reach  = soft.x + soft.y + soft.z;
+    float level  = max(light.range - reach, 0.0) / POINT_FULL_RANGE;
+    return terminator * level * level;
 }
 
 const vec3 POINT_LIGHT_LUMA = vec3(0.2126, 0.7152, 0.0722);

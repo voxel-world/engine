@@ -18,14 +18,9 @@ bool lightFieldSolid(ivec3 voxel) {
 }
 
 #define LIGHT_FIELD_AIR_ONLY
+#define LIGHT_FIELD_SET 4
 #include "world_lighting.glsl"
 #include "voxel_ray_zone.glsl"
-
-#define LIGHT_TREE_SET 4
-#include "light_tree.glsl"
-
-#define LIGHT_CANDIDATES_SET 5
-#include "light_candidates.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D gAlbedo;
 layout(set = 1, binding = 1) uniform sampler2D gNormal;
@@ -34,8 +29,7 @@ layout(set = 1, binding = 3) uniform sampler2D gMotion;
 layout(set = 1, binding = 4) uniform sampler2D gDepth;
 layout(set = 1, binding = 5, rgba16f) uniform writeonly image2D scene;
 layout(set = 1, binding = 6) uniform sampler2D rayLight;
-layout(set = 1, binding = 7) uniform sampler2D directLight;
-layout(set = 1, binding = 8) uniform sampler2D pointLight;
+layout(set = 1, binding = 7) uniform sampler2D pointLight;
 
 layout(push_constant) uniform LightingPush {
     vec4 sky;
@@ -73,18 +67,11 @@ const uint VIEW_MATERIAL          = 10u;
 const uint VIEW_MOTION            = 12u;
 const uint VIEW_SUN_SHADOW        = 13u;
 const uint VIEW_SOURCE_LIGHT      = 14u;
-const uint VIEW_EMITTER_ESTIMATE  = 15u;
-const uint VIEW_EMITTER_EXACT     = 16u;
-const uint VIEW_LIGHT_CANDIDATES  = 17u;
-const uint VIEW_DIRECT_LIGHT      = 18u;
-const uint VIEW_DIRECT_RAW        = 19u;
-const uint VIEW_POINT_LIGHT       = 20u;
-const uint VIEW_POINT_SHADOW      = 21u;
+const uint VIEW_POINT_LIGHT       = 15u;
+const uint VIEW_POINT_SHADOW      = 16u;
 
-const float LOCAL_LIGHT_TILES = 1.0;
 const float POINT_LIGHTS_LIVE = 0.5;
-
-const int EMITTER_ESTIMATE_SAMPLES = 16;
+const float CARRIED_LIGHT_RANGE = 16.0;
 
 const float MOTION_SHOWN_SCALE = 64.0;
 
@@ -96,58 +83,6 @@ vec3 marked(uint code, vec3 normal) {
     float facet = 0.7 + (0.3 * normal.y);
     vec3 hue    = 0.5 + (0.5 * cos(6.2832 * ((float(code) * 0.381966) + vec3(0.0, 0.33, 0.67))));
     return (code == 0u ? vec3(0.5) : hue) * facet;
-}
-
-vec3 emitterShown(float light) {
-    return vec3(1.0 - exp(-light * 4.0));
-}
-
-const vec3 CANDIDATES_MISSING = vec3(0.05, 0.05, 0.25);
-
-vec3 candidateEstimate(vec3 point, vec3 normal) {
-    ivec3 page = lightCandidatePage(point);
-    uint slot  = lightCandidateSlot(page);
-    if (slot == 0xFFFFFFFFu) {
-        return CANDIDATES_MISSING;
-    }
-
-    LightReceiver receiver = lightReceiverAt(point, normal);
-    ivec3 anchor           = lightCandidateAnchor(page);
-    float sum              = 0.0;
-    for (uint index = 0u; index < CANDIDATES_PER_PAGE; ++index) {
-        LightCandidate candidate = candidates.items[(slot * CANDIDATES_PER_PAGE) + index];
-        if (candidate.pdf <= 0.0) {
-            continue;
-        }
-        if (candidateIsDynamic(candidate)) {
-            sum += lightSourceAt(lightSources.items[candidate.where], point, normal) / candidate.pdf;
-            continue;
-        }
-
-        ivec3 cell    = candidateCell(candidate, anchor);
-        ivec3 chunk   = cell >> 6;
-        EmitterFace face;
-        face.cell   = cell - (chunk * LIGHT_TREE_CHUNK);
-        face.facing = candidateFacing(candidate);
-        face.level  = candidateLevel(candidate);
-        sum += emitterFaceLight(face, chunk, receiver, LIGHT_TREE_FALLOFF) / candidate.pdf;
-    }
-    return emitterShown(sum / float(CANDIDATES_PER_PAGE));
-}
-
-float emitterEstimate(vec3 point, vec3 normal, ivec2 pixel) {
-    uint random = lightRandomSeed(
-        uint(pixel.x), uint(pixel.y), floatBitsToUint(ubo.jitter.x) ^ floatBitsToUint(ubo.jitter.y)
-    );
-    float sum = 0.0;
-    for (int draw = 0; draw < EMITTER_ESTIMATE_SAMPLES; ++draw) {
-        LightTreeSample picked =
-            sampleLightTree(lightReceiverAt(point, normal), LIGHT_TREE_FALLOFF, random);
-        if (picked.found) {
-            sum += picked.light / picked.pdf;
-        }
-    }
-    return sum / float(EMITTER_ESTIMATE_SAMPLES);
 }
 
 vec4 lightPixel(ivec2 pixel, float depth) {
@@ -166,10 +101,6 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     vec3 fragPos   = ubo.viewPos + (mat3(ubo.inverse_view) * eyeTo);
     float viewDepth = -eyeTo.z;
 
-    if (ubo.debug_view == VIEW_DIRECT_LIGHT || ubo.debug_view == VIEW_DIRECT_RAW) {
-        vec3 direct = texelFetch(directLight, pixel, 0).rgb;
-        return shown(vec3(1.0) - exp(-direct * 4.0));
-    }
     if (ubo.debug_view == VIEW_POINT_LIGHT) {
         vec3 point = push.rays.w > POINT_LIGHTS_LIVE ? ubo.lamp_params.rgb * pointRatio.x : vec3(0.0);
         return shown(vec3(1.0) - exp(-point * 4.0));
@@ -180,17 +111,6 @@ vec4 lightPixel(ivec2 pixel, float depth) {
                                                              : (point.y < 0.0 ? 1.0 : point.y);
         return shown(point.x > 0.0 ? vec3(seen) : vec3(1.0, 0.0, 1.0));
     }
-    if (ubo.debug_view == VIEW_LIGHT_CANDIDATES) {
-        return shown(candidateEstimate(lightCandidatePoint(fragPos * ubo.light_grid.w, normal), normal));
-    }
-    if (ubo.debug_view == VIEW_EMITTER_ESTIMATE || ubo.debug_view == VIEW_EMITTER_EXACT) {
-        vec3 receiver = (fragPos * ubo.light_grid.w) + (normal * 0.01);
-        float light   = ubo.debug_view == VIEW_EMITTER_EXACT
-                            ? lightTreeExact(lightReceiverAt(receiver, normal), LIGHT_TREE_FALLOFF)
-                            : emitterEstimate(receiver, normal, pixel);
-        return shown(emitterShown(light));
-    }
-
     uint skips = ubo.shading_skips.x;
 
     if (ubo.debug_view == VIEW_MOTION) {
@@ -256,7 +176,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
                                                     : 1.0;
 
     float fromEye = length(voxelsFromWorld(fragPos) - ubo.occupancy_eye.xyz);
-    float held    = max(ubo.cave_ambient.w - fromEye, 0.0) / LIGHT_FULL_RANGE;
+    float held    = max(ubo.cave_ambient.w - fromEye, 0.0) / CARRIED_LIGHT_RANGE;
     vec3 carried  = ubo.lamp_params.rgb * (held * held) * (1.0 - skyReach);
     vec3 sky      = mix(ubo.cave_ambient.rgb, calculateHemisphereAmbient(normal), skyReach);
     vec3 ambient  = (sky + carried) * aoFactor;
@@ -266,16 +186,10 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     vec3 points = vec3(0.0);
     if ((skips & SKIPS_POINT_LIGHTS) == 0u) {
         vec3 filled = ubo.lamp_params.rgb * pow(field.y, ubo.lamp_params.w) * aoFactor;
-        if (push.rays.z >= LOCAL_LIGHT_TILES) {
-            points = filled;
-            if (push.rays.w > POINT_LIGHTS_LIVE && detail > 0.0) {
-                vec3 lit = pointsLit(pointRatio, rays.g) * detail * aoFactor;
-                points   = lightsJoined(points, lit);
-            }
-        } else {
-            float near  = directZone(voxelsFromWorld(fragPos) - ubo.occupancy_eye.xyz);
-            vec3 direct = texelFetch(directLight, pixel, 0).rgb;
-            points      = (direct * near) + (filled * mix(1.0, push.rays.y, near));
+        points      = filled;
+        if (push.rays.w > POINT_LIGHTS_LIVE && detail > 0.0) {
+            vec3 lit = pointsLit(pointRatio, rays.g) * detail * aoFactor;
+            points   = lightsJoined(points, lit);
         }
     }
 

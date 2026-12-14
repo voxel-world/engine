@@ -7,8 +7,7 @@ struct BlobData {
 
 #include "light_field.glsl"
 
-#define LIGHT_POOL_SET 3
-#include "light_pool.glsl"
+#include "blob_clusters.glsl"
 
 layout(set = 3, binding = 1, std430) readonly buffer Blobs {
     BlobData items[];

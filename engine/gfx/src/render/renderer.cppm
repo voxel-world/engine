@@ -192,21 +192,15 @@ public:
 
     auto set_cluster_readback(cluster_readback_level level) -> void;
     [[nodiscard]] auto take_cluster_readback() -> std::optional<cluster_readback>;
-    auto request_direct_verify() -> void;
-    [[nodiscard]] auto take_direct_verify() -> std::optional<direct_verify_readback>;
 
     [[nodiscard]] auto get_cluster_grid(const camera& camera) const -> gfx::cluster_grid;
 
     auto set_debug_view(debug_view view) -> void;
     [[nodiscard]] auto get_debug_view() const -> debug_view;
 
-    [[nodiscard]] auto get_light_source_stats() const -> light_source_stats;
-    [[nodiscard]] auto get_static_emitter_stats() const -> static_emitter_stats;
-    [[nodiscard]] auto get_light_candidate_stats() const -> light_candidate_stats;
     [[nodiscard]] auto get_point_light_settings() -> point_light_settings&;
     [[nodiscard]] auto get_point_light_stats() const -> point_light_stats;
     [[nodiscard]] auto get_light_tile_stats() const -> light_tile_stats;
-    [[nodiscard]] auto get_local_light_name() const -> std::string_view;
 
     [[nodiscard]] auto get_mesh_pool() -> mesh_pool& {
         return mesh_pool_;
@@ -295,12 +289,7 @@ private:
     static constexpr uint32 light_points_denoised = 1U << 1U;
 
     [[nodiscard]] auto trace_rays_(bool points) -> uint32;
-    auto gather_light_candidates_() -> void;
-    auto trace_direct_() -> void;
     auto trace_point_lights_() -> bool;
-    [[nodiscard]] auto tiles_lit_() const -> bool;
-    [[nodiscard]] auto direct_extent_() const -> vk::Extent2D;
-    auto settle_direct_rays_() -> void;
     [[nodiscard]] auto showcase_extent_() const -> vk::Extent2D;
     auto settle_showcase_() -> void;
     [[nodiscard]] auto taa_active_(const camera& camera) const -> bool;
@@ -415,10 +404,6 @@ private:
     std::array<image_handle, voxel_rays::history_count> ray_history_targets_{};
     std::array<image_handle, voxel_rays::history_count> ray_depth_targets_{};
     image_handle ray_light_target_;
-    image_handle direct_raw_target_;
-    std::array<image_handle, direct_rays::history_count> direct_history_targets_{};
-    std::array<image_handle, direct_rays::history_count> direct_depth_targets_{};
-    image_handle direct_light_target_;
     image_handle point_light_target_;
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
@@ -478,8 +463,7 @@ private:
 
     std::unique_ptr<combined_buffer_pool_type> combined_buffer_pool_;
 
-    std::unique_ptr<light_source_pool> light_sources_;
-    std::unique_ptr<static_emitter_set> static_emitters_;
+    std::array<vk::DescriptorSet, frames_in_flight> light_sets_{};
     std::unique_ptr<light_grid> light_grid_;
     std::unique_ptr<blob_buffer> blob_buffer_;
 
@@ -501,15 +485,9 @@ private:
     vec4f previous_wind_{};
     bool motion_primed_ = false;
     std::unique_ptr<lighting_pass> lighting_;
-    std::unique_ptr<light_candidates> light_candidates_;
-    std::unique_ptr<direct_rays> direct_rays_;
     std::unique_ptr<point_light_set> point_light_set_;
     std::unique_ptr<light_tiles> light_tiles_;
     std::unique_ptr<point_lights> point_lights_;
-    uint32 direct_frame_       = 0;
-    bool direct_fresh_         = true;
-    bool direct_verify_wanted_ = false;
-    std::optional<direct_verify_readback> direct_verified_;
     std::unique_ptr<temporal_aa> taa_;
     taa_settings taa_settings_;
     render_target lit_;

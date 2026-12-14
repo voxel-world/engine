@@ -133,15 +133,21 @@ renderer::renderer(
         *model_volumes_
     );
 
-    light_sources_ = std::make_unique<light_source_pool>(
-        *context_, deletion_queue_, descriptor_pool_, point_lights_descriptor_set_layout_
+    const std::vector<vk::DescriptorSetLayout> light_layouts(
+        frames_in_flight, point_lights_descriptor_set_layout_
     );
+    const auto allocated = vk_must(
+        context_->get_device().allocateDescriptorSets({
+            .descriptorPool     = descriptor_pool_,
+            .descriptorSetCount = frames_in_flight,
+            .pSetLayouts        = light_layouts.data(),
+        }),
+        "allocate blob light sets"
+    );
+    std::ranges::copy(allocated, light_sets_.begin());
     point_light_set_ = std::make_unique<point_light_set>(*context_, deletion_queue_);
-    static_emitters_ = std::make_unique<static_emitter_set>(
-        *context_, deletion_queue_, jobs, catalog, descriptor_pool_
-    );
 
-    const std::span<const vk::DescriptorSet> light_sets = light_sources_->get_sets();
+    const std::span<const vk::DescriptorSet> light_sets = light_sets_;
 
     blob_buffer_ = std::make_unique<blob_buffer>(*context_, deletion_queue_, light_sets);
 
@@ -203,30 +209,6 @@ renderer::renderer(
         *context_, scene_targets_(), occupancy_->get_descriptor_set_layout()
     );
 
-    light_candidates_ = std::make_unique<light_candidates>(
-        *context_,
-        descriptor_pool_,
-        light_candidates_layouts{
-            .uniform  = uniform_descriptor_set_layout_,
-            .vacant   = vacant_descriptor_set_layout_,
-            .lights   = point_lights_descriptor_set_layout_,
-            .emitters = static_emitters_->get_layout(),
-        }
-    );
-    direct_rays_ = std::make_unique<direct_rays>(
-        *context_,
-        deletion_queue_,
-        descriptor_pool_,
-        direct_rays_layouts{
-            .uniform    = uniform_descriptor_set_layout_,
-            .occupancy  = occupancy_->get_descriptor_set_layout(),
-            .lights     = point_lights_descriptor_set_layout_,
-            .emitters   = static_emitters_->get_layout(),
-            .candidates = light_candidates_->get_read_layout(),
-            .models     = model_rays_->get_layout(),
-        },
-        direct_extent_()
-    );
     light_tiles_ = std::make_unique<light_tiles>(*context_, descriptor_pool_, render_extent_);
     light_tiles_->bind_lights(point_light_set_->get_buffer());
     point_lights_ = std::make_unique<point_lights>(
@@ -245,12 +227,10 @@ renderer::renderer(
         *context_,
         descriptor_pool_,
         lighting_layouts{
-            .uniform    = uniform_descriptor_set_layout_,
-            .occupancy  = occupancy_->get_descriptor_set_layout(),
-            .lights     = point_lights_descriptor_set_layout_,
-            .emitters   = static_emitters_->get_layout(),
-            .candidates = light_candidates_->get_read_layout(),
-            .light_map  = light_map_->get_layout(),
+            .uniform   = uniform_descriptor_set_layout_,
+            .occupancy = occupancy_->get_descriptor_set_layout(),
+            .lights    = point_lights_descriptor_set_layout_,
+            .light_map = light_map_->get_layout(),
         }
     );
     bind_lighting_inputs_();
@@ -266,21 +246,10 @@ auto renderer::bind_lighting_inputs_() -> void {
             .depth   = depth_image_view_,
             .lit     = lit_.view,
             .rays    = rays_->light().view,
-            .direct  = direct_rays_->light().view,
             .point   = point_lights_->light().view,
         }
     );
     point_lights_->bind_inputs(depth_image_view_, gbuffer_->normal().view);
-    direct_rays_->bind_inputs(
-        direct_rays_inputs{
-            .depth  = depth_image_view_,
-            .normal = gbuffer_->normal().view,
-            .motion = gbuffer_->motion().view,
-        }
-    );
-    light_candidates_->bind_inputs(
-        light_candidates_inputs{.depth = depth_image_view_, .normal = gbuffer_->normal().view}
-    );
     rays_->bind_inputs(
         voxel_rays_inputs{
             .depth  = depth_image_view_,
@@ -301,9 +270,6 @@ auto renderer::bind_lighting_inputs_() -> void {
 
 renderer::~renderer() {
     mesh_pool_.stop_gen_threads();
-    if (static_emitters_ != nullptr) {
-        static_emitters_->stop();
-    }
     wait_idle();
 
     occupancy_view_.reset();
@@ -311,8 +277,6 @@ renderer::~renderer() {
     point_lights_.reset();
     light_tiles_.reset();
     point_light_set_.reset();
-    direct_rays_.reset();
-    light_candidates_.reset();
     rays_.reset();
     model_rays_.reset();
     taa_.reset();
@@ -332,8 +296,9 @@ renderer::~renderer() {
     palette_buffer_.reset();
     light_grid_.reset();
     blob_buffer_.reset();
-    light_sources_.reset();
-    static_emitters_.reset();
+    if (light_sets_[0] != nullptr) {
+        static_cast<void>(context_->get_device().freeDescriptorSets(descriptor_pool_, light_sets_));
+    }
 
     cleanup_imgui();
 
@@ -357,7 +322,6 @@ auto renderer::begin_frame() -> bool {
             return false;
         }
     }
-    settle_direct_rays_();
 
     const vk::Device device = context_->get_device();
     vk_must(
@@ -587,24 +551,12 @@ auto renderer::get_cluster_grid(
     };
 }
 
-auto renderer::get_light_source_stats() const -> light_source_stats {
-    return light_sources_ ? light_sources_->get_stats() : light_source_stats{};
-}
-
 auto renderer::get_gbuffer_extent() const -> vec2<uint32> {
     if (!gbuffer_) {
         return {0, 0};
     }
     const vk::Extent2D extent = gbuffer_->extent();
     return {extent.width, extent.height};
-}
-
-auto renderer::request_direct_verify() -> void {
-    direct_verify_wanted_ = true;
-}
-
-auto renderer::take_direct_verify() -> std::optional<direct_verify_readback> {
-    return std::exchange(direct_verified_, std::nullopt);
 }
 
 auto renderer::get_point_light_settings() -> point_light_settings& {
@@ -617,18 +569,6 @@ auto renderer::get_point_light_stats() const -> point_light_stats {
 
 auto renderer::get_light_tile_stats() const -> light_tile_stats {
     return light_tiles_ ? light_tiles_->get_stats() : light_tile_stats{};
-}
-
-auto renderer::get_local_light_name() const -> std::string_view {
-    return local_light_mode_names[static_cast<std::size_t>(point_light_set_->get_settings().mode)];
-}
-
-auto renderer::tiles_lit_() const -> bool {
-    return point_light_set_->get_settings().mode == local_light_mode::tiles;
-}
-
-auto renderer::direct_extent_() const -> vk::Extent2D {
-    return tiles_lit_() ? vk::Extent2D{1, 1} : render_extent_;
 }
 
 auto renderer::showcase_extent_() const -> vk::Extent2D {
@@ -648,28 +588,6 @@ auto renderer::settle_showcase_() -> void {
     wait_idle();
     showcase_->resize(wanted);
     sprites_->point_sheet(showcase_sheet_, showcase_->get_view());
-}
-
-auto renderer::settle_direct_rays_() -> void {
-    const vk::Extent2D wanted = direct_extent_();
-    if (direct_rays_->extent() == wanted) {
-        return;
-    }
-    wait_idle();
-    direct_rays_->resize(wanted);
-    track_frame_resources_();
-    bind_lighting_inputs_();
-    taa_fresh_    = true;
-    rays_fresh_   = true;
-    direct_fresh_ = true;
-}
-
-auto renderer::get_light_candidate_stats() const -> light_candidate_stats {
-    return light_candidates_ ? light_candidates_->get_stats() : light_candidate_stats{};
-}
-
-auto renderer::get_static_emitter_stats() const -> static_emitter_stats {
-    return static_emitters_ ? static_emitters_->get_stats() : static_emitter_stats{};
 }
 
 auto renderer::get_ambient_settings() -> ambient_settings& {
@@ -898,10 +816,6 @@ auto renderer::render(
     stats_.model_rays           = model_rays_->get_stats();
 
     stats_.timing.light_gather_ms = measure_ms([&] {
-        static_emitters_->update(world, occupancy_->centre_voxel(), occupancy_->packed_changes());
-        static_emitters_->record_uploads(cmd, current_frame_);
-        light_sources_->update(world);
-        light_sources_->record_uploads(cmd, current_frame_);
         point_light_set_->update(world, camera.get_frustum(), camera.get_position());
         const vec3f light_base{occupancy_->centre_chunk() * occupancy_clipmap_layout::chunk_voxels};
         model_ray_lights_.clear();
@@ -940,7 +854,7 @@ auto renderer::render(
         light_grid_->set_grid(get_cluster_grid(camera), cluster_settings_.blob_cap);
         light_grid_->dispatch(
             cmd,
-            light_sources_->get_descriptor_set(current_frame_),
+            light_sets_[current_frame_],
             camera.get_view_matrix(),
             blob_buffer_->get_blobs(),
             current_frame_
@@ -1356,18 +1270,14 @@ auto renderer::create_color_resources() -> void {
     if (rays_ != nullptr) {
         rays_->resize(render_extent_);
     }
-    if (direct_rays_ != nullptr) {
-        direct_rays_->resize(direct_extent_());
-    }
     if (light_tiles_ != nullptr) {
         light_tiles_->resize(render_extent_);
     }
     if (point_lights_ != nullptr) {
         point_lights_->resize(render_extent_);
     }
-    taa_fresh_    = true;
-    rays_fresh_   = true;
-    direct_fresh_ = true;
+    taa_fresh_  = true;
+    rays_fresh_ = true;
 }
 
 auto renderer::create_depth_resources() -> void {
@@ -1858,9 +1768,7 @@ auto renderer::create_descriptor_pool() -> void {
                 light_map::sampled_bindings + lighting_pass::sampled_inputs +
                 lighting_pass::ray_inputs +
                 (temporal_aa::sampled_inputs * temporal_aa::history_count) +
-                (voxel_rays::sampled_bindings * voxel_rays::history_count) +
-                light_candidates::sampled_inputs +
-                (direct_rays::sampled_bindings * direct_rays::history_count) + 1 +
+                (voxel_rays::sampled_bindings * voxel_rays::history_count) + 1 +
                 point_lights::sampled_bindings + static_cast<uint32>(frames_in_flight)
         },
         vk::DescriptorPoolSize{
@@ -1868,7 +1776,6 @@ auto renderer::create_descriptor_pool() -> void {
             lighting_pass::storage_inputs +
                 (temporal_aa::storage_outputs * temporal_aa::history_count) +
                 (voxel_rays::storage_bindings * voxel_rays::history_count) +
-                (direct_rays::image_bindings * direct_rays::history_count) +
                 point_lights::storage_bindings + static_cast<uint32>(frames_in_flight)
         }
     };
@@ -2353,11 +2260,7 @@ auto renderer::render_deferred_(
         cmd.endRendering();
     });
 
-    const bool tiled = tiles_lit_();
-    if (!tiled) {
-        gather_light_candidates_();
-    }
-    const bool points_live           = tiled && trace_point_lights_();
+    const bool points_live           = trace_point_lights_();
     const bool points_kept           = points_live;
     const uint32 traced              = trace_rays_(points_kept);
     constexpr uint32 points_ratio    = 1U << 0U;
@@ -2367,13 +2270,9 @@ auto renderer::render_deferred_(
                  (traced & light_points_denoised) != 0 ?
                  points_ratio | points_denoised :
                  points_ratio;
-    if (!tiled) {
-        trace_direct_();
-    }
 
     const std::array lit{
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_read},
-        image_use{.image = direct_light_target_, .how = accesses::compute_storage_read},
         image_use{.image = point_light_target_, .how = accesses::compute_storage_read},
         image_use{.image = depth_target_, .how = accesses::compute_sampled},
         image_use{.image = albedo_target_, .how = accesses::compute_sampled},
@@ -2387,12 +2286,10 @@ auto renderer::render_deferred_(
         lighting_->dispatch(
             cmd,
             lighting_sets{
-                .uniform    = descriptor_sets_[current_frame_],
-                .occupancy  = occupancy_->get_descriptor_set(current_frame_),
-                .lights     = light_sources_->get_descriptor_set(current_frame_),
-                .emitters   = static_emitters_->get_set(current_frame_),
-                .candidates = light_candidates_->get_read_set(),
-                .light_map  = light_map_->get_set(),
+                .uniform   = descriptor_sets_[current_frame_],
+                .occupancy = occupancy_->get_descriptor_set(current_frame_),
+                .lights    = light_sets_[current_frame_],
+                .light_map = light_map_->get_set(),
             },
             lighting_push{
                 .sky = sky,
@@ -2403,40 +2300,10 @@ auto renderer::render_deferred_(
                         traced & ~light_points_denoised,
                         point_bits,
                     },
-                .rays = vec4f{0.0F, direct_bounce, tiled ? 1.0F : 0.0F, points_live ? 1.0F : 0.0F},
+                .rays = vec4f{0.0F, 0.0F, 0.0F, points_live ? 1.0F : 0.0F},
             }
         );
         gpu_timer_->end(cmd, gpu_stage::lighting);
-    });
-}
-
-auto renderer::gather_light_candidates_() -> void {
-    const std::array read{
-        image_use{.image = depth_target_, .how = accesses::compute_sampled},
-        image_use{.image = normal_target_, .how = accesses::compute_sampled},
-    };
-    auto cmd = command_buffers_[current_frame_];
-    graph_.run(cmd, frame_pass{.name = "light candidates", .images = read}, [&] {
-        gpu_timer_->begin(cmd, gpu_stage::light_candidates);
-        light_candidates_->record(
-            cmd,
-            light_candidates_sets{
-                .uniform  = descriptor_sets_[current_frame_],
-                .lights   = light_sources_->get_descriptor_set(current_frame_),
-                .emitters = static_emitters_->get_set(current_frame_),
-            },
-            light_candidates_push{
-                .frame =
-                    vec4<uint32>{
-                        render_extent_.width,
-                        render_extent_.height,
-                        static_cast<uint32>(frame_counter_),
-                        0
-                    },
-            },
-            current_frame_
-        );
-        gpu_timer_->end(cmd, gpu_stage::light_candidates);
     });
 }
 
@@ -2456,8 +2323,6 @@ auto renderer::trace_point_lights_() -> bool {
         settings.tile_keep,
         settings.min_contribution
     );
-    push.tune.y = settings.field_shape ? 1.0F : 0.0F;
-    push.tune.z = settings.summed ? 1.0F : 0.0F;
     push.tune.w = settings.sum_most;
     push.shadow = vec4<uint32>{
         ray_settings_.sun_shadows ?
@@ -2491,95 +2356,6 @@ auto renderer::trace_point_lights_() -> bool {
 
     light_tiles_->record_readback(cmd, current_frame_);
     return true;
-}
-
-auto renderer::trace_direct_() -> void {
-    const uint32 flags = (direct_fresh_ ? direct_flags::fresh : 0U) |
-        (debug_view_ == debug_view::direct_raw ? direct_flags::raw : 0U);
-    const direct_rays_push push =
-        direct_rays_push_of(extent_of(render_extent_), direct_frame_, flags);
-
-    if (auto verified = direct_rays_->take_verified(current_frame_)) {
-        direct_verified_ = std::move(verified);
-    }
-
-    direct_rays_->advance();
-    const direct_rays_sets sets{
-        .uniform    = descriptor_sets_[current_frame_],
-        .occupancy  = occupancy_->get_descriptor_set(current_frame_),
-        .lights     = light_sources_->get_descriptor_set(current_frame_),
-        .emitters   = static_emitters_->get_set(current_frame_),
-        .candidates = light_candidates_->get_read_set(),
-        .models     = model_rays_->get_set(current_frame_),
-    };
-    auto cmd = command_buffers_[current_frame_];
-
-    const uint32 written = direct_rays_->written_slot();
-    const uint32 read    = direct_rays_->read_slot();
-    const std::array sampled{
-        image_use{.image = depth_target_, .how = accesses::compute_sampled},
-        image_use{.image = normal_target_, .how = accesses::compute_sampled},
-        image_use{.image = motion_target_, .how = accesses::compute_sampled},
-    };
-    const std::array shaded{
-        image_use{.image = depth_target_, .how = accesses::compute_sampled},
-        image_use{.image = normal_target_, .how = accesses::compute_sampled},
-        image_use{.image = direct_raw_target_, .how = accesses::compute_storage_write},
-    };
-    const std::array gathered{
-        image_use{.image = depth_target_, .how = accesses::compute_sampled},
-        image_use{.image = normal_target_, .how = accesses::compute_sampled},
-        image_use{.image = motion_target_, .how = accesses::compute_sampled},
-        image_use{.image = direct_raw_target_, .how = accesses::compute_storage_read},
-        image_use{.image = direct_history_targets_[read], .how = accesses::compute_storage_read},
-        image_use{.image = direct_depth_targets_[read], .how = accesses::compute_storage_read},
-        image_use{
-            .image = direct_history_targets_[written], .how = accesses::compute_storage_write
-        },
-        image_use{.image = direct_depth_targets_[written], .how = accesses::compute_storage_write},
-        image_use{.image = direct_light_target_, .how = accesses::compute_storage_write},
-    };
-    const std::array settled{
-        image_use{.image = normal_target_, .how = accesses::compute_sampled},
-        image_use{.image = direct_history_targets_[written], .how = accesses::compute_storage_read},
-        image_use{.image = direct_depth_targets_[written], .how = accesses::compute_storage_read},
-        image_use{.image = direct_light_target_, .how = accesses::compute_storage_write},
-    };
-
-    gpu_timer_->begin(cmd, gpu_stage::direct_rays);
-    graph_.run(cmd, frame_pass{.name = "direct_sample", .images = sampled}, [&] {
-        direct_rays_->sample(cmd, sets, push);
-    });
-    graph_.run(cmd, frame_pass{.name = "direct_shade", .images = shaded}, [&] {
-        direct_rays_->shade(cmd, sets, push);
-    });
-    gpu_timer_->end(cmd, gpu_stage::direct_rays);
-
-    gpu_timer_->begin(cmd, gpu_stage::direct_denoise);
-    graph_.run(cmd, frame_pass{.name = "direct_accumulate", .images = gathered}, [&] {
-        direct_rays_->accumulate(cmd, sets, push);
-    });
-    graph_.run(cmd, frame_pass{.name = "direct_settle", .images = settled}, [&] {
-        direct_rays_->settle(cmd, sets, push);
-    });
-    gpu_timer_->end(cmd, gpu_stage::direct_denoise);
-
-    if (direct_verify_wanted_) {
-        const std::array verified{
-            image_use{.image = depth_target_, .how = accesses::compute_sampled},
-            image_use{.image = normal_target_, .how = accesses::compute_sampled},
-            image_use{
-                .image = direct_history_targets_[written], .how = accesses::compute_storage_read
-            },
-        };
-        graph_.run(cmd, frame_pass{.name = "direct_reference", .images = verified}, [&] {
-            direct_rays_->verify(cmd, sets, push, current_frame_);
-        });
-        direct_verify_wanted_ = false;
-    }
-
-    ++direct_frame_;
-    direct_fresh_ = false;
 }
 
 auto renderer::trace_rays_(
@@ -2859,20 +2635,6 @@ auto renderer::track_frame_resources_() -> void {
             graph_.add_image(rays_->history_depth(slot).image, vk::ImageAspectFlagBits::eColor);
     }
     ray_light_target_ = graph_.add_image(rays_->light().image, vk::ImageAspectFlagBits::eColor);
-    if (direct_rays_ != nullptr) {
-        direct_raw_target_ =
-            graph_.add_image(direct_rays_->raw().image, vk::ImageAspectFlagBits::eColor);
-        for (uint32 slot = 0; slot < direct_rays::history_count; ++slot) {
-            direct_history_targets_[slot] = graph_.add_image(
-                direct_rays_->history(slot).image, vk::ImageAspectFlagBits::eColor
-            );
-            direct_depth_targets_[slot] = graph_.add_image(
-                direct_rays_->history_depth(slot).image, vk::ImageAspectFlagBits::eColor
-            );
-        }
-        direct_light_target_ =
-            graph_.add_image(direct_rays_->light().image, vk::ImageAspectFlagBits::eColor);
-    }
     if (point_lights_ != nullptr) {
         point_light_target_ =
             graph_.add_image(point_lights_->light().image, vk::ImageAspectFlagBits::eColor);
@@ -2937,8 +2699,7 @@ auto renderer::render_world(
         nullptr
     );
 
-    vk::DescriptorSet point_lights_descriptor_set =
-        light_sources_->get_descriptor_set(current_frame_);
+    vk::DescriptorSet point_lights_descriptor_set = light_sets_[current_frame_];
     command_buffers_[current_frame_].bindDescriptorSets(
         vk::PipelineBindPoint::eGraphics,
         pipeline_layout_,
@@ -3148,9 +2909,8 @@ auto renderer::update_uniform_buffer(
 
     ubo.debug_view = static_cast<uint32>(debug_view_);
 
-    ubo.point_lights_count = light_sources_->span();
-    ubo.blob_strength      = blob_strength_;
-    ubo.blob_dims = vec4<uint32>{cluster_settings_.blob_cap, blob_buffer_->get_count(), 0, 0};
+    ubo.blob_strength = blob_strength_;
+    ubo.blob_dims     = vec4<uint32>{cluster_settings_.blob_cap, blob_buffer_->get_count(), 0, 0};
 
     const gfx::cluster_grid grid = get_cluster_grid(camera);
 
@@ -3478,11 +3238,11 @@ auto renderer::cleanup_palette_resources() -> void {
 namespace vw::gfx {
 
 auto renderer::create_point_lights_descriptor_set_layout() -> void {
-    std::array<vk::DescriptorSetLayoutBinding, 4> bindings{};
+    std::array<vk::DescriptorSetLayoutBinding, 3> bindings{};
 
     for (uint32 i = 0; i < bindings.size(); ++i) {
         bindings[i] = {
-            .binding         = i,
+            .binding         = i + 1,
             .descriptorType  = vk::DescriptorType::eStorageBuffer,
             .descriptorCount = 1,
             .stageFlags = vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute,

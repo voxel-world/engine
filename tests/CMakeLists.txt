@@ -398,11 +398,6 @@ if(VW_BUILD_GFX)
         gfx/temporal_aa.test.cpp
         gfx/voxel_rays.test.cpp
         gfx/model_ray_set.test.cpp
-        gfx/emitter_tree.test.cpp
-        gfx/light_source_pool.test.cpp
-        gfx/light_tree.test.cpp
-        gfx/light_candidates.test.cpp
-        gfx/direct_rays.test.cpp
         gfx/point_light_set.test.cpp
     )
 

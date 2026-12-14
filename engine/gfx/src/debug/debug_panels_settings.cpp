@@ -213,17 +213,7 @@ auto debug_window::render_local_light_panel() -> void {
 
     ImGui::SeparatorText("point lights");
     auto& points = renderer.get_point_light_settings();
-    int shape    = points.field_shape ? 1 : 0;
-    if (ImGui::Combo("shape", &shape, "sphere\0like field\0")) {
-        points.field_shape = shape == 1;
-    }
-    int joined = points.summed ? 1 : 0;
-    if (ImGui::Combo("join", &joined, "maximum sum up to one ")) {
-        points.summed = joined == 1;
-    }
-    if (points.summed) {
-        ImGui::SliderFloat("sum most", &points.sum_most, 1.0f, 4.0f, "%.2f");
-    }
+    ImGui::SliderFloat("sum most", &points.sum_most, 1.0f, 4.0f, "%.2f");
     ImGui::SliderFloat("bounce", &points.bounce, 0.0f, 0.5f, "%.2f");
     int capacity = static_cast<int>(points.capacity);
     if (ImGui::SliderInt("capacity", &capacity, 1, static_cast<int>(point_light_capacity))) {
@@ -247,38 +237,8 @@ auto debug_window::render_local_light_panel() -> void {
     );
 
     if (ImGui::TreeNode("advanced##points")) {
-        bool tiled = points.mode == local_light_mode::tiles;
-        if (ImGui::Checkbox("tiled point lights", &tiled)) {
-            points.mode = tiled ? local_light_mode::tiles : local_light_mode::reservoir;
-        }
         ImGui::SliderFloat("faintest", &points.min_contribution, 0.0F, 0.05F, "%.4f");
 
-        const static_emitter_stats emitters = renderer.get_static_emitter_stats();
-        ImGui::Text(
-            "emitter faces %u, nodes %u in %u lit of %u chunks",
-            emitters.faces,
-            emitters.nodes,
-            emitters.lit_chunks,
-            emitters.chunks
-        );
-        ImGui::Text(
-            "spans %u nodes, %u faces, uploaded %u",
-            emitters.node_span,
-            emitters.face_span,
-            emitters.uploaded
-        );
-        ImGui::Text(
-            "building %u, waiting %u, built %llu, pages scanned %llu",
-            emitters.building,
-            emitters.waiting,
-            static_cast<unsigned long long>(emitters.built),
-            static_cast<unsigned long long>(emitters.pages_scanned)
-        );
-        ImGui::Text("entity lights %u", renderer.get_light_source_stats().dynamic_lights);
-        const light_candidate_stats candidates = renderer.get_light_candidate_stats();
-        ImGui::Text(
-            "candidate pages %u, past the limit %u", candidates.pages, candidates.overflowed
-        );
         ImGui::TreePop();
     }
 

@@ -37,23 +37,13 @@ static_assert(offsetof(gpu_point_light, half_size) == 16);
 static_assert(offsetof(gpu_point_light, skip_model) == 28);
 static_assert(sizeof(gpu_point_light) == 32);
 
-enum class local_light_mode : uint32 {
-    tiles,
-    reservoir,
-};
-
-inline constexpr std::array<std::string_view, 2> local_light_mode_names{"tiles", "reservoir"};
-
 struct point_light_settings {
-    local_light_mode mode    = local_light_mode::tiles;
     uint32 capacity          = point_light_capacity;
     float32 hysteresis       = 1.25F;
     float32 min_contribution = 0.002F;
     float32 merge_voxels     = 1.0F;
     uint32 tile_keep         = 16;
     bool enabled             = true;
-    bool field_shape         = true;
-    bool summed              = true;
     float32 sum_most         = 2.0F;
     float32 bounce           = 0.3F;
 };

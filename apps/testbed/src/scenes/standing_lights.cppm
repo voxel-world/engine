@@ -80,7 +80,6 @@ private:
     uint32 sources_peak_   = 0;
     uint64 sources_sum_    = 0;
     uint64 sources_frames_ = 0;
-    gfx::static_emitter_stats sources_last_{};
 };
 
 class clustered_lights_scene final : public standing_lights_scene {

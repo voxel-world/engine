@@ -606,35 +606,12 @@ auto engine::write_bench_report_(
         renderer_->get_stats().timing.model_rays_ms
     );
 
-    const static_emitter_stats emitters = renderer_->get_static_emitter_stats();
-    std::format_to(
-        std::back_inserter(report_text),
-        "static emitters: {} faces, {} nodes in {} lit of {} chunks; {} builds, "
-        "{} pages scanned; entity lights: {}\n",
-        emitters.faces,
-        emitters.nodes,
-        emitters.lit_chunks,
-        emitters.chunks,
-        emitters.built,
-        emitters.pages_scanned,
-        renderer_->get_light_source_stats().dynamic_lights
-    );
-
-    const light_candidate_stats candidates = renderer_->get_light_candidate_stats();
-    std::format_to(
-        std::back_inserter(report_text),
-        "light candidates: {} pages, {} past the limit\n",
-        candidates.pages,
-        candidates.overflowed
-    );
-
     const point_light_stats points = renderer_->get_point_light_stats();
     const light_tile_stats tiles   = renderer_->get_light_tile_stats();
     std::format_to(
         std::back_inserter(report_text),
-        "point lights ({}): {} placed, {} merged, {} in view, {} chosen, {} over, {} reserved; "
+        "point lights: {} placed, {} merged, {} in view, {} chosen, {} over, {} reserved; "
         "{} of {} tiles lit, at most {} a tile, {} rays\n",
-        renderer_->get_local_light_name(),
         points.considered + points.merged,
         points.merged,
         points.visible,
@@ -726,7 +703,6 @@ auto engine::write_bench_report_(
         .value("gbuffer", std::string_view{gbuffer})
         .value("antialiasing", renderer_->get_antialiasing_name())
         .value("rays", renderer_->get_rays_name())
-        .value("local_light", renderer_->get_local_light_name())
         .value("frames_in_flight", static_cast<uint64>(renderer_type::get_frames_in_flight()))
         .value("warmup_frames", static_cast<uint64>(bench_.warmup_frames))
         .value("measured_frames", static_cast<uint64>(recorder_->sample_count()))
@@ -736,8 +712,7 @@ auto engine::write_bench_report_(
     recorder_->collect(structured);
 
     auto& lights = structured.section("lights");
-    lights.value("mode", renderer_->get_local_light_name())
-        .value("capacity", static_cast<uint64>(renderer_->get_point_light_settings().capacity))
+    lights.value("capacity", static_cast<uint64>(renderer_->get_point_light_settings().capacity))
         .value("placed", static_cast<uint64>(points.considered + points.merged))
         .value("merged", static_cast<uint64>(points.merged))
         .value("tile_keep", static_cast<uint64>(renderer_->get_point_light_settings().tile_keep))

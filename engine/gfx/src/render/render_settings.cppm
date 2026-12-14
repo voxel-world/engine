@@ -189,16 +189,11 @@ enum class debug_view : uint32 {
     motion,
     sun_shadow,
     source_light,
-    emitter_estimate,
-    emitter_exact,
-    light_candidates,
-    direct_light,
-    direct_raw,
     point_light,
     point_shadow,
 };
 
-inline constexpr std::array<std::string_view, 22> debug_view_names{
+inline constexpr std::array<std::string_view, 17> debug_view_names{
     "off",
     "ambient occlusion",
     "normals",
@@ -214,11 +209,6 @@ inline constexpr std::array<std::string_view, 22> debug_view_names{
     "motion",
     "sun shadow",
     "source light",
-    "emitter estimate",
-    "emitter exact",
-    "light candidates",
-    "direct light",
-    "direct raw",
     "point light",
     "point shadow",
 };

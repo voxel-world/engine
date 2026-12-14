@@ -74,8 +74,6 @@ struct uniform_buffer_object {
 
     alignas(16) vec4f tonemap_params;
 
-    alignas(4) uint32 point_lights_count{0};
-
     alignas(4) uint32 debug_view{0};
 
     alignas(16) fog_data fog;
@@ -113,8 +111,7 @@ static_assert(offsetof(uniform_buffer_object, sky_params) == 256);
 static_assert(offsetof(uniform_buffer_object, lamp_params) == 272);
 static_assert(offsetof(uniform_buffer_object, glow_params) == 288);
 static_assert(offsetof(uniform_buffer_object, tonemap_params) == 304);
-static_assert(offsetof(uniform_buffer_object, point_lights_count) == 320);
-static_assert(offsetof(uniform_buffer_object, debug_view) == 324);
+static_assert(offsetof(uniform_buffer_object, debug_view) == 320);
 static_assert(offsetof(uniform_buffer_object, fog) == 336);
 static_assert(offsetof(uniform_buffer_object, blob_strength) == 368);
 static_assert(offsetof(uniform_buffer_object, clusters) == 384);
