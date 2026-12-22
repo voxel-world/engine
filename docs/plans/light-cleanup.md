@@ -7,9 +7,9 @@
 
 ```text
 небо:   CPU-заливка sky ──► light_map (один канал) ──► lighting, sun_rays
-огни:   light_component ──► point_light_set ─┐
-        light_seed_component ──► light_seeds ├─► surface_light ──► ray_denoise ──► lighting
-        светящиеся воксели чанков ───────────┘
+огни:   light_component ──► point_light_set ─────┐
+        placed_light_component ──► placed_lights ├─► surface_light ──► ray_denoise ──► lighting
+        светящиеся воксели чанков ───────────────┘
 солнце: sun_rays ──► ray_denoise ──► lighting
 ```
 
@@ -28,12 +28,13 @@
 ## Что остаётся
 
 - `point_light_set`: отбор до 256 огней и слияние по вокселю; без маски плиток и `bounce`.
-- `light_seeds`: только список жаровен для `surface_light`, без заливки.
+- `placed_lights`: только список жаровен для `surface_light`, без заливки.
 - Списки моделей по огням в `model_ray_set`: ими пользуется луч к факелу.
 - `light_kernel.glsl`: нужен полю неба.
-- `block_light_settings`: цвет, яркость и свечение, общие для всех огней.
+- `lamp_light_settings`: цвет, яркость и свечение, общие для всех огней.
 
-Имена не меняются. Изображение `point_light_target_` переходит от `point_lights` к `surface_light`.
+Имена после удаления приведены к содержанию отдельным коммитом 23.12.2026: `surface_light_target_`,
+`placed_lights`, `lamp_light_settings`, `point_light_record`.
 
 ## Что изменится на экране
 
