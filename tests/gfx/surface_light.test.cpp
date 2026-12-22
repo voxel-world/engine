@@ -105,23 +105,23 @@ TEST_CASE(
         return {.position = {x, 0.0F, 0.0F}, .range = 4.0F, .half_size = vec3f{0.5F}};
     };
     const std::vector still{at(0.0F), at(50.0F)};
-    CHECK(gfx::surface_light_changes({}, {}).empty());
-    CHECK(gfx::surface_light_changes(still, still).empty());
+    CHECK(gfx::surface_emitter_changes({}, {}).empty());
+    CHECK(gfx::surface_emitter_changes(still, still).empty());
 
     const std::vector moved{at(0.0F), at(60.0F)};
-    const auto around = gfx::surface_light_changes(still, moved);
+    const auto around = gfx::surface_emitter_changes(still, moved);
     CHECK_FALSE(around.empty());
     CHECK(around.low == vec3f{44.5F, -5.5F, -5.5F});
     CHECK(around.high == vec3f{65.5F, 5.5F, 5.5F});
 
     const std::vector fewer{at(50.0F)};
-    const auto shifted = gfx::surface_light_changes(still, fewer);
+    const auto shifted = gfx::surface_emitter_changes(still, fewer);
     CHECK(shifted.low.x == -5.5F);
     CHECK(shifted.high.x == 55.5F);
 
     auto dimmed     = still;
     dimmed[0].power = 0.5F;
-    CHECK(gfx::surface_light_changes(still, dimmed).high.x == 5.5F);
+    CHECK(gfx::surface_emitter_changes(still, dimmed).high.x == 5.5F);
 }
 
 TEST_CASE(

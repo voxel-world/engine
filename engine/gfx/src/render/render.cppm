@@ -9,6 +9,7 @@ export import :render.temporal_aa;
 export import :render.voxel_rays;
 export import :render.model_ray_set;
 export import :render.point_light_set;
+export import :render.surface_emitters;
 export import :render.surface_light;
 export import :render.frame_probe;
 export import :render.cull_pipeline;

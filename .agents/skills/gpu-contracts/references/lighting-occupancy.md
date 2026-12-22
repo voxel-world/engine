@@ -172,7 +172,8 @@
 
 ## Свет огней на поверхности
 
-- **C++:** `surface_light` (`render/surface_light.cppm/.cpp`). **GLSL:** `surface_light.glsl`, `surface_emitters.glsl`,
+- **C++:** сбор источников на процессоре — `surface_emitters` (`render/surface_emitters.cppm/.cpp`), буферы и
+  проходы видеокарты — `surface_light` (`render/surface_light.cppm/.cpp`). **GLSL:** `surface_light.glsl`, `surface_emitters.glsl`,
   проходы `surface_mark`, `surface_pick`, `surface_update`, `surface_resolve`.
 - **Менять вместе:** пары раскладок и констант перечислены в `docs/plans/surface-light.md`; порядок привязок
   набора 1 — в `surface_light::bind_inputs` ↔ `surface_light.glsl`.
