@@ -2438,7 +2438,11 @@ auto renderer::trace_rays_(
         .sun_turned    = key_light_jumped(sun_traced_toward_, toward_light),
         .frame         = ray_frame_,
     };
-    voxel_rays_push push = voxel_rays_push_of(ray_settings_, frame, extent_of(render_extent_));
+    ray_settings traced_by = ray_settings_;
+    if (const surface_light_settings& surface = surface_light_->get_settings(); surface.enabled) {
+        traced_by.sun_disc_radius *= surface.softness;
+    }
+    voxel_rays_push push = voxel_rays_push_of(traced_by, frame, extent_of(render_extent_));
 
     const uint32 flags = push.extent.w;
     const bool sun     = (flags & ray_flags::sun) != 0;

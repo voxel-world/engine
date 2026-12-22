@@ -1029,8 +1029,11 @@ auto arena_app::aim_shot_() -> void {
 auto arena_app::tick_shot_() -> void {
     constexpr log::log_category lc{"arena"};
 
-    auto& renderer = get_engine().get_renderer();
-    if (!model_memory_scene_ready() || renderer.has_pending_meshes() ||
+    auto& renderer     = get_engine().get_renderer();
+    const auto backlog = renderer.get_mesh_backlog();
+    const bool meshing =
+        !backlog.waiting.empty() || !backlog.meshing.empty() || !backlog.writing.empty();
+    if (!model_memory_scene_ready() || renderer.has_pending_meshes() || meshing ||
         !get_engine().get_world().system<ecs::world_grid_system>().light_settled()) {
         shot_frames_ = 0;
         return;

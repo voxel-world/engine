@@ -92,6 +92,7 @@ constexpr std::string_view shot_flag{"--shot="};
 constexpr std::string_view pose_flag{"--pose="};
 constexpr std::string_view time_flag{"--time="};
 constexpr std::string_view settle_flag{"--shot-settle="};
+constexpr std::string_view surface_flag{"--surface-light"};
 
 auto value_of(
     std::span<char*> args, std::string_view flag
@@ -184,6 +185,9 @@ auto main(
              .decorated = extent->decorated,
              .bench     = *bench}
         };
+        graphics.get_renderer().get_surface_light_settings().enabled = std::ranges::contains(
+            arguments, surface_flag, [](const char* arg) { return std::string_view{arg}; }
+        );
         std::optional<std::filesystem::path> memory_report;
         constexpr std::string_view report_flag{"--model-memory-report="};
         for (const std::string_view arg :
