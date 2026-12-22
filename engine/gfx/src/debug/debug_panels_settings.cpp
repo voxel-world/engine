@@ -218,6 +218,7 @@ auto debug_window::render_local_light_panel() -> void {
     ImGui::SliderFloat("bounce##surface", &surface.bounce, 0.0F, 2.0F, "%.2f");
     ImGui::SliderFloat("softness##surface", &surface.softness, 0.0F, 3.0F, "%.2f");
     ImGui::SliderFloat("fill##surface", &surface.fill, 0.0F, 1.0F, "%.2f");
+    ImGui::SliderFloat("field shadow##surface", &surface.field_shadow, 0.0F, 1.0F, "%.2f");
     ImGui::SliderFloat("memory##surface", &surface.memory, 1.0F, 64.0F, "%.0f");
     const surface_light_stats lit = renderer.get_surface_light_stats();
     ImGui::Text(

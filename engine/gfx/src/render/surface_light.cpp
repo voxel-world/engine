@@ -561,7 +561,7 @@ auto surface_light::record(
             denoised ? 1U : 0U,
             ray_frame,
             std::bit_cast<uint32>(std::clamp(settings_.fill, 0.0F, 1.0F)),
-            0,
+            std::bit_cast<uint32>(std::clamp(settings_.field_shadow, 0.0F, 1.0F)),
         },
     };
     cmd.bindDescriptorSets(

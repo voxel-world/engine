@@ -130,5 +130,6 @@ float emitterShown(SurfaceEmitter emitter, vec3 within, vec3 point, vec3 normal,
         return 1.0;
     }
     float width = solid && push.tune.z <= 0.0 ? emitterWidth(emitter) : 0.0;
-    return 1.0 - max(apart / (apart + width), SURFACE_SHADE_LEAST);
+    float field = mix(1.0, uintBitsToFloat(push.rays.w), min(width, 1.0));
+    return 1.0 - (field * max(apart / (apart + width), SURFACE_SHADE_LEAST));
 }

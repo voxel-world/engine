@@ -60,7 +60,8 @@ struct surface_light_settings {
     float32 memory       = 12.0F;
     float32 strength     = 1.0F;
     float32 softness     = 0.0F;
-    float32 fill         = 0.25F;
+    float32 fill         = 0.35F;
+    float32 field_shadow = 0.3F;
 };
 
 struct surface_light_stats {

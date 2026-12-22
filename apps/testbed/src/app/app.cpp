@@ -148,7 +148,10 @@ testbed_app::testbed_app(
         surface.softness = args.real("--surface-softness", 1.0F);
     }
     if (args.text("--surface-fill")) {
-        surface.fill = args.real("--surface-fill", 0.25F);
+        surface.fill = args.real("--surface-fill", 0.35F);
+    }
+    if (args.text("--surface-field-shadow")) {
+        surface.field_shadow = args.real("--surface-field-shadow", 0.3F);
     }
     if (args.text("--surface-memory")) {
         surface.memory = args.real("--surface-memory", 12.0F);
