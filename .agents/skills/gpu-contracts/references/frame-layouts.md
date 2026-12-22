@@ -108,7 +108,7 @@
 | 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays` (`eGeneral`, выборка), 7 точечные огни `lighting_inputs::point` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight`, `pointLight` |
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра (`lighting_sets::occupancy`) | `occupancy.glsl` с `OCCUPANCY_SET 2`; `lightFieldSolid` |
 | 3 | набор пятен (`renderer::light_sets_`) | `world_lighting.glsl`, `blob_clusters.glsl` |
-| 4 | `light_map::get_set` | `skyTable`, `skyAtlas`, `blockTable`, `blockAtlas` (`light_field.glsl` с `LIGHT_FIELD_SET 4`) |
+| 4 | `light_map::get_set` | `skyTable`, `skyAtlas` (`light_field.glsl` с `LIGHT_FIELD_SET 4`) |
 | push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — посчитаны ли лучи солнца в этом кадре (бит 0; остальные свободны; `trace_rays_` ↔ `LIGHT_SUN_RAYS`), `extent.w` — накоплена ли доля видимости огней вместе с солнцем (бит 0, `points_denoised` ↔ `POINTS_DENOISED`), `rays.xyz` не используются (0), `rays.w` > 0,5 — точечные огни посчитаны в этом кадре | `LightingPush` |
 
 Раскладки наборов 0, 2, 3 и 4 видимы стадии compute; барьер `light_grid` после
@@ -197,7 +197,7 @@
 | | 3 | набор пятен | см. выше |
 | | 4 | `palette_buffer` | `PaletteBuffer` |
 | | 5 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]`, `ModelOccupancy`, `occupancySway` |
-| | 6 | `light_map::get_set` | `skyTable`, `skyAtlas`, `blockTable`, `blockAtlas` |
+| | 6 | `light_map::get_set` | `skyTable`, `skyAtlas` |
 | | push | `world_push_constant_data` (48 байт, вершинный шаг): ветер, сетка, ветер прошлого кадра | `WorldPush` |
 | мировой | location 2 | `quad::get_attribute_descriptions`: `eR32Uint`, по инстансу | `in uint inInstanceIndex` |
 | вид занятости | 0 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]`, `occupancySway` |
