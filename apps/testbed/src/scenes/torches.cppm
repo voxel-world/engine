@@ -42,6 +42,8 @@ public:
     static constexpr int32 street_spacing = 12;
     static constexpr int32 street_columns = 8;
     static constexpr int32 crowd_radius   = 10;
+    static constexpr uint32 crowd_sparse  = 32;
+    static constexpr float32 crowd_gap    = 1.5F;
     static constexpr float32 torch_range  = 16.0F;
     static constexpr float32 lava_range   = 12.0F;
 
@@ -57,8 +59,9 @@ private:
     [[nodiscard]] auto build_street_() -> bool;
     [[nodiscard]] auto build_crowd_() -> bool;
     [[nodiscard]] auto build_slope_() -> bool;
-    auto place_torch_on_post_(vec3i foot) -> void;
-    auto place_bare_torch_(vec3i foot) -> ecs::entity;
+    auto place_torch_on_post_(vec3i foot, vec2f within = {0.3F, 0.3F}) -> void;
+    auto place_bare_torch_(vec3i foot, vec2f within = {0.5F, 0.5F}) -> ecs::entity;
+    [[nodiscard]] static auto crowd_place_(uint32 index, uint32 count) -> vec2f;
     auto drift_flank_() -> void;
     auto build_flank_() -> bool;
     [[nodiscard]] auto flank_foot_(uint32 index) const -> vec3i;

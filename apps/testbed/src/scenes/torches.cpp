@@ -78,12 +78,12 @@ auto layout_name(
 }
 
 auto bare_flame_at(
-    vec3i foot
+    vec3i foot, vec2f within = {0.5F, 0.5F}
 ) -> vec3f {
     return {
-        static_cast<float32>(foot.x) + 0.5F,
+        static_cast<float32>(foot.x) + within.x,
         static_cast<float32>(foot.y) + bare_flame_lift,
-        static_cast<float32>(foot.z) + 0.5F,
+        static_cast<float32>(foot.z) + within.y,
     };
 }
 
@@ -201,7 +201,7 @@ auto torch_scene::publish_models_() -> void {
 }
 
 auto torch_scene::place_torch_on_post_(
-    vec3i foot
+    vec3i foot, vec2f within
 ) -> void {
     auto& world = stand().world();
     const auto torch =
@@ -213,9 +213,9 @@ auto torch_scene::place_torch_on_post_(
             .get_entity();
     world.system<ecs::model_system>().assign_static(torch, post_model_).value();
     world.edit<ecs::transform_component>(torch).set_position(world_at_(
-        {static_cast<float32>(foot.x) + 0.3F,
+        {static_cast<float32>(foot.x) + within.x,
          static_cast<float32>(foot.y),
-         static_cast<float32>(foot.z) + 0.3F}
+         static_cast<float32>(foot.z) + within.y}
     ));
     auto light   = torch_light_(false);
     light.offset = post_flame - world.get<ecs::model_component>(torch).get_pivot();
@@ -224,12 +224,14 @@ auto torch_scene::place_torch_on_post_(
 }
 
 auto torch_scene::place_bare_torch_(
-    vec3i foot
+    vec3i foot, vec2f within
 ) -> ecs::entity {
     auto& world = stand().world();
     const auto torch =
         world.create().with<ecs::transform_component>().with<ecs::light_component>().get_entity();
-    world.edit<ecs::transform_component>(torch).set_position(world_at_(bare_flame_at(foot)));
+    world.edit<ecs::transform_component>(torch).set_position(
+        world_at_(bare_flame_at(foot, within))
+    );
     world.edit<ecs::light_component>(torch) = torch_light_(false);
     ++torches_;
     return torch;
@@ -592,6 +594,25 @@ auto torch_scene::build_street_() -> bool {
     return true;
 }
 
+auto torch_scene::crowd_place_(
+    uint32 index, uint32 count
+) -> vec2f {
+    uint32 row     = 0;
+    float32 radius = static_cast<float32>(crowd_radius);
+    auto room      = static_cast<uint32>(2.0F * math::pi * radius / crowd_gap);
+    while (index >= room) {
+        index -= room;
+        count -= room;
+        ++row;
+        radius += crowd_gap;
+        room = static_cast<uint32>(2.0F * math::pi * radius / crowd_gap);
+    }
+    const auto turn     = static_cast<float32>(index) + (0.5F * static_cast<float32>(row % 2));
+    const float32 angle = 2.0F * math::pi * turn / static_cast<float32>(std::min(count, room));
+    const float32 sway  = 0.2F * std::sin(static_cast<float32>((index * 7) + (row * 13)));
+    return {std::cos(angle) * (radius + sway), std::sin(angle) * (radius + sway)};
+}
+
 auto torch_scene::build_crowd_() -> bool {
     auto& grid    = stand().grid();
     auto& world   = stand().world();
@@ -608,11 +629,20 @@ auto torch_scene::build_crowd_() -> bool {
     for (uint32 i = 0; i < torches_wanted_; ++i) {
         int32 x = 0;
         int32 z = 0;
+        std::optional<vec2f> within;
         if (field_spacing_ > 0) {
             const auto row    = static_cast<int32>(i) / side;
             const auto column = static_cast<int32>(i) % side;
             x                 = (column * field_spacing_) - (((side - 1) * field_spacing_) / 2);
             z                 = (row * field_spacing_) - (((side - 1) * field_spacing_) / 2);
+        } else if (torches_wanted_ > crowd_sparse) {
+            const vec2f at = crowd_place_(i, torches_wanted_);
+            x              = static_cast<int32>(std::floor(at.x));
+            z              = static_cast<int32>(std::floor(at.y));
+            within         = vec2f{
+                std::clamp(at.x - std::floor(at.x), 0.15F, 0.6F),
+                std::clamp(at.y - std::floor(at.y), 0.15F, 0.6F)
+            };
         } else {
             const float32 angle = 2.0F * math::pi * static_cast<float32>(i) /
                 static_cast<float32>(std::max(torches_wanted_, 1U));
@@ -625,9 +655,12 @@ auto torch_scene::build_crowd_() -> bool {
         }
         if (bare_) {
             const vec3i foot{x, *surface + 1, z};
-            drifters_.push_back({place_bare_torch_(foot), bare_flame_at(foot), false});
+            const vec2f inside = within.value_or(vec2f{0.5F, 0.5F});
+            drifters_.push_back(
+                {place_bare_torch_(foot, inside), bare_flame_at(foot, inside), false}
+            );
         } else {
-            place_torch_on_post_({x, *surface + 1, z});
+            place_torch_on_post_({x, *surface + 1, z}, within.value_or(vec2f{0.3F, 0.3F}));
         }
     }
 

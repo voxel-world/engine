@@ -40,6 +40,12 @@ auto compute_barrier(
     );
 }
 
+auto share_bits(
+    float32 share
+) -> uint32 {
+    return static_cast<uint32>(std::lround(std::clamp(share, 0.0F, 1.0F) * 65535.0F));
+}
+
 auto distance_to(
     const gpu_surface_emitter& emitter, vec3f eye
 ) -> float32 {
@@ -560,7 +566,7 @@ auto surface_light::record(
         .rays = {
             denoised ? 1U : 0U,
             ray_frame,
-            std::bit_cast<uint32>(std::clamp(settings_.fill, 0.0F, 1.0F)),
+            share_bits(settings_.fill) | (share_bits(settings_.world_fill) << 16U),
             std::bit_cast<uint32>(std::clamp(settings_.field_shadow, 0.0F, 1.0F)),
         },
     };

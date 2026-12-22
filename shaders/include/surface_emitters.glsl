@@ -9,6 +9,9 @@ const float SURFACE_FACE_LIFT   = 0.02;
 const float SURFACE_SHADE_LEAST = 0.25;
 const float SURFACE_AIM_AHEAD   = 0.5;
 
+const float SURFACE_KNEE        = 1.0;
+const float SURFACE_FILL_BEHIND = 0.6;
+
 uint randomState;
 
 float randomNext() {
@@ -31,6 +34,16 @@ float emitterReaches(SurfaceEmitter emitter, vec3 point, vec3 normal) {
     float window = 1.0 - (apart / range);
     float near   = emitter.range * SURFACE_NEAR_SHARE;
     return emitter.power * facing * window * window / (1.0 + (apart / (near * near)));
+}
+
+float surfaceCompressed(float light) {
+    return light <= SURFACE_KNEE ? light : SURFACE_KNEE + (1.0 - exp(SURFACE_KNEE - light));
+}
+
+vec2 surfaceOpen(SurfaceEmitter emitter, vec3 point, vec3 normal, float share) {
+    float open = max(emitterReaches(emitter, point, vec3(0.0)) - share, 0.0);
+    float lean = dot(normal, normalize(emitter.position - point + (normal * 1.0e-4)));
+    return vec2(open, open * mix(1.0, SURFACE_FILL_BEHIND, clamp(-lean, 0.0, 1.0)));
 }
 
 vec3 emitterNearest(SurfaceEmitter emitter, vec3 point, vec3 normal, int face, float height) {

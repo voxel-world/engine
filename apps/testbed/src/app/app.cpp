@@ -150,6 +150,9 @@ testbed_app::testbed_app(
     if (args.text("--surface-fill")) {
         surface.fill = args.real("--surface-fill", 0.35F);
     }
+    if (args.text("--surface-world-fill")) {
+        surface.world_fill = args.real("--surface-world-fill", 0.35F);
+    }
     if (args.text("--surface-field-shadow")) {
         surface.field_shadow = args.real("--surface-field-shadow", 0.3F);
     }
