@@ -28,7 +28,12 @@ struct SurfaceEmitter {
     uint body;
 };
 
-layout(set = 1, binding = 3, std430) coherent buffer SurfaceCells {
+#ifdef SURFACE_LIGHT_CLAIMS
+#define SURFACE_CELLS_ACCESS coherent
+#else
+#define SURFACE_CELLS_ACCESS readonly
+#endif
+layout(set = 1, binding = 3, std430) SURFACE_CELLS_ACCESS buffer SurfaceCells {
     SurfaceCell items[];
 } surfaceCells;
 
@@ -47,6 +52,8 @@ layout(push_constant) uniform SurfaceLightPush {
     uvec4 extent;
     vec4 tune;
     uvec4 rays;
+    vec4 changedLow;
+    vec4 changedHigh;
 } push;
 
 #include "ray_surface.glsl"

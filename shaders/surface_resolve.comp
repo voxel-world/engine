@@ -38,6 +38,12 @@ vec2 surfaceSteady(SurfacePatch patchAt, uint slot) {
     return mass > 0.0 ? light / mass : vec2(0.0);
 }
 
+float surfaceWeight(float share, float direct, float shown) {
+    float others = max(shown - share, 0.0);
+    float seen   = surfaceCompressed(others + share);
+    return min(share / direct, (seen - surfaceCompressed(others)) / max(seen, 1.0e-4));
+}
+
 float surfaceFill(vec2 open) {
     return open.x > 0.0 ? unpackUnorm2x16(push.rays.z).x * surfaceCompressed(open.x) * (open.y / open.x) : 0.0;
 }
@@ -101,6 +107,7 @@ void main() {
             VoxelRay ray = voxelRayFrom(surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w,
                                         surface.rayFlags);
             float shown  = 0.0;
+            float held   = (direct * around.y) + steady;
             uint done    = 0u;
             for (uint each = 0u; each < count; ++each) {
                 if (((done >> each) & 1u) != 0u) {
@@ -129,7 +136,7 @@ void main() {
                         nextAt = at;
                     }
                 }
-                float exact = smoothstep(SURFACE_EXACT_LEAST, SURFACE_EXACT_FULL, share / direct);
+                float exact = smoothstep(SURFACE_EXACT_LEAST, SURFACE_EXACT_FULL, surfaceWeight(share, direct, held));
                 shown += share * (1.0 - exact) * around.y;
                 if (exact <= 0.0) {
                     continue;

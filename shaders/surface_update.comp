@@ -210,6 +210,11 @@ void main() {
     vec3 centre  = vec3(place.cell) + 0.5;
     uint turnOf  = surfaceMixed(slot);
     uint passed  = (state >> 16u) >= SURFACE_SETTLED ? push.extent.z / SURFACE_REST : push.extent.z;
+    bool turnNow = ((slot + push.extent.z) % SURFACE_REST) == 0u;
+    bool calm    = any(lessThan(centre, push.changedLow.xyz)) || any(greaterThan(centre, push.changedHigh.xyz));
+    if (calm && !turnNow && (state >> 16u) >= SURFACE_SETTLED) {
+        return;
+    }
     vec2 toward  = fract((vec2(turnOf & 0xFFFFu, turnOf >> 16u) / 65536.0) + raySequence(passed));
     vec3 across  = vec3(faceAcrossOf(axis));
     vec3 down    = vec3(faceDownOf(axis));
@@ -311,7 +316,7 @@ void main() {
     uint taken   = state >> 16u;
     float known  = surfaceReached(surfaceCells.items[slot].reached);
     bool changed = abs(known - all) > SURFACE_CHANGED * max(known, all);
-    if (!changed && unknown == 0u && taken >= SURFACE_SETTLED && ((slot + push.extent.z) % SURFACE_REST) != 0u) {
+    if (!changed && unknown == 0u && taken >= SURFACE_SETTLED && !turnNow) {
         return;
     }
 

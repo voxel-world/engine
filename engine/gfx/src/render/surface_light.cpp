@@ -107,6 +107,39 @@ auto surface_emitter_power(
     return static_cast<float32>(faces) / 3.0F;
 }
 
+auto surface_light_changes(
+    std::span<const gpu_surface_emitter> before, std::span<const gpu_surface_emitter> now
+) -> surface_light_change {
+    surface_light_change out;
+    const auto cover = [&](const gpu_surface_emitter& each) -> void {
+        const vec3f reach = each.half_size + vec3f{each.range + 1.0F};
+        const vec3f low   = each.position - reach;
+        const vec3f high  = each.position + reach;
+        if (out.empty()) {
+            out = {.low = low, .high = high};
+            return;
+        }
+        out.low = {
+            std::min(out.low.x, low.x), std::min(out.low.y, low.y), std::min(out.low.z, low.z)
+        };
+        out.high = {
+            std::max(out.high.x, high.x), std::max(out.high.y, high.y), std::max(out.high.z, high.z)
+        };
+    };
+    for (std::size_t i = 0; i < std::max(before.size(), now.size()); ++i) {
+        if (i < before.size() && i < now.size() && before[i] == now[i]) {
+            continue;
+        }
+        if (i < before.size()) {
+            cover(before[i]);
+        }
+        if (i < now.size()) {
+            cover(now[i]);
+        }
+    }
+    return out;
+}
+
 auto join_touching_emitters(
     std::span<gpu_surface_emitter* const> emitters
 ) -> uint32 {
@@ -521,6 +554,8 @@ auto surface_light::gather(
             each.seal = surface_emitter_seal(each, known->second);
         }
     }
+    changed_        = surface_light_changes(before_, gathered_);
+    before_         = gathered_;
     count_          = static_cast<uint32>(gathered_.size());
     stats_.emitters = count_;
     if (count_ > 0) {
@@ -563,12 +598,15 @@ auto surface_light::record(
                 settings_.softness,
                 settings_.bounce_reach,
             },
-        .rays = {
-            denoised ? 1U : 0U,
-            ray_frame,
-            share_bits(settings_.fill) | (share_bits(settings_.world_fill) << 16U),
-            std::bit_cast<uint32>(std::clamp(settings_.field_shadow, 0.0F, 1.0F)),
-        },
+        .rays =
+            {
+                denoised ? 1U : 0U,
+                ray_frame,
+                share_bits(settings_.fill) | (share_bits(settings_.world_fill) << 16U),
+                std::bit_cast<uint32>(std::clamp(settings_.field_shadow, 0.0F, 1.0F)),
+            },
+        .changed_low  = {changed_.low.x, changed_.low.y, changed_.low.z, 0.0F},
+        .changed_high = {changed_.high.x, changed_.high.y, changed_.high.z, 0.0F},
     };
     cmd.bindDescriptorSets(
         vk::PipelineBindPoint::eCompute,

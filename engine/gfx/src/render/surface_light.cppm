@@ -34,6 +34,8 @@ struct gpu_surface_emitter {
     uint32 light              = 0;
     uint32 seal               = 0;
     uint32 body               = 0;
+
+    auto operator==(const gpu_surface_emitter&) const -> bool = default;
 };
 
 static_assert(offsetof(gpu_surface_emitter, range) == 12);
@@ -49,9 +51,20 @@ struct surface_light_push {
     alignas(16) vec4<uint32> extent;
     alignas(16) vec4f tune;
     alignas(16) vec4<uint32> rays;
+    alignas(16) vec4f changed_low;
+    alignas(16) vec4f changed_high;
 };
 
-static_assert(sizeof(surface_light_push) == 48);
+static_assert(sizeof(surface_light_push) == 80);
+
+struct surface_light_change {
+    vec3f low{1.0F, 1.0F, 1.0F};
+    vec3f high{-1.0F, -1.0F, -1.0F};
+
+    [[nodiscard]] auto empty() const -> bool {
+        return low.x > high.x;
+    }
+};
 
 struct surface_light_settings {
     bool enabled         = false;
@@ -76,6 +89,10 @@ struct surface_light_stats {
     -> uint32;
 
 [[nodiscard]] auto surface_emitter_power(vec3i size) -> float32;
+
+[[nodiscard]] auto surface_light_changes(
+    std::span<const gpu_surface_emitter> before, std::span<const gpu_surface_emitter> now
+) -> surface_light_change;
 
 auto join_touching_emitters(std::span<gpu_surface_emitter* const> emitters) -> uint32;
 
@@ -163,6 +180,8 @@ private:
     std::vector<::vw::content::emitting_voxel> found_;
     std::vector<ecs::light_seed> seeds_;
     std::vector<gpu_surface_emitter> gathered_;
+    std::vector<gpu_surface_emitter> before_;
+    surface_light_change changed_;
     uint64 turn_  = 0;
     uint32 frame_ = 0;
     bool cleared_ = false;
