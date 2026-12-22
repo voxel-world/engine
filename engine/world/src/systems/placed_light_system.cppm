@@ -1,4 +1,4 @@
-export module vw.world:systems.light;
+export module vw.world:systems.placed_light;
 
 import std;
 
@@ -15,23 +15,6 @@ import :terrain;
 export namespace vw::ecs {
 
 class world;
-
-class light_system final {
-public:
-    static constexpr std::string_view system_name = "light";
-    using observed_components                     = component_list<light_component>;
-
-    explicit light_system(world& w);
-
-    auto update(float32 dt) -> void;
-
-    template <typename C>
-        requires std::same_as<C, light_component>
-    auto on_add(entity e) -> void;
-
-private:
-    world* world_;
-};
 
 class placed_light_system final {
 public:

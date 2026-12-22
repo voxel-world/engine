@@ -220,7 +220,7 @@ TEST_CASE(
 
     const auto timings = w.get_system_timings();
 
-    REQUIRE(timings.size() == 13);
+    REQUIRE(timings.size() == 12);
     REQUIRE(std::ranges::contains(timings, "placed_light", &system_timing::name));
     REQUIRE_FALSE(std::ranges::contains(timings, "lod", &system_timing::name));
     REQUIRE_FALSE(std::ranges::contains(timings, "particle", &system_timing::name));
