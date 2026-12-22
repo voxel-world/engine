@@ -211,7 +211,7 @@ auto debug_window::render_local_light_panel() -> void {
         lamp = block_light_settings{};
     }
 
-    ImGui::SeparatorText("surface light (prototype)");
+    ImGui::SeparatorText("surface light");
     auto& surface = renderer.get_surface_light_settings();
     ImGui::Checkbox("light on surfaces", &surface.enabled);
     ImGui::SliderFloat("strength##surface", &surface.strength, 0.1F, 4.0F, "%.2f");
@@ -224,7 +224,12 @@ auto debug_window::render_local_light_panel() -> void {
     ImGui::SliderFloat("memory##surface", &surface.memory, 1.0F, 64.0F, "%.0f");
     const surface_light_stats lit = renderer.get_surface_light_stats();
     ImGui::Text(
-        "cells %u, rays %u, refused %u, emitters %u", lit.cells, lit.rays, lit.refused, lit.emitters
+        "cells %u, rays %u, refused %u, emitters %u, dropped %u",
+        lit.cells,
+        lit.rays,
+        lit.refused,
+        lit.emitters,
+        lit.dropped
     );
 
     ImGui::SeparatorText("point lights");

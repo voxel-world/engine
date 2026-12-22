@@ -67,7 +67,7 @@ struct surface_light_change {
 };
 
 struct surface_light_settings {
-    bool enabled         = false;
+    bool enabled         = true;
     float32 bounce       = 0.0F;
     float32 bounce_reach = 32.0F;
     float32 memory       = 12.0F;
@@ -84,6 +84,7 @@ struct surface_light_stats {
     uint32 rays     = 0;
     uint32 refused  = 0;
     uint32 emitters = 0;
+    uint32 dropped  = 0;
 };
 
 [[nodiscard]] auto surface_emitter_seal(const gpu_surface_emitter& emitter, uint64 around)
@@ -122,6 +123,39 @@ private:
 };
 
 static_assert(sizeof(surface_lit_tiles::header) == 32);
+
+class surface_near_lights final {
+public:
+    static constexpr int32 side = 16;
+    static constexpr vec3i across{48, 32, 48};
+    static constexpr float32 margin       = 1.0F;
+    static constexpr uint32 most          = 1U << 17U;
+    static constexpr std::size_t starts   = std::size_t{48} * 32 * 48 + 1;
+    static constexpr std::size_t capacity = starts + most;
+
+    struct header {
+        vec4<int32> low;
+        vec4<int32> across;
+    };
+
+    surface_near_lights();
+
+    auto build(std::span<const gpu_surface_emitter> emitters, vec3f eye) -> void;
+    [[nodiscard]] auto holds(vec3f eye) const -> bool;
+    [[nodiscard]] auto near(vec3f voxel) const -> std::optional<std::span<const uint32>>;
+
+    [[nodiscard]] auto get_header() const -> header;
+    [[nodiscard]] auto get_words() const -> std::span<const uint32> {
+        return words_;
+    }
+
+private:
+    vec3i low_;
+    bool fits_ = false;
+    std::vector<uint32> words_;
+};
+
+static_assert(sizeof(surface_near_lights::header) == 32);
 
 [[nodiscard]] auto surface_light_changes(
     std::span<const gpu_surface_emitter> before, std::span<const gpu_surface_emitter> now
@@ -195,16 +229,18 @@ private:
 
     vulkan_context* context_;
     vk::DescriptorPool descriptor_pool_;
-    std::array<std::unique_ptr<shader>, 3> shaders_;
-    std::array<vk::Pipeline, 3> pipelines_{};
+    std::array<std::unique_ptr<shader>, 4> shaders_;
+    std::array<vk::Pipeline, 4> pipelines_{};
     vk::Sampler sampler_                = nullptr;
     vk::DescriptorSetLayout set_layout_ = nullptr;
     vk::PipelineLayout layout_          = nullptr;
     std::array<vk::DescriptorSet, frames_in_flight> sets_{};
     std::unique_ptr<device_storage_buffer> cells_;
     std::unique_ptr<device_storage_buffer> counters_;
+    std::unique_ptr<device_storage_buffer> work_;
     std::array<std::unique_ptr<buffer>, frames_in_flight> emitters_;
     std::array<std::unique_ptr<buffer>, frames_in_flight> tiles_;
+    std::array<std::unique_ptr<buffer>, frames_in_flight> near_buffers_;
     std::array<std::unique_ptr<buffer>, frames_in_flight> readback_;
     std::array<bool, frames_in_flight> written_{};
 
@@ -219,6 +255,9 @@ private:
     surface_lit_tiles lit_;
     uint64 lit_turn_ = 0;
     std::array<uint64, frames_in_flight> lit_sent_{};
+    surface_near_lights near_;
+    uint64 near_turn_ = 0;
+    std::array<uint64, frames_in_flight> near_sent_{};
     uint64 turn_  = 0;
     uint32 frame_ = 0;
     bool cleared_ = false;

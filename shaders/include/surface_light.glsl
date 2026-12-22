@@ -54,6 +54,20 @@ layout(set = 1, binding = 6, std430) readonly buffer SurfaceLitTiles {
     uint words[];
 } surfaceLitTiles;
 
+layout(set = 1, binding = 7, std430) readonly buffer SurfaceNearLights {
+    ivec4 low;
+    ivec4 across;
+    uint words[];
+} surfaceNearLights;
+
+layout(set = 1, binding = 8, std430) buffer SurfaceWork {
+    uint groups;
+    uint groupsY;
+    uint groupsZ;
+    uint count;
+    uint slots[];
+} surfaceWork;
+
 layout(push_constant) uniform SurfaceLightPush {
     uvec4 extent;
     vec4 tune;
@@ -71,6 +85,9 @@ const uint SURFACE_NONE        = 0xFFFFFFFFu;
 const uint SURFACE_FRAME_MASK  = 0xFFFFu;
 const uint SURFACE_LOOSE       = 1u << 3u;
 const uint SURFACE_KEPT_FRAMES = 90u;
+const uint SURFACE_SETTLED     = 32u;
+const uint SURFACE_REST        = 4u;
+const uint SURFACE_WORK_GROUP  = 64u;
 const uint SURFACE_LISTED      = 8u;
 const uint SURFACE_NO_LIGHT    = 0xFFFFu;
 const uint SURFACE_SURE_AFTER  = 16u;
@@ -90,6 +107,27 @@ bool surfaceLitAt(vec3 voxel) {
     }
     int row = ((at.z * across.y) + at.y) * (across.x >> 5);
     return ((surfaceLitTiles.words[row + (at.x >> 5)] >> uint(at.x & 31)) & 1u) != 0u;
+}
+
+struct SurfaceNear {
+    uint first;
+    uint count;
+    bool everything;
+};
+
+SurfaceNear surfaceNearOf(ivec3 voxel) {
+    ivec3 at     = (voxel >> 4) - surfaceNearLights.low.xyz;
+    ivec3 across = surfaceNearLights.across.xyz;
+    if (surfaceNearLights.low.w == 0 || any(lessThan(at, ivec3(0))) || any(greaterThanEqual(at, across))) {
+        return SurfaceNear(0u, push.extent.w, true);
+    }
+    int tile   = (((at.z * across.y) + at.y) * across.x) + at.x;
+    uint first = surfaceNearLights.words[tile];
+    return SurfaceNear(uint(surfaceNearLights.across.w) + first, surfaceNearLights.words[tile + 1] - first, false);
+}
+
+uint surfaceNearAt(SurfaceNear near, uint at) {
+    return near.everything ? at : surfaceNearLights.words[near.first + at];
 }
 
 uint surfaceSideOf(vec3 normal) {
@@ -143,6 +181,10 @@ uint surfaceFind(SurfacePlace place) {
         }
     }
     return SURFACE_NONE;
+}
+
+bool surfaceTurnNow(uint slot) {
+    return ((slot + push.extent.z) % SURFACE_REST) == 0u;
 }
 
 uint surfaceFrame() {

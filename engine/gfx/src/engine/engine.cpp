@@ -711,6 +711,14 @@ auto engine::write_bench_report_(
 
     recorder_->collect(structured);
 
+    const surface_light_stats surfaces = renderer_->get_surface_light_stats();
+    structured.section("surface light")
+        .value("emitters", static_cast<uint64>(surfaces.emitters))
+        .value("dropped", static_cast<uint64>(surfaces.dropped))
+        .value("cells", static_cast<uint64>(surfaces.cells))
+        .value("rays", static_cast<uint64>(surfaces.rays))
+        .value("refused", static_cast<uint64>(surfaces.refused));
+
     auto& lights = structured.section("lights");
     lights.value("capacity", static_cast<uint64>(renderer_->get_point_light_settings().capacity))
         .value("placed", static_cast<uint64>(points.considered + points.merged))

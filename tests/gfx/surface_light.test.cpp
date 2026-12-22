@@ -160,3 +160,59 @@ TEST_CASE(
     tiles.build(lights, {3.0F, 5.0F, -7.0F}, true);
     CHECK(tiles.lit({40.0F, 9.0F, 40.0F}));
 }
+
+TEST_CASE(
+    "near lights hold every light that reaches a voxel, in the order of the list",
+    "[gfx][surface_light]"
+) {
+    std::vector<gfx::gpu_surface_emitter> lights;
+    for (int32 i = 0; i < 60; ++i) {
+        lights.push_back({
+            .position =
+                {static_cast<float32>((i * 37) % 120) - 60.0F,
+                 static_cast<float32>((i * 11) % 30) - 15.0F,
+                 static_cast<float32>((i * 53) % 110) - 55.0F},
+            .range     = 4.0F + static_cast<float32>(i % 13),
+            .half_size = vec3f{0.5F * static_cast<float32>(1 + (i % 8))},
+        });
+    }
+    gfx::surface_near_lights near;
+    near.build(lights, {3.0F, 5.0F, -7.0F});
+    CHECK(near.holds({3.0F, 5.0F, -7.0F}));
+    CHECK_FALSE(near.holds({40.0F, 5.0F, -7.0F}));
+
+    bool covered        = true;
+    bool ordered        = true;
+    std::size_t longest = 0;
+    for (float32 z = -80.5F; z < 80.0F; z += 5.0F) {
+        for (float32 y = -40.5F; y < 40.0F; y += 5.0F) {
+            for (float32 x = -80.5F; x < 80.0F; x += 5.0F) {
+                const auto found = near.near({x, y, z});
+                REQUIRE(found);
+                ordered &= std::ranges::is_sorted(*found, std::less_equal{});
+                longest = std::max(longest, found->size());
+                for (uint32 i = 0; i < lights.size(); ++i) {
+                    const vec3f apart = lights[i].position - vec3f{x, y, z};
+                    const vec3f outside{
+                        std::max(std::abs(apart.x) - lights[i].half_size.x, 0.0F),
+                        std::max(std::abs(apart.y) - lights[i].half_size.y, 0.0F),
+                        std::max(std::abs(apart.z) - lights[i].half_size.z, 0.0F),
+                    };
+                    if (math::dot(outside, outside) < lights[i].range * lights[i].range) {
+                        covered &= std::ranges::contains(*found, i);
+                    }
+                }
+            }
+        }
+    }
+    CHECK(covered);
+    CHECK(ordered);
+    CHECK(longest < lights.size());
+    CHECK_FALSE(near.near({5000.0F, 0.0F, 0.0F}));
+
+    const std::vector<gfx::gpu_surface_emitter> crowd(
+        1024, {.position = {}, .range = 200.0F, .half_size = vec3f{0.5F}}
+    );
+    near.build(crowd, {});
+    CHECK_FALSE(near.near({}));
+}

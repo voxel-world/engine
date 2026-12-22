@@ -18,10 +18,7 @@ layout(local_size_x = 64) in;
 #define SURFACE_LIGHT_CLAIMS
 #include "surface_light.glsl"
 
-const uint SURFACE_UPDATE_ROW   = 4096u;
-const uint SURFACE_SETTLED      = 32u;
 const uint SURFACE_PICKS        = 4u;
-const uint SURFACE_REST         = 4u;
 const float SURFACE_SHARED      = 0.15;
 const float SURFACE_LIFT        = 0.03;
 const float SURFACE_BOUNCES     = 96.0;
@@ -120,7 +117,7 @@ void gatherAround(uint slot, SurfacePlace place, int axis, float unlisted) {
     }
 }
 
-float filledAt(vec3 centre, vec3 face, vec3 normal, vec3 base) {
+float filledAt(SurfaceNear near, vec3 centre, vec3 face, vec3 normal, vec3 base) {
     uint picked[SURFACE_FILL_PICKS];
     float most[SURFACE_FILL_PICKS];
     for (uint at = 0u; at < SURFACE_FILL_PICKS; ++at) {
@@ -129,7 +126,8 @@ float filledAt(vec3 centre, vec3 face, vec3 normal, vec3 base) {
     }
     vec2 open    = vec2(0.0);
     float direct = 0.0;
-    for (uint index = 0u; index < push.extent.w; ++index) {
+    for (uint each = 0u; each < near.count; ++each) {
+        uint index = surfaceNearAt(near, each);
         vec2 light = surfaceOpen(surfaceEmitters.items[index], face, normal, 0.0);
         if (light.x <= 1.0e-4) {
             continue;
@@ -183,25 +181,13 @@ uint terrainAfter(uint before, bool open) {
 }
 
 void main() {
-    uint slot = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * SURFACE_UPDATE_ROW);
-    uint key  = surfaceCells.items[slot].key;
-    if (key == 0u) {
+    if (gl_GlobalInvocationID.x >= surfaceWork.count) {
         return;
     }
-    uint state   = surfaceCells.items[slot].state;
-    uvec2 packed = uvec2(surfaceCells.items[slot].placeLow, surfaceCells.items[slot].placeHigh);
-    if (surfaceKey(packed) != key) {
-        return;
-    }
-    SurfacePlace place = surfaceUnpacked(packed);
-    uint unseen        = (surfaceFrame() - state) & SURFACE_FRAME_MASK;
+    uint slot          = surfaceWork.slots[gl_GlobalInvocationID.x];
+    uint state         = surfaceCells.items[slot].state;
+    SurfacePlace place = surfaceUnpacked(uvec2(surfaceCells.items[slot].placeLow, surfaceCells.items[slot].placeHigh));
     bool loose         = (place.side & SURFACE_LOOSE) != 0u;
-    if (unseen > SURFACE_KEPT_FRAMES || (!loose && surfaceSolid(place.cell))) {
-        surfaceCells.items[slot].placeHigh = 0u;
-        surfaceCells.items[slot].key       = 0u;
-        return;
-    }
-    atomicAdd(surfaceCounters.live, 1u);
 
     randomState  = surfaceMixed(slot ^ (push.extent.z * 0x9E3779B9u));
     vec3 normal  = surfaceNormalOf(place.side);
@@ -210,11 +196,7 @@ void main() {
     vec3 centre  = vec3(place.cell) + 0.5;
     uint turnOf  = surfaceMixed(slot);
     uint passed  = (state >> 16u) >= SURFACE_SETTLED ? push.extent.z / SURFACE_REST : push.extent.z;
-    bool turnNow = ((slot + push.extent.z) % SURFACE_REST) == 0u;
-    bool calm    = any(lessThan(centre, push.changedLow.xyz)) || any(greaterThan(centre, push.changedHigh.xyz));
-    if (calm && !turnNow && (state >> 16u) >= SURFACE_SETTLED) {
-        return;
-    }
+    bool turnNow = surfaceTurnNow(slot);
     vec2 toward  = fract((vec2(turnOf & 0xFFFFu, turnOf >> 16u) / 65536.0) + raySequence(passed));
     vec3 across  = vec3(faceAcrossOf(axis));
     vec3 down    = vec3(faceDownOf(axis));
@@ -235,7 +217,9 @@ void main() {
     unlistedPast  = 0.0;
     float target  = fract((float(turnOf >> 22u) / 1024.0) + (0.6180339887 * float(passed & 4095u))) *
                    unpackHalf2x16(surfaceCells.items[slot].rest).x;
-    for (uint index = 0u; index < push.extent.w; ++index) {
+    SurfaceNear near = surfaceNearOf(place.cell);
+    for (uint each = 0u; each < near.count; ++each) {
+        uint index  = surfaceNearAt(near, each);
         float share = emitterReaches(surfaceEmitters.items[index], middle, loose ? vec3(0.0) : normal);
         if (share <= 1.0e-4) {
             continue;
@@ -394,7 +378,7 @@ void main() {
     }
 
     if (!loose) {
-        float fresh = (push.rays.z >> 16u) != 0u ? filledAt(centre, middle, normal, base) : 0.0;
+        float fresh = (push.rays.z >> 16u) != 0u ? filledAt(near, centre, middle, normal, base) : 0.0;
         filled      = mix(filled, fresh, 1.0 / min(float(taken + 1u), SURFACE_FILL_FRAMES));
         surfaceCells.items[slot].rest = packHalf2x16(vec2(max(rest, 0.0), filled));
     }

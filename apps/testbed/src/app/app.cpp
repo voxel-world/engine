@@ -140,7 +140,7 @@ testbed_app::testbed_app(
     }
 
     auto& surface   = renderer.get_surface_light_settings();
-    surface.enabled = args.flag("--surface-light");
+    surface.enabled = !args.flag("--old-light");
     if (args.text("--surface-bounce")) {
         surface.bounce = args.real("--surface-bounce", 1.0F);
     }

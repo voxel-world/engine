@@ -1,0 +1,48 @@
+#version 460 core
+
+layout(local_size_x = 64) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+#include "voxel_ray_zone.glsl"
+
+#define SURFACE_LIGHT_CLAIMS
+#include "surface_light.glsl"
+
+const uint SURFACE_PICK_ROW = 4096u;
+
+void main() {
+    uint slot = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * SURFACE_PICK_ROW);
+    uint key  = surfaceCells.items[slot].key;
+    if (key == 0u) {
+        return;
+    }
+    uvec2 packed = uvec2(surfaceCells.items[slot].placeLow, surfaceCells.items[slot].placeHigh);
+    if (surfaceKey(packed) != key) {
+        return;
+    }
+    uint state         = surfaceCells.items[slot].state;
+    SurfacePlace place = surfaceUnpacked(packed);
+    uint unseen        = (surfaceFrame() - state) & SURFACE_FRAME_MASK;
+    bool loose         = (place.side & SURFACE_LOOSE) != 0u;
+    if (unseen > SURFACE_KEPT_FRAMES || (!loose && surfaceSolid(place.cell))) {
+        surfaceCells.items[slot].placeHigh = 0u;
+        surfaceCells.items[slot].key       = 0u;
+        return;
+    }
+    atomicAdd(surfaceCounters.live, 1u);
+
+    vec3 centre = vec3(place.cell) + 0.5;
+    bool calm   = any(lessThan(centre, push.changedLow.xyz)) || any(greaterThan(centre, push.changedHigh.xyz));
+    if (calm && !surfaceTurnNow(slot) && (state >> 16u) >= SURFACE_SETTLED) {
+        return;
+    }
+    uint at = atomicAdd(surfaceWork.count, 1u);
+    surfaceWork.slots[at] = slot;
+    if (at % SURFACE_WORK_GROUP == 0u) {
+        atomicAdd(surfaceWork.groups, 1u);
+    }
+}

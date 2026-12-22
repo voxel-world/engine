@@ -11,13 +11,14 @@ import :vk;
 namespace vw::gfx {
 namespace {
 
-constexpr uint32 bindings             = 7;
-constexpr uint32 sampled              = 2;
-constexpr uint32 group_pixels         = 8;
-constexpr uint32 group_cells          = 64;
+constexpr uint32 bindings     = 9;
+constexpr uint32 sampled      = 2;
+constexpr uint32 group_pixels = 8;
+constexpr uint32 group_cells  = 64;
+constexpr std::array<uint32, 4> idle_work{0, 1, 1, 0};
 constexpr uint32 mark_step            = 4;
 constexpr uint32 resolve_step         = 2;
-constexpr uint32 update_row           = 1U << 12U;
+constexpr uint32 pick_row             = 1U << 12U;
 constexpr vk::DeviceSize counter_size = 16;
 constexpr int32 chunks_across         = 5;
 constexpr int32 chunks_up             = 3;
@@ -81,6 +82,23 @@ auto revisions_around(
         }
     }
     return held;
+}
+
+auto near_tile_of(
+    vec3f voxel
+) -> vec3i {
+    constexpr auto side = static_cast<float32>(surface_near_lights::side);
+    return {
+        static_cast<int32>(std::floor(voxel.x / side)),
+        static_cast<int32>(std::floor(voxel.y / side)),
+        static_cast<int32>(std::floor(voxel.z / side)),
+    };
+}
+
+auto near_window_low(
+    vec3f eye
+) -> vec3i {
+    return near_tile_of(eye) - (surface_near_lights::across / 2);
 }
 
 }  // namespace
@@ -188,6 +206,91 @@ auto surface_lit_tiles::lit(
 
 auto surface_lit_tiles::get_header() const -> header {
     return {.low = {low_.x, low_.y, low_.z, 0}, .across = {across.x, across.y, across.z, 0}};
+}
+
+surface_near_lights::surface_near_lights() : words_(starts) {}
+
+auto surface_near_lights::holds(
+    vec3f eye
+) const -> bool {
+    return low_ == near_window_low(eye);
+}
+
+auto surface_near_lights::get_header() const -> header {
+    return {
+        .low    = {low_.x, low_.y, low_.z, fits_ ? 1 : 0},
+        .across = {across.x, across.y, across.z, static_cast<int32>(starts)},
+    };
+}
+
+auto surface_near_lights::near(
+    vec3f voxel
+) const -> std::optional<std::span<const uint32>> {
+    const vec3i at = near_tile_of(voxel) - low_;
+    if (!fits_ || at.x < 0 || at.y < 0 || at.z < 0 || at.x >= across.x || at.y >= across.y ||
+        at.z >= across.z) {
+        return std::nullopt;
+    }
+    const auto tile = static_cast<std::size_t>((((at.z * across.y) + at.y) * across.x) + at.x);
+    return std::span{words_}.subspan(starts + words_[tile], words_[tile + 1] - words_[tile]);
+}
+
+auto surface_near_lights::build(
+    std::span<const gpu_surface_emitter> emitters, vec3f eye
+) -> void {
+    low_ = near_window_low(eye);
+    words_.assign(starts, 0);
+    const auto each_tile = [&](const gpu_surface_emitter& light, auto&& visit) -> void {
+        const vec3f reach = light.half_size + vec3f{light.range + margin};
+        const vec3i low   = near_tile_of(light.position - reach) - low_;
+        const vec3i high  = near_tile_of(light.position + reach) - low_;
+        const float32 far = (light.range + margin) * (light.range + margin);
+        const auto apart  = [](int32 tile, float32 centre, float32 half) -> float32 {
+            const auto from   = static_cast<float32>(tile * side);
+            const float32 off = std::max(
+                {from - (centre + half),
+                 (centre - half) - (from + static_cast<float32>(side)),
+                 0.0F}
+            );
+            return off * off;
+        };
+        for (int32 z = std::max(low.z, 0); z <= std::min(high.z, across.z - 1); ++z) {
+            const float32 off_z = apart(z + low_.z, light.position.z, light.half_size.z);
+            for (int32 y = std::max(low.y, 0); y <= std::min(high.y, across.y - 1); ++y) {
+                const float32 off_y = apart(y + low_.y, light.position.y, light.half_size.y);
+                for (int32 x = std::max(low.x, 0); x <= std::min(high.x, across.x - 1); ++x) {
+                    if (off_z + off_y + apart(x + low_.x, light.position.x, light.half_size.x) >=
+                        far) {
+                        continue;
+                    }
+                    visit(static_cast<std::size_t>((((z * across.y) + y) * across.x) + x));
+                }
+            }
+        }
+    };
+
+    uint64 total = 0;
+    for (const gpu_surface_emitter& light : emitters) {
+        each_tile(light, [&](std::size_t tile) {
+            ++words_[tile];
+            ++total;
+        });
+    }
+    fits_ = total <= most;
+    if (!fits_) {
+        return;
+    }
+    uint32 past = 0;
+    for (std::size_t tile = 0; tile < starts; ++tile) {
+        past += words_[tile];
+        words_[tile] = past;
+    }
+    words_.resize(starts + static_cast<std::size_t>(total));
+    for (std::size_t index = emitters.size(); index-- > 0;) {
+        each_tile(emitters[index], [&](std::size_t tile) {
+            words_[starts + --words_[tile]] = static_cast<uint32>(index);
+        });
+    }
 }
 
 auto surface_light_changes(
@@ -431,6 +534,7 @@ surface_light::surface_light(
 
     constexpr std::array paths{
         "shaders/surface_mark.comp.spv",
+        "shaders/surface_pick.comp.spv",
         "shaders/surface_update.comp.spv",
         "shaders/surface_resolve.comp.spv",
     };
@@ -459,6 +563,11 @@ surface_light::surface_light(
         *context_, vk::DeviceSize{surface_cell_slots} * surface_cell_bytes
     );
     counters_ = std::make_unique<device_storage_buffer>(*context_, counter_size);
+    work_     = std::make_unique<device_storage_buffer>(
+        *context_,
+        sizeof(idle_work) + (vk::DeviceSize{surface_cell_slots} * sizeof(uint32)),
+        vk::BufferUsageFlagBits::eIndirectBuffer
+    );
     constexpr auto host =
         vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent;
     for (uint32 i = 0; i < frames_in_flight; ++i) {
@@ -471,6 +580,12 @@ surface_light::surface_light(
         tiles_[i] = std::make_unique<buffer>(
             *context_,
             sizeof(surface_lit_tiles::header) + lit_.get_words().size_bytes(),
+            vk::BufferUsageFlagBits::eStorageBuffer,
+            host
+        );
+        near_buffers_[i] = std::make_unique<buffer>(
+            *context_,
+            sizeof(surface_near_lights::header) + (surface_near_lights::capacity * sizeof(uint32)),
             vk::BufferUsageFlagBits::eStorageBuffer,
             host
         );
@@ -501,11 +616,13 @@ auto surface_light::bind_inputs(
         {nullptr, out, vk::ImageLayout::eGeneral},
     }};
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
-        const std::array<vk::DescriptorBufferInfo, 4> buffers{{
+        const std::array<vk::DescriptorBufferInfo, 6> buffers{{
             {cells_->get_buffer(), 0, vk::WholeSize},
             {emitters_[frame]->get_buffer(), 0, vk::WholeSize},
             {counters_->get_buffer(), 0, vk::WholeSize},
             {tiles_[frame]->get_buffer(), 0, vk::WholeSize},
+            {near_buffers_[frame]->get_buffer(), 0, vk::WholeSize},
+            {work_->get_buffer(), 0, vk::WholeSize},
         }};
         const std::array writes{
             vk::WriteDescriptorSet{
@@ -606,7 +723,8 @@ auto surface_light::gather(
     }
 
     const std::size_t room = surface_emitter_capacity - carried.size();
-    if (gathered_.size() > room) {
+    stats_.dropped = static_cast<uint32>(gathered_.size() - std::min(gathered_.size(), room));
+    if (stats_.dropped > 0) {
         std::ranges::nth_element(
             gathered_,
             gathered_.begin() + static_cast<std::ptrdiff_t>(room),
@@ -655,6 +773,10 @@ auto surface_light::gather(
             lit_.build(gathered_, eye_voxels, everywhere);
             ++lit_turn_;
         }
+        if (near_turn_ == 0 || !changed_.empty() || !near_.holds(eye_voxels)) {
+            near_.build(gathered_, eye_voxels);
+            ++near_turn_;
+        }
     }
     if (count_ > 0 && lit_sent_[frame_slot] != lit_turn_) {
         lit_sent_[frame_slot] = lit_turn_;
@@ -662,6 +784,13 @@ auto surface_light::gather(
         const auto words      = lit_.get_words();
         tiles_[frame_slot]->copy_from_struct(header);
         tiles_[frame_slot]->copy_from(words.data(), words.size_bytes(), sizeof(header));
+    }
+    if (count_ > 0 && near_sent_[frame_slot] != near_turn_) {
+        near_sent_[frame_slot] = near_turn_;
+        const auto header      = near_.get_header();
+        const auto words       = near_.get_words();
+        near_buffers_[frame_slot]->copy_from_struct(header);
+        near_buffers_[frame_slot]->copy_from(words.data(), words.size_bytes(), sizeof(header));
     }
 }
 
@@ -689,6 +818,7 @@ auto surface_light::record(
         cleared_ = true;
     }
     cmd.fillBuffer(counters_->get_buffer(), 0, vk::WholeSize, 0);
+    cmd.updateBuffer(work_->get_buffer(), 0, sizeof(idle_work), idle_work.data());
     compute_barrier(cmd, transfer, compute);
 
     surface_light_push push{
@@ -718,9 +848,12 @@ auto surface_light::record(
         {sets.uniform, sets_[frame_slot], sets.occupancy, sets.models},
         nullptr
     );
-    const auto run = [&](std::size_t stage, uint32 x, uint32 y) -> void {
+    const auto start = [&](std::size_t stage) -> void {
         cmd.bindPipeline(vk::PipelineBindPoint::eCompute, pipelines_[stage]);
         cmd.pushConstants(layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(push), &push);
+    };
+    const auto run = [&](std::size_t stage, uint32 x, uint32 y) -> void {
+        start(stage);
         cmd.dispatch(x, y, 1);
         compute_barrier(cmd);
     };
@@ -729,8 +862,12 @@ auto surface_light::record(
         return (pixels + span - 1) / span;
     };
     run(0, groups(extent.x, mark_step), groups(extent.y, mark_step));
-    run(1, update_row / group_cells, surface_cell_slots / update_row);
-    run(2, groups(extent.x, resolve_step), groups(extent.y, resolve_step));
+    run(1, pick_row / group_cells, surface_cell_slots / pick_row);
+    compute_barrier(cmd, compute, compute | vk::PipelineStageFlagBits::eDrawIndirect);
+    start(2);
+    cmd.dispatchIndirect(work_->get_buffer(), 0);
+    compute_barrier(cmd);
+    run(3, groups(extent.x, resolve_step), groups(extent.y, resolve_step));
 
     compute_barrier(cmd, compute, transfer);
     cmd.copyBuffer(

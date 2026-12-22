@@ -1792,7 +1792,7 @@ auto renderer::create_descriptor_pool() -> void {
                 lighting_pass::ray_inputs +
                 (temporal_aa::sampled_inputs * temporal_aa::history_count) +
                 (voxel_rays::sampled_bindings * voxel_rays::history_count) + 1 +
-                point_lights::sampled_bindings + static_cast<uint32>(frames_in_flight)
+                point_lights::sampled_bindings + static_cast<uint32>(frames_in_flight * 2)
         },
         vk::DescriptorPoolSize{
             vk::DescriptorType::eStorageImage,
