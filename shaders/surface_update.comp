@@ -26,6 +26,9 @@ const float SURFACE_SHARED      = 0.15;
 const float SURFACE_LIFT        = 0.03;
 const float SURFACE_BOUNCES     = 96.0;
 const float SURFACE_GRID_SPAN   = 0.98;
+const uint SURFACE_LOOSE_SPOTS  = 8u;
+const uint SURFACE_LOOSE_ALL    = 0xFFu;
+const uint SURFACE_BODY_SLOTS   = 3u;
 const float SURFACE_CHANGED     = 0.08;
 const float SURFACE_ALBEDO      = 0.5;
 
@@ -151,6 +154,7 @@ void main() {
 
     float all     = 0.0;
     uint reached  = 0u;
+    float spilled = 0.0;
     uint listed[SURFACE_LISTED];
     float strong[SURFACE_LISTED];
     for (uint at = 0u; at < SURFACE_LISTED; ++at) {
@@ -163,6 +167,26 @@ void main() {
             continue;
         }
         all += share;
+        uint body  = emitterBody(surfaceEmitters.items[index]);
+        uint same  = 0u;
+        uint least = 0u;
+        for (uint at = 0u; body != 0u && at < SURFACE_LISTED && listed[at] != SURFACE_NO_LIGHT; ++at) {
+            if (emitterBody(surfaceEmitters.items[listed[at]]) == body) {
+                least = at;
+                ++same;
+            }
+        }
+        if (same >= SURFACE_BODY_SLOTS) {
+            spilled += min(share, strong[least]);
+            if (share <= strong[least]) {
+                continue;
+            }
+            for (uint at = least; at < SURFACE_LISTED; ++at) {
+                bool last  = at == SURFACE_LISTED - 1u;
+                strong[at] = last ? 0.0 : strong[at + 1u];
+                listed[at] = last ? SURFACE_NO_LIGHT : listed[at + 1u];
+            }
+        }
         uint heldIndex  = index;
         float heldShare = share;
         for (uint at = 0u; at < SURFACE_LISTED && heldShare > strong[SURFACE_LISTED - 1u]; ++at) {
@@ -175,26 +199,31 @@ void main() {
                 heldIndex        = lowerIndex;
             }
         }
-        ++reached;
     }
 
-    float rest = all;
+    float rest = loose ? all - spilled : all;
     for (uint at = 0u; at < SURFACE_LISTED; ++at) {
-        rest -= strong[at];
+        reached += listed[at] != SURFACE_NO_LIGHT ? 1u : 0u;
+        rest    -= strong[at];
     }
     surfaceCells.items[slot].rest = packHalf2x16(vec2(max(rest, 0.0), 0.0));
     uint seals[SURFACE_LISTED];
     uint terrain[SURFACE_LISTED];
+    uint unknown = 0u;
     for (uint at = 0u; at < SURFACE_LISTED; ++at) {
         bool lit    = listed[at] != SURFACE_NO_LIGHT;
+        bool known  = false;
         seals[at]   = lit ? surfaceEmitters.items[listed[at]].seal : 0u;
         terrain[at] = 0u;
         for (uint old = 0u; lit && old < SURFACE_LISTED; ++old) {
-            if (surfaceSealOf(slot, old) == seals[at]) {
+            uint held = (surfaceCells.items[slot].lights[old >> 1u] >> ((old & 1u) * 16u)) & 0xFFFFu;
+            if (surfaceSealOf(slot, old) == seals[at] || (loose && held == listed[at])) {
                 terrain[at] = surfaceTerrainOf(slot, old);
+                known       = true;
                 break;
             }
         }
+        unknown |= loose && lit && !known ? 1u << at : 0u;
     }
     for (uint pair = 0u; pair < SURFACE_LISTED / 2u; ++pair) {
         surfaceCells.items[slot].lights[pair] = listed[pair * 2u] | (listed[(pair * 2u) + 1u] << 16u);
@@ -205,12 +234,37 @@ void main() {
     uint taken   = state >> 16u;
     float known  = surfaceReached(surfaceCells.items[slot].reached);
     bool changed = abs(known - all) > SURFACE_CHANGED * max(known, all);
-    if (!changed && taken >= SURFACE_SETTLED && ((slot + push.extent.z) % SURFACE_REST) != 0u) {
+    if (!changed && unknown == 0u && taken >= SURFACE_SETTLED && ((slot + push.extent.z) % SURFACE_REST) != 0u) {
         return;
     }
 
     float seen = 1.0;
-    if (reached > 0u) {
+    if (reached > 0u && loose) {
+        bool turns   = reached > SURFACE_PICKS;
+        uint group   = turns ? passed & 1u : 0u;
+        uint spot    = (turns ? passed >> 1u : passed) % SURFACE_LOOSE_SPOTS;
+        vec2 shift   = (raySequence(spot + 1u) - 0.5) * SURFACE_GRID_SPAN;
+        vec3 from    = middle + (across * shift.x) + (down * shift.y);
+        float shown  = 0.0;
+        float weight = 0.0;
+        uint count   = 0u;
+        for (uint at = 0u; at < min(reached, SURFACE_LISTED); ++at) {
+            bool fresh = ((unknown >> at) & 1u) != 0u;
+            if (fresh || at / SURFACE_PICKS == group) {
+                bool open = emitterShown(surfaceEmitters.items[listed[at]],
+                                         vec3(randomNext(), randomNext(), randomNext()), from, normal, base,
+                                         VOXEL_RAY_STILL, false, true) > 0.5;
+                uint spots  = fresh ? SURFACE_LOOSE_ALL : 1u << spot;
+                terrain[at] = open ? terrain[at] | spots : terrain[at] & ~spots;
+                ++count;
+            }
+            shown  += strong[at] * float(bitCount(terrain[at])) / float(SURFACE_LOOSE_SPOTS);
+            weight += strong[at];
+        }
+        seen = shown / max(weight, 1.0e-6);
+        keepTerrain(slot, terrain);
+        atomicAdd(surfaceCounters.rays, count);
+    } else if (reached > 0u) {
         float shown  = 0.0;
         float weight = 0.0;
         uint count   = min(reached, SURFACE_PICKS);
@@ -231,12 +285,12 @@ void main() {
             }
             uint turn  = terrain[at] & (SURFACE_SURE_AFTER - 1u);
             vec2 grid  = ((vec2(turn & 3u, turn >> 2u) / 3.0) - 0.5) * SURFACE_GRID_SPAN;
-            vec3 from  = loose ? point : middle + (across * grid.x) + (down * grid.y);
-            bool seenAt = emitterShown(surfaceEmitters.items[listed[at]],
+            vec3 from  = middle + (across * grid.x) + (down * grid.y);
+            float seenAt = emitterShown(surfaceEmitters.items[listed[at]],
                                        vec3(randomNext(), randomNext(), randomNext()), from, normal, base,
-                                       VOXEL_RAY_STILL, !loose, true);
+                                       VOXEL_RAY_STILL, true, true);
             terrain[at] = terrainAfter(terrain[at], emitterOpen);
-            shown  += seenAt ? part : 0.0;
+            shown  += seenAt * part;
             weight += part;
         }
         seen = shown / max(weight, 1.0e-6);

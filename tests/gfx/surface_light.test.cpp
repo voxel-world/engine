@@ -73,3 +73,27 @@ TEST_CASE(
     CHECK(gfx::surface_emitter_seal(moved, 7) != seal);
     CHECK(gfx::surface_emitter_seal(still, 8) != seal);
 }
+
+TEST_CASE(
+    "touching emitters become one body", "[surface_light]"
+) {
+    const auto box = [](vec3f low, vec3f high) -> gfx::gpu_surface_emitter {
+        return {.position = (low + high) * 0.5F, .half_size = (high - low) * 0.5F};
+    };
+    std::array boxes{
+        box({-8.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 8.0F}),
+        box({0.0F, 0.0F, 0.0F}, {3.0F, 1.0F, 2.0F}),
+        box({3.0F, 0.0F, 2.0F}, {4.0F, 1.0F, 3.0F}),
+        box({20.0F, 0.0F, 0.0F}, {21.0F, 1.0F, 1.0F}),
+    };
+    std::array<gfx::gpu_surface_emitter*, 4> all{&boxes[0], &boxes[1], &boxes[2], &boxes[3]};
+    CHECK(gfx::join_touching_emitters(all) == 3);
+
+    const auto number = [&](std::size_t at) -> uint32 { return boxes[at].body & 0xFFFFU; };
+    CHECK(number(0) != 0);
+    CHECK(number(0) == number(1));
+    CHECK(number(1) != number(2));
+    CHECK(number(2) != number(3));
+    CHECK((boxes[0].body >> 16U) == 17);
+    CHECK((boxes[3].body >> 16U) == 0);
+}

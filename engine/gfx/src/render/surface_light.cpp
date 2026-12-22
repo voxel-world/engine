@@ -20,6 +20,7 @@ constexpr uint32 update_row           = 1U << 12U;
 constexpr vk::DeviceSize counter_size = 16;
 constexpr int32 chunks_across         = 5;
 constexpr int32 chunks_up             = 3;
+constexpr int32 surface_body_most     = 64;
 
 auto compute_barrier(
     vk::CommandBuffer cmd,
@@ -98,6 +99,100 @@ auto surface_emitter_power(
 ) -> float32 {
     const int32 faces = (size.x * size.y) + (size.y * size.z) + (size.z * size.x);
     return static_cast<float32>(faces) / 3.0F;
+}
+
+auto join_touching_emitters(
+    std::span<gpu_surface_emitter* const> emitters
+) -> uint32 {
+    struct placed {
+        vec3i low;
+        vec3i high;
+    };
+    const auto whole = [](vec3f at) -> vec3i {
+        return {
+            static_cast<int32>(std::lround(at.x)),
+            static_cast<int32>(std::lround(at.y)),
+            static_cast<int32>(std::lround(at.z)),
+        };
+    };
+    constexpr int32 tile_shift = std::countr_zero(static_cast<uint32>(surface_emitter_side));
+    const auto tile_of         = [](vec3i at) -> vec3i {
+        return {at.x >> tile_shift, at.y >> tile_shift, at.z >> tile_shift};
+    };
+    std::vector<placed> boxes;
+    std::vector<uint32> root(emitters.size());
+    std::unordered_map<vec3i, std::vector<uint32>> tiles;
+    boxes.reserve(emitters.size());
+    for (uint32 i = 0; i < emitters.size(); ++i) {
+        const gpu_surface_emitter& each = *emitters[i];
+        boxes.push_back(
+            {whole(each.position - each.half_size), whole(each.position + each.half_size)}
+        );
+        root[i] = i;
+        tiles[tile_of(boxes[i].low)].push_back(i);
+    }
+    const auto root_of = [&](uint32 at) -> uint32 {
+        while (root[at] != at) {
+            root[at] = root[root[at]];
+            at       = root[at];
+        }
+        return at;
+    };
+    const auto touch = [&](const placed& a, const placed& b) -> bool {
+        const vec3i shared{
+            std::min(a.high.x, b.high.x) - std::max(a.low.x, b.low.x),
+            std::min(a.high.y, b.high.y) - std::max(a.low.y, b.low.y),
+            std::min(a.high.z, b.high.z) - std::max(a.low.z, b.low.z),
+        };
+        const int32 open = (shared.x > 0 ? 1 : 0) + (shared.y > 0 ? 1 : 0) + (shared.z > 0 ? 1 : 0);
+        return open >= 2 && shared.x >= 0 && shared.y >= 0 && shared.z >= 0;
+    };
+    constexpr std::array<vec3i, 4> beside{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+    for (const auto& [tile, held] : tiles) {
+        for (const vec3i& step : beside) {
+            const auto other = tiles.find(tile + step);
+            if (other == tiles.end()) {
+                continue;
+            }
+            for (const uint32 a : held) {
+                for (const uint32 b : other->second) {
+                    if (a != b && touch(boxes[a], boxes[b])) {
+                        root[root_of(a)] = root_of(b);
+                    }
+                }
+            }
+        }
+    }
+
+    std::unordered_map<uint32, uint32> numbers;
+    std::vector<placed> spans;
+    std::vector<uint32> number(emitters.size());
+    for (uint32 i = 0; i < emitters.size(); ++i) {
+        const auto [found, fresh] =
+            numbers.try_emplace(root_of(i), static_cast<uint32>(spans.size()));
+        number[i] = found->second;
+        if (fresh) {
+            spans.push_back(boxes[i]);
+            continue;
+        }
+        placed& span = spans[number[i]];
+        span.low     = {
+            std::min(span.low.x, boxes[i].low.x),
+            std::min(span.low.y, boxes[i].low.y),
+            std::min(span.low.z, boxes[i].low.z),
+        };
+        span.high = {
+            std::max(span.high.x, boxes[i].high.x),
+            std::max(span.high.y, boxes[i].high.y),
+            std::max(span.high.z, boxes[i].high.z),
+        };
+    }
+    for (uint32 i = 0; i < emitters.size(); ++i) {
+        const vec3i size   = spans[number[i]].high - spans[number[i]].low;
+        const int32 beyond = std::min(size.x + size.y + size.z - 3, surface_body_most);
+        emitters[i]->body  = ((number[i] % 0xFFFFU) + 1U) | (static_cast<uint32>(beyond) << 16U);
+    }
+    return static_cast<uint32>(spans.size());
 }
 
 auto merge_emitting_voxels(
@@ -321,6 +416,7 @@ auto surface_light::gather(
     const ecs::world_grid* grid = system.grid();
     gathered_.clear();
     ++turn_;
+    bool reshaped = false;
 
     if (grid != nullptr) {
         constexpr int32 side = ::vw::content::voxel_occupancy::side;
@@ -355,16 +451,29 @@ auto surface_light::gather(
                     held.seen        = turn_;
                     if (held.revision != view.revision() + 1) {
                         held.revision = view.revision() + 1;
+                        reshaped      = true;
                         held.emitters.clear();
                         found_.clear();
                         ::vw::content::collect_emitters(view, emission, found_);
                         merge_emitting_voxels(found_, at * side, held.emitters);
                     }
-                    gathered_.append_range(held.emitters);
                 }
             }
         }
-        std::erase_if(chunks_, [&](const auto& each) { return each.second.seen != turn_; });
+        reshaped |=
+            std::erase_if(chunks_, [&](const auto& each) { return each.second.seen != turn_; }) > 0;
+        if (reshaped) {
+            joined_.clear();
+            for (auto& [at, held] : chunks_) {
+                for (gpu_surface_emitter& each : held.emitters) {
+                    joined_.push_back(&each);
+                }
+            }
+            join_touching_emitters(joined_);
+        }
+        for (const auto& [at, held] : chunks_) {
+            gathered_.append_range(held.emitters);
+        }
     }
 
     const std::size_t room = surface_emitter_capacity - carried.size();
@@ -448,7 +557,12 @@ auto surface_light::record(
                 settings_.softness,
                 settings_.bounce_reach,
             },
-        .rays = {denoised ? 1U : 0U, ray_frame, 0, 0},
+        .rays = {
+            denoised ? 1U : 0U,
+            ray_frame,
+            std::bit_cast<uint32>(std::clamp(settings_.fill, 0.0F, 1.0F)),
+            0,
+        },
     };
     cmd.bindDescriptorSets(
         vk::PipelineBindPoint::eCompute,

@@ -33,7 +33,7 @@ struct gpu_surface_emitter {
     surface_emitter_kind kind = surface_emitter_kind::solid;
     uint32 light              = 0;
     uint32 seal               = 0;
-    uint32 spare              = 0;
+    uint32 body               = 0;
 };
 
 static_assert(offsetof(gpu_surface_emitter, range) == 12);
@@ -42,6 +42,7 @@ static_assert(offsetof(gpu_surface_emitter, power) == 28);
 static_assert(offsetof(gpu_surface_emitter, kind) == 32);
 static_assert(offsetof(gpu_surface_emitter, light) == 36);
 static_assert(offsetof(gpu_surface_emitter, seal) == 40);
+static_assert(offsetof(gpu_surface_emitter, body) == 44);
 static_assert(sizeof(gpu_surface_emitter) == 48);
 
 struct surface_light_push {
@@ -59,6 +60,7 @@ struct surface_light_settings {
     float32 memory       = 12.0F;
     float32 strength     = 1.0F;
     float32 softness     = 0.0F;
+    float32 fill         = 0.25F;
 };
 
 struct surface_light_stats {
@@ -72,6 +74,8 @@ struct surface_light_stats {
     -> uint32;
 
 [[nodiscard]] auto surface_emitter_power(vec3i size) -> float32;
+
+auto join_touching_emitters(std::span<gpu_surface_emitter* const> emitters) -> uint32;
 
 auto merge_emitting_voxels(
     std::span<const ::vw::content::emitting_voxel> voxels,
@@ -153,6 +157,7 @@ private:
 
     std::unordered_map<vec3i, held_chunk> chunks_;
     std::unordered_map<vec3i, uint64> around_;
+    std::vector<gpu_surface_emitter*> joined_;
     std::vector<::vw::content::emitting_voxel> found_;
     std::vector<ecs::light_seed> seeds_;
     std::vector<gpu_surface_emitter> gathered_;

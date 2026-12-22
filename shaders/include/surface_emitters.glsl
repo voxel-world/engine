@@ -6,6 +6,8 @@ const float SURFACE_TARGET_FILL = 0.7;
 const float SURFACE_FLAME_FILL  = 0.4;
 const float SURFACE_FACE_FILL   = 0.98;
 const float SURFACE_FACE_LIFT   = 0.02;
+const float SURFACE_SHADE_LEAST = 0.25;
+const float SURFACE_AIM_AHEAD   = 0.5;
 
 uint randomState;
 
@@ -31,20 +33,51 @@ float emitterReaches(SurfaceEmitter emitter, vec3 point, vec3 normal) {
     return emitter.power * facing * window * window / (1.0 + (apart / (near * near)));
 }
 
-bool emitterFacePoint(SurfaceEmitter emitter, vec3 within, vec3 point, out vec3 target) {
+vec3 emitterNearest(SurfaceEmitter emitter, vec3 point, vec3 normal, int face, float height) {
+    vec3 room   = max(emitter.halfSize - 0.5, vec3(0.0));
+    vec3 wanted = point + (normal * min(height, SURFACE_AIM_AHEAD)) - emitter.position;
+    wanted[face] = 0.0;
+    return clamp(wanted, -room, room);
+}
+
+float emitterWidth(SurfaceEmitter emitter) {
+    return float(emitter.body >> 16u) * 0.25;
+}
+
+uint emitterBody(SurfaceEmitter emitter) {
+    return emitter.body & 0xFFFFu;
+}
+
+float emitterApart(SurfaceEmitter emitter, vec3 point) {
+    vec3 outside = max(abs(emitter.position - point) - emitter.halfSize, vec3(0.0));
+    return dot(outside, outside);
+}
+
+bool emitterFacePoint(SurfaceEmitter emitter, vec3 within, vec3 point, vec3 normal, out vec3 target) {
     vec3 apart  = point - emitter.position;
     vec3 side   = mix(vec3(-1.0), vec3(1.0), greaterThanEqual(apart, vec3(0.0)));
     vec3 beyond = abs(apart) - emitter.halfSize;
     float fill  = min(SURFACE_TARGET_FILL * push.tune.z, SURFACE_FACE_FILL);
     vec3 spread = emitter.halfSize * fill * ((vec3(within.x, fract(within.x + within.y), within.y) * 2.0) - 1.0);
     vec3 worth  = vec3(0.0);
+    vec3 aims[3] = vec3[3](spread, spread, spread);
     for (int axis = 0; axis < 3; ++axis) {
         if (beyond[axis] <= 0.0) {
             continue;
         }
+        float beside  = emitter.position[axis] + (side[axis] * (emitter.halfSize[axis] + 0.5));
         vec3 outside  = emitter.position + spread;
-        outside[axis] = emitter.position[axis] + (side[axis] * (emitter.halfSize[axis] + 0.5));
-        if (!surfaceSolid(ivec3(floor(outside)))) {
+        bool shines   = false;
+        if (push.tune.z <= 0.0 && any(greaterThan(emitter.halfSize, vec3(0.75)))) {
+            aims[axis]    = emitterNearest(emitter, point, normal, axis, beyond[axis]);
+            outside       = emitter.position + aims[axis];
+            outside[axis] = beside;
+            shines        = !surfaceSolid(ivec3(floor(outside)));
+            aims[axis]    = shines ? aims[axis] : spread;
+            outside       = emitter.position + spread;
+        }
+        outside[axis] = beside;
+        if (shines || !surfaceSolid(ivec3(floor(outside)))) {
             worth[axis] = beyond[axis] * emitter.halfSize[(axis + 1) % 3] * emitter.halfSize[(axis + 2) % 3];
         }
     }
@@ -57,20 +90,20 @@ bool emitterFacePoint(SurfaceEmitter emitter, vec3 within, vec3 point, out vec3 
         float drawn = within.z * whole;
         face        = drawn < worth.x ? 0 : drawn < worth.x + worth.y ? 1 : 2;
     }
-    target       = emitter.position + spread;
+    target       = emitter.position + aims[face];
     target[face] = emitter.position[face] + (side[face] * (emitter.halfSize[face] + SURFACE_FACE_LIFT));
     return true;
 }
 
 bool emitterOpen;
 
-bool emitterShown(SurfaceEmitter emitter, vec3 within, vec3 point, vec3 normal, vec3 base, float still, bool models, bool terrain) {
+float emitterShown(SurfaceEmitter emitter, vec3 within, vec3 point, vec3 normal, vec3 base, float still, bool models, bool terrain) {
     emitterOpen = false;
     bool solid  = emitter.kind == EMITTER_SOLID;
     vec3 target = emitter.position +
                   (emitter.halfSize * min(SURFACE_FLAME_FILL * push.tune.z, 1.0) * ((within * 2.0) - 1.0));
-    if (solid && !emitterFacePoint(emitter, within, point, target)) {
-        return false;
+    if (solid && !emitterFacePoint(emitter, within, point, normal, target)) {
+        return 0.0;
     }
     vec3 toward = target - point;
     if (dot(toward, normal) <= 0.0) {
@@ -81,16 +114,21 @@ bool emitterShown(SurfaceEmitter emitter, vec3 within, vec3 point, vec3 normal, 
     float reach = apart - (emitter.kind == EMITTER_PLACED ? 1.2 : solid ? 0.0 : 0.05);
     if (reach <= 0.0) {
         emitterOpen = true;
-        return true;
+        return 1.0;
     }
     vec3 origin = point - base;
     if (terrain && marchSwayingOccupancy(ubo.occupancy_base.xyz, origin, along, reach, still).found) {
-        return false;
+        return 0.0;
     }
     emitterOpen = true;
     if (!models) {
-        return true;
+        return 1.0;
     }
-    return emitter.kind == EMITTER_CARRIED ? !modelLightBlocked(emitter.light, origin, along, reach)
-                                           : traceModelRaysUntil(origin, along, reach, true) < 0.0;
+    bool blocked = emitter.kind == EMITTER_CARRIED ? modelLightBlocked(emitter.light, origin, along, reach)
+                                                   : traceModelRaysUntil(origin, along, reach, true) >= 0.0;
+    if (!blocked) {
+        return 1.0;
+    }
+    float width = solid && push.tune.z <= 0.0 ? emitterWidth(emitter) : 0.0;
+    return 1.0 - max(apart / (apart + width), SURFACE_SHADE_LEAST);
 }

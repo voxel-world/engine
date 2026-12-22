@@ -25,7 +25,7 @@ struct SurfaceEmitter {
     uint kind;
     uint light;
     uint seal;
-    uint spare;
+    uint body;
 };
 
 layout(set = 1, binding = 3, std430) coherent buffer SurfaceCells {

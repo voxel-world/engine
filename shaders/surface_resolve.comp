@@ -22,6 +22,7 @@ const float SURFACE_SKIPPED    = -1.0;
 const float SURFACE_SLANT_LIFT = 0.06;
 const float SURFACE_EXACT_LEAST = 0.12;
 const float SURFACE_EXACT_FULL  = 0.24;
+const float SURFACE_FILL_BEHIND = 0.6;
 
 float surfaceCompressed(float light) {
     return light <= SURFACE_KNEE ? light : SURFACE_KNEE + (1.0 - exp(SURFACE_KNEE - light));
@@ -41,6 +42,16 @@ vec2 surfaceSteady(SurfacePatch patchAt, uint slot) {
         mass  += weight;
     }
     return mass > 0.0 ? light / mass : vec2(0.0);
+}
+
+vec2 surfaceOpen(SurfaceEmitter emitter, vec3 point, vec3 normal, float share) {
+    float open = max(emitterReaches(emitter, point, vec3(0.0)) - share, 0.0);
+    float lean = dot(normal, normalize(emitter.position - point + (normal * 1.0e-4)));
+    return vec2(open, open * mix(1.0, SURFACE_FILL_BEHIND, clamp(-lean, 0.0, 1.0)));
+}
+
+float surfaceFill(vec2 open) {
+    return open.x > 0.0 ? uintBitsToFloat(push.rays.z) * surfaceCompressed(open.x) * (open.y / open.x) : 0.0;
 }
 
 void main() {
@@ -67,7 +78,9 @@ void main() {
     uint listed[SURFACE_LISTED];
     uint terrain[SURFACE_LISTED];
     bool trusts  = push.tune.z <= 0.0 && (surface.rayFlags & (RAY_SWAYS | RAY_OFF_GRID)) == 0u;
+    bool fills   = push.rays.z != 0u && (surface.rayFlags & RAY_OFF_GRID) != 0u;
     float direct = 0.0;
+    vec2 open    = vec2(0.0);
     uint count   = 0u;
     for (uint at = 0u; at < SURFACE_LISTED && slot != SURFACE_NONE; ++at) {
         uint index = (surfaceCells.items[slot].lights[at >> 1u] >> ((at & 1u) * 16u)) & 0xFFFFu;
@@ -75,6 +88,9 @@ void main() {
             break;
         }
         float share = emitterReaches(surfaceEmitters.items[index], point, surface.normal);
+        if (fills) {
+            open += surfaceOpen(surfaceEmitters.items[index], point, surface.normal, share);
+        }
         if (share <= 0.0) {
             continue;
         }
@@ -85,6 +101,7 @@ void main() {
         ++count;
     }
 
+    steady     += surfaceFill(open) * around.y;
     float whole = surfaceCompressed(direct + steady);
     float ratio = SURFACE_SKIPPED;
     if (traces && whole > 0.0) {
@@ -96,22 +113,61 @@ void main() {
             VoxelRay ray = voxelRayFrom(surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w,
                                         surface.rayFlags);
             float shown  = 0.0;
+            uint done    = 0u;
             for (uint each = 0u; each < count; ++each) {
-                float exact = smoothstep(SURFACE_EXACT_LEAST, SURFACE_EXACT_FULL, shares[each] / direct);
-                shown += shares[each] * (1.0 - exact) * around.y;
-                bool sure   = (terrain[each] & ~SURFACE_SHUT) >= SURFACE_SURE_AFTER;
-                if (exact <= 0.0 || (sure && (terrain[each] & SURFACE_SHUT) != 0u)) {
+                if (((done >> each) & 1u) != 0u) {
                     continue;
                 }
-                SurfaceEmitter emitter = surfaceEmitters.items[listed[each]];
-                vec3 toward = normalize(emitter.position - point);
-                float slant = dot(surface.normal, toward);
-                vec3 from   = ray.origin + base +
-                            (surface.normal * (SURFACE_SLANT_LIFT * sqrt(max(1.0 - (slant * slant), 0.0))));
-                vec3 within = fract(noise.xyz + (float(each) * vec3(0.5, 0.25, 0.75)));
-                shown += emitterShown(emitter, within, from, surface.normal, base, ray.still, true, !sure)
-                             ? shares[each] * exact
-                             : 0.0;
+                uint body    = emitterBody(surfaceEmitters.items[listed[each]]);
+                float share  = shares[each];
+                uint near    = each;
+                uint next    = SURFACE_LISTED;
+                float nearAt = emitterApart(surfaceEmitters.items[listed[each]], point);
+                float nextAt = 0.0;
+                for (uint other = each + 1u; other < count && body != 0u; ++other) {
+                    if (emitterBody(surfaceEmitters.items[listed[other]]) != body) {
+                        continue;
+                    }
+                    done  |= 1u << other;
+                    share += shares[other];
+                    float at = emitterApart(surfaceEmitters.items[listed[other]], point);
+                    if (at < nearAt) {
+                        next   = near;
+                        nextAt = nearAt;
+                        near   = other;
+                        nearAt = at;
+                    } else if (next == SURFACE_LISTED || at < nextAt) {
+                        next   = other;
+                        nextAt = at;
+                    }
+                }
+                float exact = smoothstep(SURFACE_EXACT_LEAST, SURFACE_EXACT_FULL, share / direct);
+                shown += share * (1.0 - exact) * around.y;
+                if (exact <= 0.0) {
+                    continue;
+                }
+                vec3 within   = fract(noise.xyz + (float(each) * vec3(0.5, 0.25, 0.75)));
+                float visible = 0.0;
+                uint from     = near;
+                float part    = 1.0;
+                for (uint attempt = 0u; attempt < 2u && from != SURFACE_LISTED; ++attempt) {
+                    bool sure              = (terrain[from] & ~SURFACE_SHUT) >= SURFACE_SURE_AFTER;
+                    SurfaceEmitter emitter = surfaceEmitters.items[listed[from]];
+                    emitterOpen            = false;
+                    if (!sure || (terrain[from] & SURFACE_SHUT) == 0u) {
+                        bool wide   = emitter.kind == EMITTER_SOLID && emitterWidth(emitter) > 0.0;
+                        float slant = wide ? 0.0 : dot(surface.normal, normalize(emitter.position - point));
+                        vec3 start  = ray.origin + base +
+                                     (surface.normal * (SURFACE_SLANT_LIFT * sqrt(max(1.0 - (slant * slant), 0.0))));
+                        visible = part * emitterShown(emitter, within, start, surface.normal, base, ray.still, true, !sure);
+                    }
+                    if (emitterOpen || next == SURFACE_LISTED) {
+                        break;
+                    }
+                    part = shares[next] / (shares[near] + shares[next]);
+                    from = next;
+                }
+                shown += share * exact * visible;
             }
             shown /= direct;
             seen = shown;
