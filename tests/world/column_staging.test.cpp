@@ -1186,13 +1186,13 @@ TEST_CASE(
 
     const entity near = place_brazier(w, first, range);
     place_brazier(w, other, range);
-    w.update(0.016F);
+    w.step();
 
     REQUIRE(seeds_of(w, first).size() == 2);
     CHECK(w.system<world_grid_system>().get_placed_lights().size() == 2);
 
     w.destroy(near);
-    w.update(0.016F);
+    w.step();
 
     const auto left = seeds_of(w, first);
     REQUIRE(left.size() == 1);
@@ -1214,13 +1214,13 @@ TEST_CASE(
     REQUIRE(placed_light_column(first) != placed_light_column(moved));
 
     const entity brazier = place_brazier(w, first, 6.0F);
-    w.update(0.016F);
+    w.step();
     REQUIRE(seeds_of(w, first).size() == 1);
 
     const auto unit = static_cast<float32>(grid.world_units_per_voxel());
     w.edit<transform_component>(brazier).set_position((vec3f{moved} + vec3f{0.5F}) * unit);
     w.edit<placed_light_component>(brazier).range = 3.0F;
-    w.update(0.016F);
+    w.step();
 
     CHECK(seeds_of(w, first).empty());
     const auto held = seeds_of(w, moved);
@@ -1229,7 +1229,7 @@ TEST_CASE(
     CHECK(held[0].level == light_level_of(3.0F));
 
     w.edit<placed_light_component>(brazier).range = 0.0F;
-    w.update(0.016F);
+    w.step();
     CHECK(seeds_of(w, moved).empty());
 }
 
