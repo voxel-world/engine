@@ -130,8 +130,8 @@ light_map::light_map(
     : context_{&context}, descriptor_pool_{descriptor_pool} {
     slots_.resize(static_cast<std::size_t>(slot_count));
     images_.free_pages.reserve(atlas_pages);
-    for (uint32 page = atlas_pages; page > 0; --page) {
-        images_.free_pages.push_back(static_cast<uint16>(page - 1));
+    for (uint32 left = atlas_pages; left > 0; --left) {
+        images_.free_pages.push_back(static_cast<uint16>(left - 1));
     }
 
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {

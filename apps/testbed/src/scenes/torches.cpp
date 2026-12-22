@@ -636,12 +636,12 @@ auto torch_scene::build_crowd_() -> bool {
             x                 = (column * field_spacing_) - (((side - 1) * field_spacing_) / 2);
             z                 = (row * field_spacing_) - (((side - 1) * field_spacing_) / 2);
         } else if (torches_wanted_ > crowd_sparse) {
-            const vec2f at = crowd_place_(i, torches_wanted_);
-            x              = static_cast<int32>(std::floor(at.x));
-            z              = static_cast<int32>(std::floor(at.y));
-            within         = vec2f{
-                std::clamp(at.x - std::floor(at.x), 0.15F, 0.6F),
-                std::clamp(at.y - std::floor(at.y), 0.15F, 0.6F)
+            const vec2f spot = crowd_place_(i, torches_wanted_);
+            x                = static_cast<int32>(std::floor(spot.x));
+            z                = static_cast<int32>(std::floor(spot.y));
+            within           = vec2f{
+                std::clamp(spot.x - std::floor(spot.x), 0.15F, 0.6F),
+                std::clamp(spot.y - std::floor(spot.y), 0.15F, 0.6F)
             };
         } else {
             const float32 angle = 2.0F * math::pi * static_cast<float32>(i) /
