@@ -171,7 +171,7 @@ uint ratioShade(ivec2 pixel, bool empty, bool traces, bool onFace) {
     float ratio  = !traces || shade.all <= 0.0 ? POINT_RATIO_SKIPPED
                                                : min(shade.lit / shade.all, 1.0);
     if (ratio >= 0.0 && onFace) {
-        ratio += POINT_FACE_STRIDE * float(pointFaceOf(surface.normal, surface.rayFlags));
+        ratio = pointPacked(ratio, pointFaceOf(surface.normal, surface.rayFlags));
     }
     imageStore(pointLightOut, pixel, vec4(shade.all, ratio, 0.0, 0.0));
     return shade.rays;

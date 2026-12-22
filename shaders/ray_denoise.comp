@@ -257,14 +257,6 @@ struct PointNear {
     float count;
 };
 
-float pointOnFace(float stored, uint face) {
-    if (stored < 0.0) {
-        return -1.0;
-    }
-    float tapFace = floor(stored / POINT_FACE_STRIDE);
-    return uint(tapFace) == face ? stored - (POINT_FACE_STRIDE * tapFace) : -1.0;
-}
-
 PointNear pointNear(ivec2 pixel, uint face) {
     PointNear near = PointNear(1.0, 0.0, 0.0, 0.0);
     ivec2 odd      = (pixel - rayQuadTurn(rayFrame())) & 1;
@@ -275,7 +267,7 @@ PointNear pointNear(ivec2 pixel, uint face) {
         if (any(greaterThanEqual(step, span))) {
             continue;
         }
-        float ratio = pointOnFace(pointQuad(first + step), face);
+        float ratio = pointUnpacked(pointQuad(first + step), face);
         if (ratio < 0.0) {
             continue;
         }
@@ -300,7 +292,7 @@ PointNear pointAround(ivec2 pixel, uint face) {
         if (any(lessThan(quad, ivec2(0))) || any(greaterThanEqual(quad, ivec2(SUN_TILE_SPAN)))) {
             continue;
         }
-        float ratio = pointOnFace(pointQuad(quad), face);
+        float ratio = pointUnpacked(pointQuad(quad), face);
         if (ratio < 0.0) {
             continue;
         }
@@ -388,7 +380,7 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     if (flagged(RAYS_POINTS)) {
         uint face        = pointFaceOf(centre.normal, centre.rayFlags);
         bool tracedHere  = all(equal((pixel - rayQuadTurn(rayFrame())) & 1, ivec2(0)));
-        float pointNow   = tracedHere ? pointOnFace(pointQuad(sunQuadBelow(pixel)), face) : -1.0;
+        float pointNow   = tracedHere ? pointUnpacked(pointQuad(sunQuadBelow(pixel)), face) : -1.0;
         PointNear near   = pointNear(pixel, face);
         float pointFill  = near.count > 0.0 ? near.sum / near.count : -1.0;
         float pointTaken = pointNow >= 0.0 ? pointNow : pointFill;

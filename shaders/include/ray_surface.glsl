@@ -85,7 +85,8 @@ float planeWeight(Plane plane, ivec2 pixel, float marked) {
     return clamp(1.0 - (apart / plane.slack), 0.0, 1.0);
 }
 
-const float POINT_FACE_STRIDE = 2.0;
+const uint POINT_FACE_FIRST  = 1024u;
+const uint POINT_FACE_LEVELS = 2560u;
 
 ivec2 rayQuadTurn(uint frame) {
     return ivec2(int(((frame + 1u) >> 1u) & 1u), int(frame & 1u));
@@ -96,4 +97,19 @@ uint pointFaceOf(vec3 normal, uint rayFlags) {
     uint axis  = along.x > along.y ? (along.x > along.z ? 0u : 2u) : (along.y > along.z ? 1u : 2u);
     uint side  = (axis * 2u) + (normal[axis] > 0.0 ? 1u : 0u);
     return (rayFlags & RAY_OFF_GRID) != 0u ? side + 6u : side;
+}
+
+float pointPacked(float ratio, uint face) {
+    uint level = uint(round(clamp(ratio, 0.0, 1.0) * float(POINT_FACE_LEVELS - 1u)));
+    return unpackHalf2x16(POINT_FACE_FIRST + (face * POINT_FACE_LEVELS) + level).x;
+}
+
+float pointUnpacked(float stored, uint face) {
+    if (stored <= 0.0) {
+        return -1.0;
+    }
+    uint code = (packHalf2x16(vec2(stored, 0.0)) & 0xFFFFu) - POINT_FACE_FIRST;
+    return code / POINT_FACE_LEVELS == face
+               ? float(code % POINT_FACE_LEVELS) / float(POINT_FACE_LEVELS - 1u)
+               : -1.0;
 }

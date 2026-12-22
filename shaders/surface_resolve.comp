@@ -118,7 +118,7 @@ void main() {
         }
         ratio = clamp(surfaceCompressed((direct * seen) + steady) / whole, 0.0, 1.0);
         if (quads) {
-            ratio += POINT_FACE_STRIDE * float(pointFaceOf(surface.normal, surface.rayFlags));
+            ratio = pointPacked(ratio, pointFaceOf(surface.normal, surface.rayFlags));
         }
     }
     imageStore(surfaceLightOut, pixel, vec4(whole, ratio, 0.0, 0.0));
