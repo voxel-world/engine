@@ -74,6 +74,8 @@ bool emitterFacePoint(SurfaceEmitter emitter, vec3 within, vec3 point, vec3 norm
     vec3 spread = emitter.halfSize * fill * ((vec3(within.x, fract(within.x + within.y), within.y) * 2.0) - 1.0);
     vec3 worth  = vec3(0.0);
     vec3 aims[3] = vec3[3](spread, spread, spread);
+    bool sharp   = push.tune.z <= 0.0;
+    bool compact = all(lessThanEqual(emitter.halfSize, vec3(0.75)));
     for (int axis = 0; axis < 3; ++axis) {
         if (beyond[axis] <= 0.0) {
             continue;
@@ -81,7 +83,10 @@ bool emitterFacePoint(SurfaceEmitter emitter, vec3 within, vec3 point, vec3 norm
         float beside  = emitter.position[axis] + (side[axis] * (emitter.halfSize[axis] + 0.5));
         vec3 outside  = emitter.position + spread;
         bool shines   = false;
-        if (push.tune.z <= 0.0 && any(greaterThan(emitter.halfSize, vec3(0.75)))) {
+        if (sharp && compact) {
+            vec3 room  = emitter.halfSize * SURFACE_FACE_FILL;
+            aims[axis] = clamp(apart * (emitter.halfSize[axis] / abs(apart[axis])), -room, room);
+        } else if (sharp) {
             aims[axis]    = emitterNearest(emitter, point, normal, axis, beyond[axis]);
             outside       = emitter.position + aims[axis];
             outside[axis] = beside;
@@ -91,7 +96,9 @@ bool emitterFacePoint(SurfaceEmitter emitter, vec3 within, vec3 point, vec3 norm
         }
         outside[axis] = beside;
         if (shines || !surfaceSolid(ivec3(floor(outside)))) {
-            worth[axis] = beyond[axis] * emitter.halfSize[(axis + 1) % 3] * emitter.halfSize[(axis + 2) % 3];
+            worth[axis] = sharp && compact
+                              ? abs(apart[axis]) / emitter.halfSize[axis]
+                              : beyond[axis] * emitter.halfSize[(axis + 1) % 3] * emitter.halfSize[(axis + 2) % 3];
         }
     }
     float whole = worth.x + worth.y + worth.z;

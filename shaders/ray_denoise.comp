@@ -23,6 +23,7 @@ const float SUN_TURNED          = 0.98;
 const float SUN_TURNED_FRAMES   = 4.0;
 const float SUN_SAME_FACE       = 0.9;
 const float SUN_MOVING_FRAMES   = 3.0;
+const float SUN_SHARP_FRAMES    = 8.0;
 const float SUN_CLIP_SLACK      = 0.1;
 const float SUN_CLIP_TAPS       = 2.0;
 const float BLOCKER_LEAST       = 0.01;
@@ -354,9 +355,11 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     bool sunKept    = sunNow.y < 0.0;
     vec4 near       = flagged(RAYS_SUN) && !sunIdle ? sunNearby(pixel) : vec4(1.0, 0.0, 0.0, 0.0);
     bool offGrid    = (centre.rayFlags & RAY_OFF_GRID) != 0u;
+    bool sunSharp   = push.reach.w <= 0.0;
     bool sunMoving  = seen && !sunKept && (offGrid || history.b < 0.0 || near.w > 0.5);
-    float sunSlack  = offGrid && near.x == near.y ? 0.0 : SUN_CLIP_SLACK;
-    float sunBefore = sunMoving && near.z >= SUN_CLIP_TAPS
+    bool sunClips   = sunMoving || (sunSharp && seen && !sunKept);
+    float sunSlack  = (offGrid || sunSharp) && near.x == near.y ? 0.0 : SUN_CLIP_SLACK;
+    float sunBefore = sunClips && near.z >= SUN_CLIP_TAPS
                           ? clamp(history.r, near.x - sunSlack, near.y + sunSlack)
                           : history.r;
     bool sunTurned  = seen && !sunKept && (sunFresh || abs(sunNow.x - sunBefore) > SUN_TURNED);
@@ -367,7 +370,10 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
 
     vec2 around    = sunTurned && !sunFresh ? sunAround(pixel, sunBefore) : vec2(sunNow.x, 0.0);
     bool sunSwept  = sunFresh || around.y > 0.5;
-    float sunShare = sunSwept ? 1.0 : sunMoving ? max(share, 1.0 / SUN_MOVING_FRAMES) : share;
+    float sunShare = sunSwept    ? 1.0
+                     : sunMoving ? max(share, 1.0 / SUN_MOVING_FRAMES)
+                     : sunClips  ? max(share, 1.0 / SUN_SHARP_FRAMES)
+                                 : share;
     float sunValue = sunFresh ? sunNow.x : around.x;
     float sunTaken = sunSwept ? sunValue : sunNow.x;
     float sun      = seen ? (sunKept ? history.r : mix(sunBefore, sunTaken, sunShare)) : sunNow.x;
