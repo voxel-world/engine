@@ -102,13 +102,13 @@ torch_scene::torch_scene(
     , field_spacing_{std::max(args.integer("--torch-field", 0), 0)}
     , door_cycles_{!args.flag("--door-still")}
     , slope_turn_{args.real("--slope-turn", 0.1F)}
-    , drift_{std::max(args.real("--torch-drift", 0.0F), 0.0F)}
-    , pan_{std::max(args.real("--torch-pan", 0.0F), 0.0F)}
     , station_{args.integer("--sides-station", -1)}
     , pillars_{args.text("--sides-object").value_or("body") == "pillar"}
     , lit_floor_{args.text("--torch-floor").value_or("")}
     , torch_posts_{args.flag("--torch-posts")}
-    , torch_blocks_{torch_posts_ || args.flag("--torch-blocks")} {
+    , torch_blocks_{torch_posts_ || args.flag("--torch-blocks")}
+    , drift_{std::max(args.real("--torch-drift", 0.0F), 0.0F)}
+    , pan_{std::max(args.real("--torch-pan", 0.0F), 0.0F)} {
     if (view_ != "room" && view_ != "door" && view_ != "brazier" && view_ != "slope" &&
         view_ != "pillar" && view_ != "flank" && view_ != "carpet" && view_ != "sides") {
         throw std::runtime_error(
