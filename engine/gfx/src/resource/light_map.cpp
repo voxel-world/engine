@@ -77,12 +77,8 @@ auto atlas_corner(
 auto air_level_around(
     vec3f voxels, const std::function<std::optional<uint8>(vec3i)>& level_in_air
 ) -> float32 {
-    const vec3f at = voxels - vec3f{0.5F};
-    const vec3i low{
-        static_cast<int32>(std::floor(at.x)),
-        static_cast<int32>(std::floor(at.y)),
-        static_cast<int32>(std::floor(at.z)),
-    };
+    const vec3f at   = voxels - vec3f{0.5F};
+    const vec3i low  = math::floor_to_int(at);
     const vec3f part = at - vec3f{low};
 
     float32 sum  = 0.0F;

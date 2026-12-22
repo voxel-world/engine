@@ -199,6 +199,12 @@ inline auto floor(
     return {std::floor(v.x), std::floor(v.y), std::floor(v.z)};
 }
 
+inline auto floor_to_int(
+    const vec3f& v
+) -> vec3i {
+    return vec3i{floor(v)};
+}
+
 inline auto ceil(
     const vec3f& v
 ) -> vec3f {

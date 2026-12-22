@@ -93,9 +93,7 @@ ivec2 rayQuadTurn(uint frame) {
 }
 
 uint pointFaceOf(vec3 normal, uint rayFlags) {
-    vec3 along = abs(normal);
-    uint axis  = along.x > along.y ? (along.x > along.z ? 0u : 2u) : (along.y > along.z ? 1u : 2u);
-    uint side  = (axis * 2u) + (normal[axis] > 0.0 ? 1u : 0u);
+    uint side = faceSideOf(normal);
     return (rayFlags & RAY_OFF_GRID) != 0u ? side + 6u : side;
 }
 

@@ -3,6 +3,7 @@
 
 const float VOXEL_RAY_LIFT        = 0.02;
 const float VOXEL_RAY_LIFT_GROWTH = 2.0e-4;
+const float VOXEL_RAY_SLANT_LIFT  = 0.06;
 const float VOXEL_RAY_SNAP        = 0.04;
 const float VOXEL_RAY_AXIAL       = 0.999;
 const float VOXEL_RAY_TAU         = 6.28318530718;
@@ -22,15 +23,14 @@ struct VoxelHit {
 };
 
 VoxelRay voxelRayFrom(vec3 voxels, vec3 normal, float eyeDistance, uint rayFlags) {
-    vec3 along = abs(normal);
-    int axis   = along.x > along.y ? (along.x > along.z ? 0 : 2) : (along.y > along.z ? 1 : 2);
+    int axis = faceAxisOf(normal);
 
     vec3 at     = voxels;
     bool sways  = (rayFlags & RAY_SWAYS) != 0u;
     if (sways) {
         at -= leafSwayInGrid(voxels, ubo.light_grid.xyz, ubo.light_grid.w, ubo.wind);
     }
-    if ((rayFlags & RAY_OFF_GRID) == 0u && along[axis] > VOXEL_RAY_AXIAL) {
+    if ((rayFlags & RAY_OFF_GRID) == 0u && abs(normal[axis]) > VOXEL_RAY_AXIAL) {
         float plane = round(at[axis]);
         if (abs(at[axis] - plane) < VOXEL_RAY_SNAP) {
             at[axis] = plane;
@@ -39,6 +39,10 @@ VoxelRay voxelRayFrom(vec3 voxels, vec3 normal, float eyeDistance, uint rayFlags
 
     float lift = VOXEL_RAY_LIFT + (eyeDistance * VOXEL_RAY_LIFT_GROWTH);
     return VoxelRay(at + (normal * lift), sways ? VOXEL_RAY_NEVER : VOXEL_RAY_STILL);
+}
+
+float voxelRaySlantLift(float slant) {
+    return VOXEL_RAY_SLANT_LIFT * sqrt(max(1.0 - (slant * slant), 0.0));
 }
 
 OccupancyHit marchSwayingOccupancy(ivec3 baseChunk, vec3 origin, vec3 direction, float maxDistance,
@@ -143,19 +147,6 @@ VoxelHit traceVoxelRay(VoxelRay ray, vec3 direction, float reach) {
     }
 #endif
     return VoxelHit(hit.found, hit.distance, hit.found ? hit.level : -1);
-}
-
-bool voxelRayBlocked(VoxelRay ray, vec3 direction, float reach) {
-    OccupancyHit hit =
-        marchSwayingOccupancy(ubo.occupancy_base.xyz, ray.origin, direction, reach, ray.still);
-    if (hit.found) {
-        return true;
-    }
-#ifdef VOXEL_RAYS_MODELS
-    return traceModelRaysUntil(ray.origin, direction, reach, true) >= 0.0;
-#else
-    return false;
-#endif
 }
 
 mat3 voxelRayBasis(vec3 axis) {

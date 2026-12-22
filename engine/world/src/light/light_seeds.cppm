@@ -16,7 +16,7 @@ class light_seeds {
 public:
     auto place(entity owner, std::optional<light_seed> seed) -> void;
 
-    auto collect(vec2i column, vec3i origin, std::vector<light_seed>& out) const -> void;
+    auto collect(vec2i column, std::vector<light_seed>& out) const -> void;
 
     [[nodiscard]] auto size() const -> uint32 {
         return static_cast<uint32>(by_owner_.size());

@@ -1167,7 +1167,7 @@ auto seeds_of(
     world& w, vec3i voxel
 ) -> std::vector<light_seed> {
     std::vector<light_seed> found;
-    w.system<world_grid_system>().get_light_seeds().collect(light_seed_column(voxel), {}, found);
+    w.system<world_grid_system>().get_light_seeds().collect(light_seed_column(voxel), found);
     return found;
 }
 
@@ -1252,6 +1252,35 @@ TEST_CASE(
     CHECK(sky_at(grid, lamp_at + vec3i{1, 0, 0}) == light_field::max_level);
     CHECK(w.catalog().materials.emission()[material_ids::lamp.value] > 0);
     CHECK(w.catalog().materials.emission()[material_ids::glow.value] == 0);
+}
+
+TEST_CASE(
+    "a new loader lights the columns whose baking it cut short", "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& gs         = w.system<world_grid_system>();
+    auto& grid       = *gs.grid();
+    const vec3i roof = top_air(grid);
+    REQUIRE(sky_at(grid, roof) == light_field::max_level);
+
+    grid.fill_voxels(roof - vec3i{4, 0, 4}, roof + vec3i{4, 0, 4}, voxel{color_ids::gray[4]});
+    w.update(0.016F);
+    REQUIRE(gs.get_stats().light_baking > 0);
+    REQUIRE(sky_at(grid, roof) == light_field::max_level);
+
+    gs.set_loader(
+        std::make_unique<chunk_loader>(
+            std::make_unique<perlin_terrain_generator>(shallow_params()), jobs
+        )
+    );
+    settle_sky(w);
+
+    CHECK(gs.light_settled());
+    CHECK(sky_at(grid, roof) == 0);
 }
 
 TEST_CASE(

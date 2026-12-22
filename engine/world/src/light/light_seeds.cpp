@@ -51,14 +51,14 @@ auto light_seeds::place(
 }
 
 auto light_seeds::collect(
-    vec2i column, vec3i origin, std::vector<light_seed>& out
+    vec2i column, std::vector<light_seed>& out
 ) const -> void {
     const auto found = by_column_.find(column);
     if (found == by_column_.end()) {
         return;
     }
     for (const entry& each : found->second) {
-        out.push_back({.at = each.seed.at - origin, .level = each.seed.level});
+        out.push_back(each.seed);
     }
 }
 

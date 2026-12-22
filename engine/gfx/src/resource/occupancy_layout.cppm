@@ -168,11 +168,7 @@ template <typename BrickAt>
             origin.y + (direction.y * travelled),
             origin.z + (direction.z * travelled),
         };
-        const vec3i local{
-            static_cast<int32>(std::floor(at.x)),
-            static_cast<int32>(std::floor(at.y)),
-            static_cast<int32>(std::floor(at.z)),
-        };
+        const vec3i local = math::floor_to_int(at);
         const vec3i position{
             base_voxel.x + local.x, base_voxel.y + local.y, base_voxel.z + local.z
         };

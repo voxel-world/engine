@@ -57,6 +57,9 @@ constexpr std::array cpu_stages{
         "light_gather", [](const frame_sample& s) -> float32 { return s.render.light_gather_ms; }
     },
     stage_desc{
+        "lamp_gather", [](const frame_sample& s) -> float32 { return s.render.lamp_gather_ms; }
+    },
+    stage_desc{
         "grass_prepare", [](const frame_sample& s) -> float32 { return s.render.grass_prepare_ms; }
     },
     stage_desc{

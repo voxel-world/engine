@@ -20,7 +20,7 @@ void main() {
     }
     RaySurface surface = raySurfaceAt(pixel);
     if (!surface.present || detailFade(surface.viewDepth) <= 0.0 ||
-        !surfaceLitAt(surface.voxels + vec3(ubo.occupancy_base.xyz * 64))) {
+        !surfaceLitAt(surface.voxels + baseVoxels())) {
         return;
     }
     SurfacePatch patchAt = surfacePatchOf(surface);

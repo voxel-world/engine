@@ -86,9 +86,6 @@ public:
     ) -> void {
         light_ = std::make_unique<light_field>(std::move(sky));
     }
-    auto forget_light() -> void {
-        light_.reset();
-    }
     [[nodiscard]] auto is_lit() const -> bool {
         return light_ != nullptr;
     }

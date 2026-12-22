@@ -19,15 +19,13 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "light_field.glsl"
 
 bool sunUnderRock(RaySurface surface) {
-    vec3 face = surface.voxels + (surface.normal * 0.5) + vec3(ubo.occupancy_base.xyz * 64);
+    vec3 face = surface.voxels + (surface.normal * 0.5) + baseVoxels();
     return lightLevelAt(ivec3(floor(face))) <= 0.0;
 }
 
 bool sunTracesAll() {
     return (rayFlagsSet() & (RAYS_FRESH | RAYS_RAW | RAYS_SUN_FRESH)) != 0u;
 }
-
-const float SUN_SLANT_LIFT = 0.06;
 
 void shade(ivec2 pixel, bool traces) {
     if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
@@ -54,8 +52,7 @@ void shade(ivec2 pixel, bool traces) {
     VoxelRay ray = voxelRayFrom(
         surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w, surface.rayFlags
     );
-    float slant    = dot(surface.normal, toLight);
-    ray.origin    += surface.normal * (SUN_SLANT_LIFT * sqrt(max(1.0 - (slant * slant), 0.0)));
+    ray.origin    += surface.normal * voxelRaySlantLift(dot(surface.normal, toLight));
     vec3 direction = discDirection(toLight, push.light.w, rayNoise(pixel, rayFrame(), 0u));
     VoxelHit hit   = traceVoxelRay(ray, direction, push.reach.x);
 

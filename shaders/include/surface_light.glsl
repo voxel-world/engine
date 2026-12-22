@@ -77,6 +77,7 @@ layout(push_constant) uniform SurfaceLightPush {
 } push;
 
 #include "ray_surface.glsl"
+#include "light_kernel.glsl"
 
 const uint SURFACE_SLOT_BITS   = 19u;
 const uint SURFACE_SLOTS       = 1u << SURFACE_SLOT_BITS;
@@ -128,12 +129,6 @@ SurfaceNear surfaceNearOf(ivec3 voxel) {
 
 uint surfaceNearAt(SurfaceNear near, uint at) {
     return near.everything ? at : surfaceNearLights.words[near.first + at];
-}
-
-uint surfaceSideOf(vec3 normal) {
-    vec3 along = abs(normal);
-    uint axis  = along.x > along.y ? (along.x > along.z ? 0u : 2u) : (along.y > along.z ? 1u : 2u);
-    return (axis * 2u) + (normal[axis] > 0.0 ? 1u : 0u);
 }
 
 vec3 surfaceNormalOf(uint side) {
@@ -221,6 +216,7 @@ void surfaceClaim(SurfacePlace place, bool onScreen) {
                 surfaceCells.items[slot].around[4] = 0u;
                 for (int pair = 0; pair < 4; ++pair) {
                     surfaceCells.items[slot].lights[pair] = 0xFFFFFFFFu;
+                    surfaceCells.items[slot].seals[pair]  = 0u;
                 }
                 surfaceCells.items[slot].reached   = shown;
                 surfaceCells.items[slot].state     = surfaceFrame();
@@ -255,14 +251,7 @@ uint surfaceSealOf(uint slot, uint at) {
 }
 
 bool surfaceSolid(ivec3 voxel) {
-    return occupancyKnows(voxel >> OCCUPANCY_CHUNK_SHIFT, 0) &&
-           ((occupancyBrickAt(voxel, 0) >> occupancyBrickBit(voxel)) & 1u) != 0u;
-}
-
-vec3 surfaceWeights(float offset) {
-    float before = 0.5 - offset;
-    float after  = 0.5 + offset;
-    return vec3(0.5 * before * before, 0.75 - (offset * offset), 0.5 * after * after);
+    return occupancyNear(voxel) && occupancySolid(voxel);
 }
 
 struct SurfacePatch {
@@ -275,15 +264,15 @@ struct SurfacePatch {
 };
 
 SurfacePatch surfacePatchOf(RaySurface surface) {
-    uint side    = surfaceSideOf(surface.normal);
+    uint side    = faceSideOf(surface.normal);
     int axis     = int(side >> 1u);
     vec3 facing  = surfaceNormalOf(side);
-    vec3 air     = surface.voxels + vec3(ubo.occupancy_base.xyz * 64) + (facing * 0.5);
+    vec3 air     = surface.voxels + baseVoxels() + (facing * 0.5);
     ivec3 centre = ivec3(floor(air));
-    vec3 inside  = faceSpaceOf(air - vec3(centre) - 0.5, axis);
+    vec3 inside  = faceSpaceOf(air - vec3(centre), axis);
     bool loose   = (surface.rayFlags & RAY_OFF_GRID) != 0u;
-    return SurfacePatch(centre, faceAcrossOf(axis), faceDownOf(axis), surfaceWeights(inside.x),
-                        surfaceWeights(inside.y), side | (loose ? SURFACE_LOOSE : 0u));
+    return SurfacePatch(centre, faceAcrossOf(axis), faceDownOf(axis), tentShares(inside.x),
+                        tentShares(inside.y), side | (loose ? SURFACE_LOOSE : 0u));
 }
 
 SurfacePlace surfaceTap(SurfacePatch patchAt, int tap) {

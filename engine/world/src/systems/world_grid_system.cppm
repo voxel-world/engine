@@ -194,6 +194,7 @@ private:
     auto update_grid_stats_() -> void;
     auto light_world_(column_layer& layer) -> void;
     auto follow_light_edits_(column_layer& layer) -> void;
+    auto relight_every_column_(column_layer& layer) -> void;
     auto apply_light_bakes_(column_layer& layer) -> void;
     auto request_light_bakes_(column_layer& layer) -> void;
     [[nodiscard]] auto light_request_(column_layer& layer, vec2i coord) const

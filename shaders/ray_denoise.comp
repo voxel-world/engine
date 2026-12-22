@@ -28,7 +28,6 @@ const float SUN_CLIP_SLACK      = 0.1;
 const float SUN_CLIP_TAPS       = 2.0;
 const float BLOCKER_LEAST       = 0.01;
 const float POINT_FRAMES_LEAST  = 4.0;
-const float POINT_CLIP_SLACK    = 0.0;
 const float POINT_UNDECIDED     = 0.02;
 const float POINT_RADIUS        = 1.5;
 const float SOFT_FRAMES         = 10.0;
@@ -317,6 +316,12 @@ float pointUndecided(float point) {
     return point > POINT_UNDECIDED && point < (1.0 - POINT_UNDECIDED) ? 1.0 : 0.0;
 }
 
+float sunRadiusOf(float sun, float blocker, float unsettled, float footprint) {
+    bool undecided = sun > SUN_UNDECIDED && sun < (1.0 - SUN_UNDECIDED);
+    float penumbra = abs(blocker) * push.reach.w / max(footprint, 1.0e-4);
+    return undecided || unsettled > 0.0 ? min(penumbra + unsettled, SUN_RADIUS_MOST) : 0.0;
+}
+
 bool settles(float sun, float blocker, float frames, float viewDepth, float point) {
     if (flagged(RAYS_RAW)) {
         return false;
@@ -325,10 +330,7 @@ bool settles(float sun, float blocker, float frames, float viewDepth, float poin
         return true;
     }
     float unsettled = max(SETTLED_FRAMES - frames, 0.0);
-    bool undecided  = sun > SUN_UNDECIDED && sun < (1.0 - SUN_UNDECIDED);
-    float penumbra  = abs(blocker) * push.reach.w / max(voxelFootprint(viewDepth), 1.0e-4);
-    float sunRadius = undecided || unsettled > 0.0 ? min(penumbra + unsettled, SUN_RADIUS_MOST) : 0.0;
-    return flagged(RAYS_SUN) && sunRadius >= 0.5;
+    return flagged(RAYS_SUN) && sunRadiusOf(sun, blocker, unsettled, voxelFootprint(viewDepth)) >= 0.5;
 }
 
 bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
@@ -398,9 +400,7 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
             bounds     = pointAround(pixel, face);
             pointTaken = bounds.count > 0.0 ? bounds.sum / bounds.count : pointTaken;
         }
-        float pointBefore = bounds.count > 0.0 ? clamp(history.g, bounds.low - POINT_CLIP_SLACK,
-                                                       bounds.high + POINT_CLIP_SLACK)
-                                               : history.g;
+        float pointBefore = bounds.count > 0.0 ? clamp(history.g, bounds.low, bounds.high) : history.g;
         float pointShare = max(1.0 / (seen ? min(history.a + 1.0, push.reach.z) : 1.0),
                                1.0 / (soft ? SOFT_FRAMES : POINT_FRAMES_LEAST));
         point = !seen            ? (pointTaken >= 0.0 ? pointTaken : 1.0)
@@ -468,9 +468,7 @@ void settle(ivec2 pixel) {
     float turn      = VOXEL_RAY_TAU * fract(interleavedGradient(vec2(pixel)) +
                                        (0.6180339887 * float(rayFrame() & 255u)));
 
-    bool undecided  = own.r > SUN_UNDECIDED && own.r < (1.0 - SUN_UNDECIDED);
-    float penumbra  = abs(own.b) * push.reach.w / max(footprint, 1.0e-4);
-    float sunRadius = undecided || unsettled > 0.0 ? min(penumbra + unsettled, SUN_RADIUS_MOST) : 0.0;
+    float sunRadius = sunRadiusOf(own.r, own.b, unsettled, footprint);
 
     float sun   = flagged(RAYS_SUN) ? filtered(pixel, plane, own.r, sunRadius, turn, 0) : 1.0;
     float point = flagged(RAYS_POINTS)

@@ -2302,14 +2302,16 @@ auto renderer::render_deferred_(
 auto renderer::light_surfaces_(
     ecs::world& world, vec3f eye
 ) -> bool {
-    const vec4f grid = grid_push_();
-    surface_light_->gather(
-        world,
-        catalog_->materials.emission(),
-        point_light_set_->mirror(),
-        (eye - vec3f{grid.x, grid.y, grid.z}) * grid.w,
-        current_frame_
-    );
+    const vec4f grid             = grid_push_();
+    stats_.timing.lamp_gather_ms = measure_ms([&] {
+        surface_light_->gather(
+            world,
+            catalog_->materials.emission(),
+            point_light_set_->mirror(),
+            (eye - vec3f{grid.x, grid.y, grid.z}) * grid.w,
+            current_frame_
+        );
+    });
     if (surface_light_->get_stats().emitters == 0) {
         return false;
     }

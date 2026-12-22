@@ -387,15 +387,6 @@ auto occupancy_clipmap::touch_(
     touched_.push_back(change);
 }
 
-auto occupancy_clipmap::report_packed_(
-    const packed_change& change
-) -> void {
-    if (!packed_changes_.empty() && packed_changes_.back() == change) {
-        return;
-    }
-    packed_changes_.push_back(change);
-}
-
 auto occupancy_clipmap::update(
     ecs::world& world, const vec3f& eye, uint32 frame
 ) -> void {
@@ -406,7 +397,6 @@ auto occupancy_clipmap::update(
     current.sway_copies.clear();
     stats_.packed_frame = 0;
     stats_.pack_ms      = 0.0F;
-    packed_changes_.clear();
 
     const auto* grid = world.system<ecs::world_grid_system>().grid();
     if (grid == nullptr) {
@@ -416,13 +406,9 @@ auto occupancy_clipmap::update(
 
     units_per_voxel_ = static_cast<float32>(grid->world_units_per_voxel());
 
-    const vec3i centre_voxel{
-        static_cast<int32>(std::floor(eye.x / units_per_voxel_)),
-        static_cast<int32>(std::floor(eye.y / units_per_voxel_)),
-        static_cast<int32>(std::floor(eye.z / units_per_voxel_)),
-    };
-    centre_chunk_ = gfx::occupancy_chunk_of(centre_voxel);
-    centre_voxel_ = centre_voxel;
+    const vec3i centre_voxel = math::floor_to_int(eye / units_per_voxel_);
+    centre_chunk_            = gfx::occupancy_chunk_of(centre_voxel);
+    centre_voxel_            = centre_voxel;
 
     std::optional<std::span<const ecs::occupancy_change>> changes;
     if (grid == grid_) {
@@ -483,10 +469,9 @@ auto occupancy_clipmap::has_room_for_(
 
 auto occupancy_clipmap::stage_(
     frame_state& frame, int32 level, slot& held, ::vw::content::model_fill fill
-) -> bool {
-    const bool seen_before = held.valid && !held.hollow;
-    const int32 across     = layout::bricks_per_chunk(level);
-    const auto bytes       = ::vw::content::occupancy_brick_count(level);
+) -> void {
+    const int32 across = layout::bricks_per_chunk(level);
+    const auto bytes   = ::vw::content::occupancy_brick_count(level);
 
     const std::span<uint8> bricks{frame.mapped + staged_, bytes};
     if (fill == ::vw::content::model_fill::mixed) {
@@ -523,7 +508,6 @@ auto occupancy_clipmap::stage_(
         fill == ::vw::content::model_fill::air
     );
     ++stats_.packed_frame;
-    return seen_before || fill != ::vw::content::model_fill::air;
 }
 
 auto occupancy_clipmap::stage_sway_(
@@ -553,25 +537,6 @@ auto occupancy_clipmap::stage_sway_(
     staged_ += bytes;
 }
 
-auto occupancy_clipmap::known_below_(
-    vec3i chunk, int32 level
-) const -> uint8 {
-    uint8 known = 0;
-    for (int32 finer = 0; finer < level; ++finer) {
-        const auto& state = levels_[static_cast<std::size_t>(finer)];
-        if (!gfx::occupancy_window_holds(chunk, state.origin, finer)) {
-            continue;
-        }
-        const slot& held = state.slots[static_cast<std::size_t>(
-            gfx::occupancy_slot_index(gfx::occupancy_slot_of(chunk, finer), finer)
-        )];
-        if (held.assigned && held.chunk == chunk && held.valid && !held.hollow) {
-            known |= static_cast<uint8>(1U << finer);
-        }
-    }
-    return known;
-}
-
 auto occupancy_clipmap::pack_queued_(
     const ecs::world_grid& grid, frame_budget& budget, frame_state& frame
 ) -> void {
@@ -591,7 +556,6 @@ auto occupancy_clipmap::pack_queued_(
         const ecs::occupancy_change change = touched_[touched_head_++];
         const vec3i chunk                  = change.chunk;
         coarsest_slot_(chunk).touched      = false;
-        report_packed_({.change = change});
 
         const auto fill = read_chunk_(grid, chunk);
         for (int32 level = 0; level < layout::level_count; ++level) {
@@ -634,13 +598,7 @@ auto occupancy_clipmap::pack_queued_(
             held.queued       = false;
 
             const auto fill = read_chunk_(grid, held.chunk);
-            if (stage_(frame, level, held, fill)) {
-                report_packed_({
-                    .change      = {.chunk = held.chunk},
-                    .level       = level,
-                    .known_below = known_below_(held.chunk, level),
-                });
-            }
+            stage_(frame, level, held, fill);
 
             slice.done_one();
             out_of_budget = fill == ::vw::content::model_fill::mixed && slice.exhausted();

@@ -47,7 +47,7 @@ float bouncedAt(vec3 point, vec3 normal, vec3 base, bool onScreen, vec2 toward) 
     }
     vec3 facing            = vec3(0.0);
     facing[hit.entryAxis]  = along[hit.entryAxis] > 0.0 ? -1.0 : 1.0;
-    SurfacePlace place     = SurfacePlace(hit.voxel + ivec3(facing), surfaceSideOf(facing));
+    SurfacePlace place     = SurfacePlace(hit.voxel + ivec3(facing), faceSideOf(facing));
     uint slot              = surfaceFind(place);
     if (onScreen) {
         surfaceClaim(place, false);
@@ -192,7 +192,7 @@ void main() {
     randomState  = surfaceMixed(slot ^ (push.extent.z * 0x9E3779B9u));
     vec3 normal  = surfaceNormalOf(place.side);
     int axis     = int((place.side & 7u) >> 1u);
-    vec3 base    = vec3(ubo.occupancy_base.xyz * 64);
+    vec3 base    = baseVoxels();
     vec3 centre  = vec3(place.cell) + 0.5;
     uint turnOf  = surfaceMixed(slot);
     uint passed  = (state >> 16u) >= SURFACE_SETTLED ? push.extent.z / SURFACE_REST : push.extent.z;

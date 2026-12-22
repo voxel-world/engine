@@ -15,13 +15,13 @@ layout(location = 9) centroid in vec3 fragGridPos;
 
 #define OCCUPANCY_SET 5
 #include "occupancy.glsl"
+#include "voxel_ray_zone.glsl"
+#include "light_kernel.glsl"
 
 const uint FLAT_ONLY     = 1u << 8u;
 const uint FACE_SHIFT    = 9u;
 const uint STATE_SHIFT   = 12u;
 const uint MATERIAL_SHIFT = 18u;
-const vec3 CORNER_REACH = vec3(416.0, 480.0, 416.0);
-const vec3 CORNER_FADE  = vec3(32.0, 16.0, 32.0);
 
 float bitShare(uint bits, uint bit) {
     return (bits & bit) != 0u ? 1.0 : 0.0;
@@ -43,12 +43,6 @@ float cornersAcross(uint around, vec2 at) {
     float c01 = cornerLevel(minusU, plusV, bitShare(around, 0x40u));
 
     return mix(mix(c00, c10, at.x), mix(c01, c11, at.x), at.y) * (1.0 / 3.0);
-}
-
-vec3 tentShares(float at) {
-    float below = 0.5 * (1.0 - at) * (1.0 - at);
-    float above = 0.5 * at * at;
-    return vec3(below, 1.0 - below - above, above);
 }
 
 float rowOf(uint around, uint row, vec3 across) {
@@ -98,7 +92,7 @@ vec3 cornersFromOccupancy() {
     }
 
     vec3 fromEye = abs(fragGridPos - ubo.occupancy_eye.xyz);
-    vec3 fading  = smoothstep(CORNER_REACH - CORNER_FADE, CORNER_REACH, fromEye);
+    vec3 fading  = smoothstep(VOXEL_RAY_REACH - VOXEL_RAY_FADE, VOXEL_RAY_REACH, fromEye);
     float weight = 1.0 - max(fading.x, max(fading.y, fading.z));
     if (weight <= 0.0) {
         return vec3(0.0);

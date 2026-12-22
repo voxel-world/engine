@@ -17,16 +17,6 @@ import vulkan;
 
 export namespace vw::gfx {
 
-struct packed_change {
-    static constexpr int32 every_level = -1;
-
-    ecs::occupancy_change change;
-    int32 level       = every_level;
-    uint8 known_below = 0;
-
-    auto operator==(const packed_change&) const -> bool = default;
-};
-
 struct occupancy_params {
     alignas(16) std::array<vec4<int32>, gfx::occupancy_clipmap_layout::level_count> origin;
     alignas(16) std::array<vec4<uint32>, 96> valid;
@@ -95,10 +85,6 @@ public:
         return centre_voxel_;
     }
 
-    [[nodiscard]] auto packed_changes() const -> std::span<const packed_change> {
-        return packed_changes_;
-    }
-
 private:
     static constexpr vk::DeviceSize staging_bytes = vk::DeviceSize{2} << 20;
     static constexpr float32 pack_budget_ms       = 0.15F;
@@ -156,10 +142,8 @@ private:
     [[nodiscard]] auto read_chunk_(const ecs::world_grid& grid, vec3i chunk)
         -> ::vw::content::model_fill;
     auto stage_(frame_state& frame, int32 level, slot& held, ::vw::content::model_fill fill)
-        -> bool;
+        -> void;
     auto stage_sway_(frame_state& frame, const slot& held, ::vw::content::model_fill fill) -> void;
-    auto report_packed_(const packed_change& change) -> void;
-    [[nodiscard]] auto known_below_(vec3i chunk, int32 level) const -> uint8;
     [[nodiscard]] auto has_room_for_(int32 level) const -> bool;
     [[nodiscard]] auto coarsest_slot_(vec3i chunk) -> slot&;
     auto write_params_(frame_state& frame) -> void;
@@ -181,7 +165,6 @@ private:
     float32 units_per_voxel_     = 1.0F;
     vec3i centre_chunk_{};
     vec3i centre_voxel_{};
-    std::vector<packed_change> packed_changes_;
 
     std::vector<ecs::occupancy_change> touched_;
     std::size_t touched_head_ = 0;

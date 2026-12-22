@@ -155,12 +155,6 @@ public:
     [[nodiscard]] auto get_stats() const -> const model_ray_stats& {
         return stats_;
     }
-    [[nodiscard]] auto get_entries() const -> std::span<const model_ray_entry> {
-        return entries_;
-    }
-    [[nodiscard]] auto get_light_lists() const -> const model_ray_light_lists& {
-        return lists_;
-    }
 
 private:
     struct frame_buffers {

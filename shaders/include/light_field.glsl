@@ -1,7 +1,3 @@
-#ifndef LIGHT_FIELD_SET
-#define LIGHT_FIELD_SET 6
-#endif
-
 #include "light_kernel.glsl"
 
 layout(set = LIGHT_FIELD_SET, binding = 0) uniform usampler3D skyTable;
@@ -55,9 +51,8 @@ float lightBlended(uint entry, ivec3 low, vec3 blend) {
 }
 
 bool lightOnGridFace(vec3 face, vec3 normal, out int axis) {
-    vec3 along = abs(normal);
-    axis       = along.x > along.y ? (along.x > along.z ? 0 : 2) : (along.y > along.z ? 1 : 2);
-    return along[axis] > 1.0 - LIGHT_FIELD_SNAP && abs(fract(face[axis]) - 0.5) < LIGHT_FIELD_SNAP;
+    axis = faceAxisOf(normal);
+    return abs(normal[axis]) > 1.0 - LIGHT_FIELD_SNAP && abs(fract(face[axis]) - 0.5) < LIGHT_FIELD_SNAP;
 }
 
 const uint LIGHT_OPEN_ENTRY = 16u;
@@ -99,16 +94,15 @@ float lightFieldOnFace(vec3 face, int axis) {
     }
 
     uint open = 0xFFFFu;
-#ifdef LIGHT_FIELD_AIR_ONLY
     bool oneChunk = all(equal(first >> 6, last >> 6));
     if (oneChunk) {
-        if (lightFieldKnows(front)) {
+        if (occupancyNear(front)) {
             open = ~occupancyWindow(first, across, down, faceDepthOf(front, axis), axis) & 0xFFFFu;
         }
     } else {
         for (int tap = 0; tap < 16; ++tap) {
             ivec3 voxel = first + (across * (tap & 3)) + (down * (tap >> 2));
-            bool solid  = lightFieldKnows(voxel) && lightFieldSolid(voxel);
+            bool solid  = occupancyNear(voxel) && occupancySolid(voxel);
             open &= solid ? ~(1u << uint(tap)) : 0xFFFFu;
         }
     }
@@ -118,9 +112,6 @@ float lightFieldOnFace(vec3 face, int axis) {
         reach |= ((reach & 0x7777u) << 1u) | ((reach & 0xEEEEu) >> 1u) | (reach << 4u) | (reach >> 4u);
         reach &= open;
     }
-#else
-    uint reach = open;
-#endif
 
     float level = 0.0;
     float mass  = 0.0;
@@ -156,7 +147,7 @@ float lightFieldOnFace(vec3 face, int axis) {
 }
 
 float lightField(vec3 fromBase, vec3 normal) {
-    vec3 face  = fromBase + (normal * 0.5) + vec3(ubo.occupancy_base.xyz * 64);
+    vec3 face  = fromBase + (normal * 0.5) + baseVoxels();
     int axis   = 0;
     if (lightOnGridFace(face, normal, axis)) {
         return lightFieldOnFace(face, axis);
@@ -172,31 +163,26 @@ float lightField(vec3 fromBase, vec3 normal) {
     bool onePage  = all(equal(low >> 3, high >> 3));
     uint entry    = inWindow ? lightEntryAt(low) : 0u;
 
-#ifdef LIGHT_FIELD_AIR_ONLY
     ivec3 front   = ivec3(floor(face));
     bool oneChunk = all(equal(low >> 6, (low + 1) >> 6));
-    bool knowsLow = lightFieldKnows(low);
+    bool knowsLow = occupancyNear(low);
 
     uint open     = 0u;
     uint weighted = 0u;
     for (int corner = 0; corner < 8; ++corner) {
         ivec3 step  = ivec3(corner & 1, (corner >> 1) & 1, corner >> 2);
         ivec3 voxel = low + step;
-        bool solid  = (oneChunk ? knowsLow : lightFieldKnows(voxel)) && lightFieldSolid(voxel);
+        bool solid  = (oneChunk ? knowsLow : occupancyNear(voxel)) && occupancySolid(voxel);
         open |= solid ? 0u : (1u << uint(corner));
         vec3 weights = mix(1.0 - blend, blend, vec3(step));
         weighted |= (weights.x * weights.y * weights.z) > 0.0 ? (1u << uint(corner)) : 0u;
     }
     bool allAir = (open & weighted) == weighted;
-#else
-    bool allAir = true;
-#endif
 
     if (inWindow && onePage && allAir) {
         return lightBlended(entry, low, blend);
     }
 
-#ifdef LIGHT_FIELD_AIR_ONLY
     ivec3 own    = clamp(front - low, ivec3(0), ivec3(1));
     uint ownBit  = 1u << uint(own.x | (own.y << 1) | (own.z << 2));
     uint reach   = (open & ownBit) != 0u ? ownBit : open;
@@ -205,7 +191,6 @@ float lightField(vec3 fromBase, vec3 normal) {
                  ((reach & 0xCCu) >> 2u) | ((reach & 0x0Fu) << 4u) | ((reach & 0xF0u) >> 4u);
         reach &= open;
     }
-#endif
 
     float level = 0.0;
     float mass  = 0.0;
@@ -220,9 +205,7 @@ float lightField(vec3 fromBase, vec3 normal) {
         float found = !inWindow  ? lightLevelAt(voxel)
                     : onePage    ? lightLevelOf(entry, voxel)
                                  : lightLevelOf(lightEntryAt(voxel), voxel);
-#ifdef LIGHT_FIELD_AIR_ONLY
         weight = ((reach >> uint(corner)) & 1u) != 0u ? weight : 0.0;
-#endif
         level += found * weight;
         mass   += weight;
     }

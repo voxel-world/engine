@@ -1,4 +1,3 @@
-const int OCCUPANCY_LEVELS       = 3;
 const int OCCUPANCY_CHUNK_SHIFT  = 6;
 const float OCCUPANCY_CHUNK      = 64.0;
 const ivec3 OCCUPANCY_FINE_MASK  = ivec3(511, 511, 511);
@@ -96,11 +95,29 @@ uint occupancyBrickBit(ivec3 cell) {
     return uint((cell.x & 1) | ((cell.y & 1) << 1) | ((cell.z & 1) << 2));
 }
 
+bool occupancyNear(ivec3 voxel) {
+    return occupancyKnows(voxel >> OCCUPANCY_CHUNK_SHIFT, 0);
+}
+
+bool occupancySolid(ivec3 voxel) {
+    return ((occupancyBrickAt(voxel, 0) >> occupancyBrickBit(voxel)) & 1u) != 0u;
+}
+
 struct OccupancyBricks {
     uint packed;
     uint parityU;
     uint parityV;
 };
+
+int faceAxisOf(vec3 normal) {
+    vec3 along = abs(normal);
+    return along.x > along.y ? (along.x > along.z ? 0 : 2) : (along.y > along.z ? 1 : 2);
+}
+
+uint faceSideOf(vec3 normal) {
+    int axis = faceAxisOf(normal);
+    return (uint(axis) * 2u) + (normal[axis] > 0.0 ? 1u : 0u);
+}
 
 ivec3 faceAcrossOf(int axis) {
     return axis == 0 ? ivec3(0, 1, 0) : (axis == 1 ? ivec3(0, 0, 1) : ivec3(1, 0, 0));

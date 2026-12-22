@@ -106,7 +106,7 @@
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
 | 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays` (`eGeneral`, выборка), 7 точечные огни `lighting_inputs::point` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight`, `pointLight` |
-| 2 | `occupancy_clipmap::get_descriptor_set` кадра (`lighting_sets::occupancy`) | `occupancy.glsl` с `OCCUPANCY_SET 2`; `lightFieldSolid` |
+| 2 | `occupancy_clipmap::get_descriptor_set` кадра (`lighting_sets::occupancy`) | `occupancy.glsl` с `OCCUPANCY_SET 2`; `occupancySolid` |
 | 3 | набор пятен (`renderer::light_sets_`) | `world_lighting.glsl`, `blob_clusters.glsl` |
 | 4 | `light_map::get_set` | `skyTable`, `skyAtlas` (`light_field.glsl` с `LIGHT_FIELD_SET 4`) |
 | push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — посчитаны ли лучи солнца в этом кадре (бит 0; остальные свободны; `trace_rays_` ↔ `LIGHT_SUN_RAYS`), `extent.w` — накоплена ли доля видимости огней вместе с солнцем (бит 0, `points_denoised` ↔ `POINTS_DENOISED`), `rays.xyz` не используются (0), `rays.w` > 0,5 — точечные огни посчитаны в этом кадре | `LightingPush` |
@@ -151,7 +151,7 @@
 | сырая тень | `R16G16Sfloat`, полный кадр | r — видимость диска (0/1), g — расстояние до заслона в вокселях, 0 — заслона нет; g = −2 (`RAY_SUN_SKIPPED`) — пиксель квадрата 2×2 без луча в этом кадре, тень восстанавливает накопление по трассированным соседям |
 | история ×2 | `R16G16B16A16Sfloat` | r — тень, g — 1 (не используется), b — расстояние до заслона, a — длина истории в кадрах |
 | глубина истории ×2 | `R16Sfloat` | глубина вида пикселя со знаком (`markedDepth`): минус — поверхность модели (`RAY_OFF_GRID`), 0 — небо. История и фильтр не смешивают модель с миром (`sameKind`), иначе стопа персонажа оставляет на земле затухающий след |
-| итог | `R8Unorm` | r — тень; читает `lighting.comp` (`rayLight`) |
+| итог | `R8G8Unorm` | r — тень, g — видимость огней; читает `lighting.comp` (`rayLight`) |
 
 - **Менять вместе:** номера привязок и форматы целей — `voxel_rays.cppm/.cpp` ↔
   `ray_frame.glsl`; `voxel_rays_push` и `ray_flags` ↔ `RayPush` и `RAYS_*`; сетка квадратов `ray_quads_of` и
@@ -176,7 +176,7 @@
   трассировки хранит `sun_traced_toward_`): тень и блокер берутся из луча, длина истории — не
   больше 4 кадров.
   Тень, разошедшаяся с историей больше чем на 0,98, укорачивает её до 4 кадров. Если с
-  историей пикселя разошлись не меньше двух третей трассированных лучей окна 3×3 (не меньше
+  историей пикселя разошлись не меньше двух третей трассированных лучей окна 3×3 квадрата, то есть до 5×5 пикселей (не меньше
   трёх, `sunAround`), тень и блокер заменяются: тень — средним окна, блокер — этим кадром.
 - Слоты истории чередует `voxel_rays::advance`; `renderer::rays_fresh_`
   поднимается после изменения размера, прямого прохода и кадра без лучей.

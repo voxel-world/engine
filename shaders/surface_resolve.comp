@@ -18,7 +18,6 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "surface_emitters.glsl"
 
 const float SURFACE_SKIPPED    = -1.0;
-const float SURFACE_SLANT_LIFT = 0.06;
 const float SURFACE_EXACT_LEAST = 0.12;
 const float SURFACE_EXACT_FULL  = 0.24;
 const float SURFACE_SAME_FACE   = 0.999;
@@ -54,13 +53,13 @@ float surfaceFill(vec2 open) {
 
 float shade(ivec2 pixel, RaySurface surface, bool traces) {
     if (!surface.present || detailFade(surface.viewDepth) <= 0.0 ||
-        !surfaceLitAt(surface.voxels + vec3(ubo.occupancy_base.xyz * 64))) {
+        !surfaceLitAt(surface.voxels + baseVoxels())) {
         imageStore(surfaceLightOut, pixel, vec4(0.0, SURFACE_SKIPPED, 0.0, 0.0));
         return SURFACE_SKIPPED;
     }
 
     bool quads           = push.rays.x != 0u;
-    vec3 base            = vec3(ubo.occupancy_base.xyz * 64);
+    vec3 base            = baseVoxels();
     vec3 point           = surface.voxels + base;
     SurfacePatch patchAt = surfacePatchOf(surface);
     uint slot            = surfaceFind(SurfacePlace(patchAt.centre, patchAt.side));
@@ -154,7 +153,7 @@ float shade(ivec2 pixel, RaySurface surface, bool traces) {
                         bool wide   = emitter.kind == EMITTER_SOLID && emitterWidth(emitter) > 0.0;
                         float slant = wide ? 0.0 : dot(surface.normal, normalize(emitter.position - point));
                         vec3 start  = ray.origin + base +
-                                     (surface.normal * (SURFACE_SLANT_LIFT * sqrt(max(1.0 - (slant * slant), 0.0))));
+                                     (surface.normal * voxelRaySlantLift(slant));
                         visible = part * emitterShown(emitter, within, start, surface.normal, base, ray.still, true, !sure);
                     }
                     if (emitterOpen || next == SURFACE_LISTED) {

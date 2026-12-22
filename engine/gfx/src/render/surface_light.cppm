@@ -231,8 +231,8 @@ public:
 
 private:
     struct held_chunk {
-        uint64 revision = 0;
-        uint64 seen     = 0;
+        uint64 version = 0;
+        uint64 seen    = 0;
         std::vector<gpu_surface_emitter> emitters;
     };
 

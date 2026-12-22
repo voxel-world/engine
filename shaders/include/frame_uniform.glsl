@@ -73,6 +73,10 @@ const uint SKIPS_SKY_LIGHT    = 1u << 1u;
 const uint SKIPS_POINT_LIGHTS = 1u << 2u;
 const uint SKIPS_BLOB_SHADOWS = 1u << 3u;
 
+vec3 baseVoxels() {
+    return vec3(ubo.occupancy_base.xyz * 64);
+}
+
 float detailFade(float viewDepth) {
     if (viewDepth <= ubo.fog.detail_near) {
         return 1.0;

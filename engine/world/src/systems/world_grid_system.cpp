@@ -83,6 +83,7 @@ auto world_grid_system::set_loader(
     if (columns_.loader) {
         columns_.baker   = std::make_unique<light_baker>(columns_.loader->executor());
         columns_.relight = {};
+        relight_every_column_(columns_);
     }
 }
 
@@ -815,6 +816,19 @@ auto world_grid_system::light_world_(
     stats_.light_relit = layer.relight.run(*layer.grid, light_settings_);
 }
 
+auto world_grid_system::relight_every_column_(
+    column_layer& layer
+) -> void {
+    if (layer.grid == nullptr) {
+        return;
+    }
+    layer.active_columns.for_each([&](vec2i coord) {
+        if (layer.grid->has_column(coord)) {
+            layer.unlit_columns.insert(coord);
+        }
+    });
+}
+
 auto world_grid_system::follow_light_edits_(
     column_layer& layer
 ) -> void {
@@ -834,11 +848,7 @@ auto world_grid_system::follow_light_edits_(
 
     if (!changes) {
         layer.relight.clear();
-        layer.active_columns.for_each([&](vec2i coord) {
-            if (layer.grid->has_column(coord)) {
-                layer.unlit_columns.insert(coord);
-            }
-        });
+        relight_every_column_(layer);
         return;
     }
 

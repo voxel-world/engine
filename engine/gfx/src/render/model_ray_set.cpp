@@ -532,8 +532,8 @@ auto model_ray_set::reserve_(
         return;
     }
 
-    held.node_capacity  = std::max({held.node_capacity, nodes, first_capacity * 2});
-    held.model_capacity = std::max({held.model_capacity, models, first_capacity});
+    held.node_capacity  = std::max(held.node_capacity, first_capacity * 2);
+    held.model_capacity = std::max(held.model_capacity, first_capacity);
     while (held.node_capacity < nodes) {
         held.node_capacity *= 2;
     }
@@ -564,8 +564,8 @@ auto model_ray_set::reserve_lights_(
         return;
     }
 
-    held.span_capacity = std::max({held.span_capacity, spans, first_capacity});
-    held.box_capacity  = std::max({held.box_capacity, boxes, first_capacity});
+    held.span_capacity = std::max(held.span_capacity, first_capacity);
+    held.box_capacity  = std::max(held.box_capacity, first_capacity);
     while (held.span_capacity < spans) {
         held.span_capacity *= 2;
     }

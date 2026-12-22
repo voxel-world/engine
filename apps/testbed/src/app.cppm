@@ -16,8 +16,6 @@ import :scene;
 
 export namespace vw::testbed {
 
-inline constexpr float32 round_reach = 0.8f;
-
 enum class edit_tool : int32 {
     none = 0,
     place,

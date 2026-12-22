@@ -25,8 +25,6 @@ layout(std430, set = MODEL_RAYS_SET, binding = 1) readonly buffer ModelRays {
     ModelRay items[];
 } modelRays;
 
-uint modelRaySkip = 0u;
-
 
 vec3 modelRayInverse(vec3 d) {
     vec3 far = mix(vec3(MODEL_RAY_FAR), vec3(-MODEL_RAY_FAR), lessThan(d, vec3(0.0)));
@@ -107,9 +105,6 @@ float traceModelRaysUntil(vec3 origin, vec3 direction, float reach, bool anyHit)
         }
         at = skip;
         for (uint i = node.first; i < node.first + models; ++i) {
-            if (modelRaySkip != 0u && modelRays.items[i].volume.z == modelRaySkip) {
-                continue;
-            }
             float hit = traceModelVolume(modelRays.items[i], origin, direction, best);
             if (hit >= 0.0 && hit < best) {
                 best  = hit;

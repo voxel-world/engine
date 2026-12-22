@@ -82,13 +82,9 @@ auto merge_point_lights(
     for (uint32 index = 0; index < candidates.size(); ++index) {
         const point_light_candidate& light = candidates[index];
         const gpu_point_light& drawn       = shaped[index];
-        const vec3i home{
-            static_cast<int32>(std::floor(drawn.position.x / cell)),
-            static_cast<int32>(std::floor(drawn.position.y / cell)),
-            static_cast<int32>(std::floor(drawn.position.z / cell)),
-        };
-        const vec3f low           = drawn.position - drawn.half_size;
-        const vec3f high          = drawn.position + drawn.half_size;
+        const vec3i home                   = math::floor_to_int(drawn.position / cell);
+        const vec3f low                    = drawn.position - drawn.half_size;
+        const vec3f high                   = drawn.position + drawn.half_size;
         const auto [at, new_cell] = cells.try_emplace(home, static_cast<uint32>(kept.size()));
         if (new_cell) {
             kept.push_back(light);
@@ -183,6 +179,9 @@ auto point_light_set::update(
 ) -> void {
     const ecs::world_grid* grid = world.system<ecs::world_grid_system>().grid();
     if (grid == nullptr) {
+        records_.clear();
+        previous_.clear();
+        stats_ = {};
         return;
     }
     const float32 per_unit = 1.0F / static_cast<float32>(grid->world_units_per_voxel());

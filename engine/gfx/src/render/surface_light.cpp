@@ -63,6 +63,17 @@ auto mixed(
     return value ^ (value >> 32U);
 }
 
+auto version_of(
+    const ::vw::content::chunk_volume& volume
+) -> uint64 {
+    const auto view = volume.read_voxels();
+    if (!view.valid()) {
+        return 0;
+    }
+    const auto owner = std::hash<::vw::content::model_id>{}(volume.voxel_resource().id());
+    return mixed(owner, view.revision()) | 1U;
+}
+
 auto revisions_around(
     const ecs::world_grid& grid, vec3i chunk
 ) -> uint64 {
@@ -73,8 +84,7 @@ auto revisions_around(
                 const auto* placed = grid.find_chunk(chunk + vec3i{x, y, z});
                 uint64 revision    = 0;
                 if (placed != nullptr && placed->get_volume() != nullptr) {
-                    const auto view = placed->get_volume()->read_voxels();
-                    revision        = view.valid() ? view.revision() + 1 : 0;
+                    revision = version_of(*placed->get_volume());
                 }
                 held = mixed(held, revision);
             }
@@ -86,12 +96,7 @@ auto revisions_around(
 auto near_tile_of(
     vec3f voxel
 ) -> vec3i {
-    constexpr auto side = static_cast<float32>(surface_near_lights::side);
-    return {
-        static_cast<int32>(std::floor(voxel.x / side)),
-        static_cast<int32>(std::floor(voxel.y / side)),
-        static_cast<int32>(std::floor(voxel.z / side)),
-    };
+    return math::floor_to_int(voxel / static_cast<float32>(surface_near_lights::side));
 }
 
 auto near_window_low(
@@ -178,10 +183,7 @@ auto surface_lit_tiles::build(
 auto surface_lit_tiles::tile_of_(
     vec3f voxel
 ) -> vec3i {
-    const auto tile = [](float32 at) -> int32 {
-        return static_cast<int32>(std::floor(at / static_cast<float32>(side)));
-    };
-    return {tile(voxel.x), tile(voxel.y), tile(voxel.z)};
+    return math::floor_to_int(voxel / static_cast<float32>(side));
 }
 
 auto surface_lit_tiles::holds(
@@ -683,15 +685,11 @@ auto surface_light::gather(
 
     if (grid != nullptr) {
         constexpr int32 side = ::vw::content::voxel_occupancy::side;
-        const vec3i centre{
-            static_cast<int32>(std::floor(eye_voxels.x / static_cast<float32>(side))),
-            static_cast<int32>(std::floor(eye_voxels.y / static_cast<float32>(side))),
-            static_cast<int32>(std::floor(eye_voxels.z / static_cast<float32>(side))),
-        };
+        const vec3i centre   = math::floor_to_int(eye_voxels / static_cast<float32>(side));
         for (int32 z = -chunks_across; z <= chunks_across; ++z) {
             for (int32 x = -chunks_across; x <= chunks_across; ++x) {
                 seeds_.clear();
-                system.get_light_seeds().collect({centre.x + x, centre.z + z}, {}, seeds_);
+                system.get_light_seeds().collect({centre.x + x, centre.z + z}, seeds_);
                 for (const ecs::light_seed& seed : seeds_) {
                     gathered_.push_back({
                         .position  = vec3f{seed.at} + vec3f{0.5F},
@@ -712,9 +710,9 @@ auto surface_light::gather(
                     }
                     held_chunk& held = chunks_[at];
                     held.seen        = turn_;
-                    if (held.revision != view.revision() + 1) {
-                        held.revision = view.revision() + 1;
-                        reshaped      = true;
+                    if (const uint64 now = version_of(*placed->get_volume()); held.version != now) {
+                        held.version = now;
+                        reshaped     = true;
                         held.emitters.clear();
                         found_.clear();
                         ::vw::content::collect_emitters(view, emission, found_);
@@ -767,11 +765,7 @@ auto surface_light::gather(
         around_.clear();
         constexpr auto side = static_cast<float32>(::vw::content::voxel_occupancy::side);
         for (gpu_surface_emitter& each : gathered_) {
-            const vec3i chunk{
-                static_cast<int32>(std::floor(each.position.x / side)),
-                static_cast<int32>(std::floor(each.position.y / side)),
-                static_cast<int32>(std::floor(each.position.z / side)),
-            };
+            const vec3i chunk         = math::floor_to_int(each.position / side);
             const auto [known, fresh] = around_.try_emplace(chunk, 0);
             if (fresh) {
                 known->second = revisions_around(*grid, chunk);
@@ -783,6 +777,11 @@ auto surface_light::gather(
     before_         = gathered_;
     count_          = static_cast<uint32>(gathered_.size());
     stats_.emitters = count_;
+    if (count_ == 0) {
+        stats_.cells   = 0;
+        stats_.rays    = 0;
+        stats_.refused = 0;
+    }
     if (count_ > 0) {
         emitters_[frame_slot]->copy_from_vector(gathered_);
         const bool everywhere = settings_.bounce > 0.0F;
@@ -891,6 +890,17 @@ auto surface_light::record(
         counters_->get_buffer(),
         readback_[frame_slot]->get_buffer(),
         vk::BufferCopy{.srcOffset = 0, .dstOffset = 0, .size = counter_size}
+    );
+    cmd.pipelineBarrier(
+        transfer,
+        vk::PipelineStageFlagBits::eHost,
+        {},
+        vk::MemoryBarrier{
+            .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
+            .dstAccessMask = vk::AccessFlagBits::eHostRead,
+        },
+        nullptr,
+        nullptr
     );
     written_[frame_slot] = true;
 }
