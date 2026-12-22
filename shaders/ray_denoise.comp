@@ -353,9 +353,11 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
 
     bool sunKept    = sunNow.y < 0.0;
     vec4 near       = flagged(RAYS_SUN) && !sunIdle ? sunNearby(pixel) : vec4(1.0, 0.0, 0.0, 0.0);
-    bool sunMoving  = seen && !sunKept && (history.b < 0.0 || near.w > 0.5);
+    bool offGrid    = (centre.rayFlags & RAY_OFF_GRID) != 0u;
+    bool sunMoving  = seen && !sunKept && (offGrid || history.b < 0.0 || near.w > 0.5);
+    float sunSlack  = offGrid && near.x == near.y ? 0.0 : SUN_CLIP_SLACK;
     float sunBefore = sunMoving && near.z >= SUN_CLIP_TAPS
-                          ? clamp(history.r, near.x - SUN_CLIP_SLACK, near.y + SUN_CLIP_SLACK)
+                          ? clamp(history.r, near.x - sunSlack, near.y + sunSlack)
                           : history.r;
     bool sunTurned  = seen && !sunKept && (sunFresh || abs(sunNow.x - sunBefore) > SUN_TURNED);
 
