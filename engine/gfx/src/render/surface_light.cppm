@@ -19,7 +19,7 @@ import vulkan;
 export namespace vw::gfx {
 
 inline constexpr uint32 surface_cell_slots       = 1U << 19U;
-inline constexpr uint32 surface_cell_bytes       = 76;
+inline constexpr uint32 surface_cell_bytes       = 100;
 inline constexpr uint32 surface_emitter_capacity = 1024;
 inline constexpr int32 surface_emitter_side      = 8;
 
@@ -32,7 +32,8 @@ struct gpu_surface_emitter {
     float32 power             = 1.0F;
     surface_emitter_kind kind = surface_emitter_kind::solid;
     uint32 light              = 0;
-    vec2<uint32> spare{};
+    uint32 seal               = 0;
+    uint32 spare              = 0;
 };
 
 static_assert(offsetof(gpu_surface_emitter, range) == 12);
@@ -40,6 +41,7 @@ static_assert(offsetof(gpu_surface_emitter, half_size) == 16);
 static_assert(offsetof(gpu_surface_emitter, power) == 28);
 static_assert(offsetof(gpu_surface_emitter, kind) == 32);
 static_assert(offsetof(gpu_surface_emitter, light) == 36);
+static_assert(offsetof(gpu_surface_emitter, seal) == 40);
 static_assert(sizeof(gpu_surface_emitter) == 48);
 
 struct surface_light_push {
@@ -65,6 +67,9 @@ struct surface_light_stats {
     uint32 refused  = 0;
     uint32 emitters = 0;
 };
+
+[[nodiscard]] auto surface_emitter_seal(const gpu_surface_emitter& emitter, uint64 around)
+    -> uint32;
 
 [[nodiscard]] auto surface_emitter_power(vec3i size) -> float32;
 
@@ -147,6 +152,7 @@ private:
     std::array<bool, frames_in_flight> written_{};
 
     std::unordered_map<vec3i, held_chunk> chunks_;
+    std::unordered_map<vec3i, uint64> around_;
     std::vector<::vw::content::emitting_voxel> found_;
     std::vector<ecs::light_seed> seeds_;
     std::vector<gpu_surface_emitter> gathered_;

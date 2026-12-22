@@ -62,7 +62,10 @@ bool emitterFacePoint(SurfaceEmitter emitter, vec3 within, vec3 point, out vec3 
     return true;
 }
 
-bool emitterShown(SurfaceEmitter emitter, vec3 within, vec3 point, vec3 normal, vec3 base, float still, bool models) {
+bool emitterOpen;
+
+bool emitterShown(SurfaceEmitter emitter, vec3 within, vec3 point, vec3 normal, vec3 base, float still, bool models, bool terrain) {
+    emitterOpen = false;
     bool solid  = emitter.kind == EMITTER_SOLID;
     vec3 target = emitter.position +
                   (emitter.halfSize * min(SURFACE_FLAME_FILL * push.tune.z, 1.0) * ((within * 2.0) - 1.0));
@@ -77,12 +80,14 @@ bool emitterShown(SurfaceEmitter emitter, vec3 within, vec3 point, vec3 normal, 
     vec3 along  = toward / max(apart, 1.0e-4);
     float reach = apart - (emitter.kind == EMITTER_PLACED ? 1.2 : solid ? 0.0 : 0.05);
     if (reach <= 0.0) {
+        emitterOpen = true;
         return true;
     }
     vec3 origin = point - base;
-    if (marchSwayingOccupancy(ubo.occupancy_base.xyz, origin, along, reach, still).found) {
+    if (terrain && marchSwayingOccupancy(ubo.occupancy_base.xyz, origin, along, reach, still).found) {
         return false;
     }
+    emitterOpen = true;
     if (!models) {
         return true;
     }

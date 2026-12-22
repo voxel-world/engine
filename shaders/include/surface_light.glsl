@@ -13,6 +13,8 @@ struct SurfaceCell {
     uint lights[4];
     uint around[5];
     uint shown[3];
+    uint seals[4];
+    uint terrain[2];
 };
 
 struct SurfaceEmitter {
@@ -22,8 +24,8 @@ struct SurfaceEmitter {
     float power;
     uint kind;
     uint light;
-    uint spareA;
-    uint spareB;
+    uint seal;
+    uint spare;
 };
 
 layout(set = 1, binding = 3, std430) coherent buffer SurfaceCells {
@@ -58,6 +60,8 @@ const uint SURFACE_LOOSE       = 1u << 3u;
 const uint SURFACE_KEPT_FRAMES = 90u;
 const uint SURFACE_LISTED      = 8u;
 const uint SURFACE_NO_LIGHT    = 0xFFFFu;
+const uint SURFACE_SURE_AFTER  = 16u;
+const uint SURFACE_SHUT        = 0x80u;
 const ivec3 SURFACE_PLACE_BIAS = ivec3(1 << 19, 1 << 15, 1 << 19);
 
 struct SurfacePlace {
@@ -147,6 +151,8 @@ void surfaceClaim(SurfacePlace place, bool onScreen) {
             if (before == 0u) {
                 surfaceCells.items[slot].light     = 0u;
                 surfaceCells.items[slot].rest      = 0u;
+                surfaceCells.items[slot].terrain[0] = 0u;
+                surfaceCells.items[slot].terrain[1] = 0u;
                 surfaceCells.items[slot].around[4] = 0u;
                 for (int pair = 0; pair < 4; ++pair) {
                     surfaceCells.items[slot].lights[pair] = 0xFFFFFFFFu;
@@ -174,6 +180,14 @@ void surfaceClaim(SurfacePlace place, bool onScreen) {
     }
 }
 #endif
+
+uint surfaceTerrainOf(uint slot, uint at) {
+    return (surfaceCells.items[slot].terrain[at >> 2u] >> ((at & 3u) * 8u)) & 0xFFu;
+}
+
+uint surfaceSealOf(uint slot, uint at) {
+    return (surfaceCells.items[slot].seals[at >> 1u] >> ((at & 1u) * 16u)) & 0xFFFFu;
+}
 
 bool surfaceSolid(ivec3 voxel) {
     return occupancyKnows(voxel >> OCCUPANCY_CHUNK_SHIFT, 0) &&

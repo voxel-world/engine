@@ -46,7 +46,52 @@ auto distance_to(
     return math::dot(apart, apart);
 }
 
+auto mixed(
+    uint64 held, uint64 next
+) -> uint64 {
+    uint64 value = (held ^ next) * 0x9E3779B97F4A7C15ULL;
+    value ^= value >> 32U;
+    value *= 0xD6E8FEB86659FD93ULL;
+    return value ^ (value >> 32U);
+}
+
+auto revisions_around(
+    const ecs::world_grid& grid, vec3i chunk
+) -> uint64 {
+    uint64 held = 1;
+    for (int32 z = -1; z <= 1; ++z) {
+        for (int32 y = -1; y <= 1; ++y) {
+            for (int32 x = -1; x <= 1; ++x) {
+                const auto* placed = grid.find_chunk(chunk + vec3i{x, y, z});
+                uint64 revision    = 0;
+                if (placed != nullptr && placed->get_volume() != nullptr) {
+                    const auto view = placed->get_volume()->read_voxels();
+                    revision        = view.valid() ? view.revision() + 1 : 0;
+                }
+                held = mixed(held, revision);
+            }
+        }
+    }
+    return held;
+}
+
 }  // namespace
+
+auto surface_emitter_seal(
+    const gpu_surface_emitter& emitter, uint64 around
+) -> uint32 {
+    uint64 held = around;
+    for (const float32 part :
+         {emitter.position.x,
+          emitter.position.y,
+          emitter.position.z,
+          emitter.half_size.x,
+          emitter.half_size.y,
+          emitter.half_size.z}) {
+        held = mixed(held, std::bit_cast<uint32>(part));
+    }
+    return static_cast<uint32>(held % 0xFFFFU) + 1U;
+}
 
 auto surface_emitter_power(
     vec3i size
@@ -344,6 +389,22 @@ auto surface_light::gather(
     }
     for (gpu_surface_emitter& each : gathered_) {
         each.power *= settings_.strength;
+    }
+    if (grid != nullptr) {
+        around_.clear();
+        constexpr auto side = static_cast<float32>(::vw::content::voxel_occupancy::side);
+        for (gpu_surface_emitter& each : gathered_) {
+            const vec3i chunk{
+                static_cast<int32>(std::floor(each.position.x / side)),
+                static_cast<int32>(std::floor(each.position.y / side)),
+                static_cast<int32>(std::floor(each.position.z / side)),
+            };
+            const auto [known, fresh] = around_.try_emplace(chunk, 0);
+            if (fresh) {
+                known->second = revisions_around(*grid, chunk);
+            }
+            each.seal = surface_emitter_seal(each, known->second);
+        }
     }
     count_          = static_cast<uint32>(gathered_.size());
     stats_.emitters = count_;

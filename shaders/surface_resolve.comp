@@ -65,6 +65,8 @@ void main() {
 
     float shares[SURFACE_LISTED];
     uint listed[SURFACE_LISTED];
+    uint terrain[SURFACE_LISTED];
+    bool trusts  = push.tune.z <= 0.0 && (surface.rayFlags & (RAY_SWAYS | RAY_OFF_GRID)) == 0u;
     float direct = 0.0;
     uint count   = 0u;
     for (uint at = 0u; at < SURFACE_LISTED && slot != SURFACE_NONE; ++at) {
@@ -76,7 +78,8 @@ void main() {
         if (share <= 0.0) {
             continue;
         }
-        listed[count] = index;
+        listed[count]  = index;
+        terrain[count] = trusts && surfaceSealOf(slot, at) == surfaceEmitters.items[index].seal ? surfaceTerrainOf(slot, at) : 0u;
         shares[count] = share;
         direct       += share;
         ++count;
@@ -96,7 +99,8 @@ void main() {
             for (uint each = 0u; each < count; ++each) {
                 float exact = smoothstep(SURFACE_EXACT_LEAST, SURFACE_EXACT_FULL, shares[each] / direct);
                 shown += shares[each] * (1.0 - exact) * around.y;
-                if (exact <= 0.0) {
+                bool sure   = (terrain[each] & ~SURFACE_SHUT) >= SURFACE_SURE_AFTER;
+                if (exact <= 0.0 || (sure && (terrain[each] & SURFACE_SHUT) != 0u)) {
                     continue;
                 }
                 SurfaceEmitter emitter = surfaceEmitters.items[listed[each]];
@@ -105,7 +109,7 @@ void main() {
                 vec3 from   = ray.origin + base +
                             (surface.normal * (SURFACE_SLANT_LIFT * sqrt(max(1.0 - (slant * slant), 0.0))));
                 vec3 within = fract(noise.xyz + (float(each) * vec3(0.5, 0.25, 0.75)));
-                shown += emitterShown(emitter, within, from, surface.normal, base, ray.still, true)
+                shown += emitterShown(emitter, within, from, surface.normal, base, ray.still, true, !sure)
                              ? shares[each] * exact
                              : 0.0;
             }

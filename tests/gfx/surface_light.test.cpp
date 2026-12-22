@@ -56,3 +56,20 @@ TEST_CASE(
     CHECK(made.size() == 2);
     CHECK(volume == 3.0F);
 }
+
+TEST_CASE(
+    "an emitter seal follows its place and the world around it", "[surface_light]"
+) {
+    const gfx::gpu_surface_emitter still{.position = {4.5F, 9.5F, -3.5F}, .half_size = vec3f{0.5F}};
+    gfx::gpu_surface_emitter moved = still;
+    moved.position.x += 0.01F;
+    gfx::gpu_surface_emitter dimmed = still;
+    dimmed.power                    = 0.25F;
+
+    const uint32 seal = gfx::surface_emitter_seal(still, 7);
+    CHECK(seal != 0);
+    CHECK(seal <= 0xFFFFU);
+    CHECK(gfx::surface_emitter_seal(dimmed, 7) == seal);
+    CHECK(gfx::surface_emitter_seal(moved, 7) != seal);
+    CHECK(gfx::surface_emitter_seal(still, 8) != seal);
+}
