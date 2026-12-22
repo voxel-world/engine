@@ -42,6 +42,7 @@ constexpr float32 slope_lift        = 1.5F;
 constexpr float32 slope_back        = 9.0F;
 constexpr float32 slope_rise        = 6.0F;
 constexpr float32 slope_swing       = 50.0F;
+constexpr float32 pan_step          = 0.05F;
 constexpr vec3i brazier_size{16, 10, 16};
 constexpr vec3f brazier_flame{8.0F, 12.0F, 8.0F};
 constexpr vec3i body_size{10, 24, 6};
@@ -102,10 +103,12 @@ torch_scene::torch_scene(
     , door_cycles_{!args.flag("--door-still")}
     , slope_turn_{args.real("--slope-turn", 0.1F)}
     , drift_{std::max(args.real("--torch-drift", 0.0F), 0.0F)}
+    , pan_{std::max(args.real("--torch-pan", 0.0F), 0.0F)}
     , station_{args.integer("--sides-station", -1)}
     , pillars_{args.text("--sides-object").value_or("body") == "pillar"}
     , lit_floor_{args.text("--torch-floor").value_or("")}
-    , torch_blocks_{args.flag("--torch-blocks")} {
+    , torch_posts_{args.flag("--torch-posts")}
+    , torch_blocks_{torch_posts_ || args.flag("--torch-blocks")} {
     if (view_ != "room" && view_ != "door" && view_ != "brazier" && view_ != "slope" &&
         view_ != "pillar" && view_ != "flank" && view_ != "carpet" && view_ != "sides") {
         throw std::runtime_error(
@@ -125,7 +128,8 @@ torch_scene::torch_scene(
         (layout_ != torch_layout::room || (view_ != "flank" && view_ != "carpet") ||
          !lit_floor_.empty())) {
         throw std::runtime_error(
-            "--torch-blocks works with torch-room --torch-view=flank or carpet, without "
+            "--torch-blocks and --torch-posts work with torch-room --torch-view=flank or carpet, "
+            "without "
             "--torch-floor"
         );
     }
@@ -331,6 +335,12 @@ auto torch_scene::build_flank_() -> bool {
                 static_cast<int32>(std::floor(flame.y)),
                 static_cast<int32>(std::floor(flame.z))
             };
+            if (torch_posts_ &&
+                !count(
+                    edit->fill_voxels({cell.x, floor_, cell.z}, {cell.x, cell.y - 1, cell.z}, stone)
+                )) {
+                return false;
+            }
             if (!count(edit->fill_voxels(cell, cell, fire))) {
                 return false;
             }
@@ -735,6 +745,16 @@ auto torch_scene::slope_pose_() const -> camera_hint {
 }
 
 auto torch_scene::swing_camera_() -> void {
+    if (pan_ > 0.0F && framing_) {
+        const float32 turn = std::sin(static_cast<float32>(frames_) * pan_step);
+        const float32 yaw  = math::radians(framing_->yaw);
+        const vec3f side =
+            world_at_({std::cos(yaw) * turn * pan_, 0.0F, -std::sin(yaw) * turn * pan_});
+        auto& moved = stand().camera();
+        moved.set_position(framing_->offset + side - world_at_({0.0F, 0.0F, 0.0F}));
+        moved.set_rotation(framing_->pitch, framing_->yaw);
+        return;
+    }
     if (layout_ != torch_layout::crowd || view_ != "slope" || slope_turn_ <= 0.0F) {
         return;
     }

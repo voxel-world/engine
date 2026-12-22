@@ -1,0 +1,58 @@
+#include <catch2/catch_test_macros.hpp>
+
+import std;
+
+import vw.core;
+import vw.world.content;
+import vw.gfx;
+
+using namespace vw;
+
+TEST_CASE(
+    "a slab of glowing voxels becomes one box and keeps its place", "[surface_light]"
+) {
+    std::vector<content::emitting_voxel> voxels;
+    for (uint8 z = 0; z < 4; ++z) {
+        for (uint8 x = 0; x < 8; ++x) {
+            voxels.push_back({.x = x, .y = 3, .z = z, .level = 12});
+        }
+    }
+    std::vector<gfx::gpu_surface_emitter> made;
+    gfx::merge_emitting_voxels(voxels, {64, 0, -64}, made);
+    REQUIRE(made.size() == 1);
+    CHECK(made[0].position == vec3f{68.0F, 3.5F, -62.0F});
+    CHECK(made[0].half_size == vec3f{4.0F, 0.5F, 2.0F});
+    CHECK(made[0].range == 12.0F);
+}
+
+TEST_CASE(
+    "voxels that part or glow differently stay apart", "[surface_light]"
+) {
+    const std::vector<content::emitting_voxel> voxels{
+        {.x = 0, .y = 0, .z = 0, .level = 9},
+        {.x = 2, .y = 0, .z = 0, .level = 9},
+        {.x = 3, .y = 0, .z = 0, .level = 5},
+    };
+    std::vector<gfx::gpu_surface_emitter> made;
+    gfx::merge_emitting_voxels(voxels, {}, made);
+    CHECK(made.size() == 3);
+    CHECK(gfx::surface_emitter_power({1, 1, 1}) == 1.0F);
+}
+
+TEST_CASE(
+    "a glowing box never covers a voxel that does not glow", "[surface_light]"
+) {
+    const std::vector<content::emitting_voxel> voxels{
+        {.x = 0, .y = 0, .z = 0, .level = 9},
+        {.x = 1, .y = 0, .z = 0, .level = 9},
+        {.x = 0, .y = 0, .z = 1, .level = 9},
+    };
+    std::vector<gfx::gpu_surface_emitter> made;
+    gfx::merge_emitting_voxels(voxels, {}, made);
+    float32 volume = 0.0F;
+    for (const auto& each : made) {
+        volume += 8.0F * each.half_size.x * each.half_size.y * each.half_size.z;
+    }
+    CHECK(made.size() == 2);
+    CHECK(volume == 3.0F);
+}

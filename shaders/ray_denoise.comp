@@ -30,6 +30,11 @@ const float POINT_FRAMES_LEAST  = 4.0;
 const float POINT_CLIP_SLACK    = 0.0;
 const float POINT_UNDECIDED     = 0.02;
 const float POINT_RADIUS        = 1.5;
+const float SOFT_FRAMES         = 10.0;
+const float SOFT_SPREAD         = 1.0;
+const float SOFT_SLACK          = 0.04;
+const float SOFT_REACH          = 1.5;
+const float SOFT_RADIUS         = 4.0;
 
 const int SUN_TILE_BORDER = 2;
 const int SUN_TILE_SPAN   = (8 + (2 * SUN_TILE_BORDER)) / 2;
@@ -282,6 +287,39 @@ PointNear pointNear(ivec2 pixel, uint face) {
     return near;
 }
 
+PointNear pointAround(ivec2 pixel, uint face) {
+    ivec2 centre  = sunQuadBelow(pixel);
+    vec2 middle   = vec2(pixel - sunQuadPixel(centre)) * 0.5;
+    float sum     = 0.0;
+    float squares = 0.0;
+    float count   = 0.0;
+    float taken   = 0.0;
+    float mass    = 0.0;
+    for (int index = 0; index < 9; ++index) {
+        ivec2 quad = centre + ivec2(index % 3, index / 3) - 1;
+        if (any(lessThan(quad, ivec2(0))) || any(greaterThanEqual(quad, ivec2(SUN_TILE_SPAN)))) {
+            continue;
+        }
+        float ratio = pointOnFace(pointQuad(quad), face);
+        if (ratio < 0.0) {
+            continue;
+        }
+        sum     += ratio;
+        squares += ratio * ratio;
+        count   += 1.0;
+        vec2 apart   = abs(vec2(quad - centre) - middle);
+        float weight = max(SOFT_REACH - apart.x, 0.0) * max(SOFT_REACH - apart.y, 0.0);
+        taken += ratio * weight;
+        mass  += weight;
+    }
+    if (count == 0.0) {
+        return PointNear(1.0, 0.0, 0.0, 0.0);
+    }
+    float mean   = sum / count;
+    float spread = (SOFT_SPREAD * sqrt(max((squares / count) - (mean * mean), 0.0))) + SOFT_SLACK;
+    return PointNear(mean - spread, mean + spread, mass > 0.0 ? (taken / mass) * count : sum, count);
+}
+
 float pointUndecided(float point) {
     return point > POINT_UNDECIDED && point < (1.0 - POINT_UNDECIDED) ? 1.0 : 0.0;
 }
@@ -354,11 +392,17 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
         PointNear near   = pointNear(pixel, face);
         float pointFill  = near.count > 0.0 ? near.sum / near.count : -1.0;
         float pointTaken = pointNow >= 0.0 ? pointNow : pointFill;
-        float pointBefore = near.count > 0.0 ? clamp(history.g, near.low - POINT_CLIP_SLACK,
-                                                     near.high + POINT_CLIP_SLACK)
-                                             : history.g;
+        bool soft        = flagged(RAYS_SOFT_POINTS);
+        PointNear bounds = near;
+        if (soft) {
+            bounds     = pointAround(pixel, face);
+            pointTaken = bounds.count > 0.0 ? bounds.sum / bounds.count : pointTaken;
+        }
+        float pointBefore = bounds.count > 0.0 ? clamp(history.g, bounds.low - POINT_CLIP_SLACK,
+                                                       bounds.high + POINT_CLIP_SLACK)
+                                               : history.g;
         float pointShare = max(1.0 / (seen ? min(history.a + 1.0, push.reach.z) : 1.0),
-                               1.0 / POINT_FRAMES_LEAST);
+                               1.0 / (soft ? SOFT_FRAMES : POINT_FRAMES_LEAST));
         point = !seen            ? (pointTaken >= 0.0 ? pointTaken : 1.0)
               : pointTaken < 0.0 ? pointBefore
                                  : mix(pointBefore, pointTaken, pointShare);
@@ -430,7 +474,7 @@ void settle(ivec2 pixel) {
 
     float sun   = flagged(RAYS_SUN) ? filtered(pixel, plane, own.r, sunRadius, turn, 0) : 1.0;
     float point = flagged(RAYS_POINTS)
-                      ? filtered(pixel, plane, own.g, (POINT_RADIUS + unsettled) * pointUndecided(own.g), turn, 1)
+                      ? filtered(pixel, plane, own.g, ((flagged(RAYS_SOFT_POINTS) ? SOFT_RADIUS : POINT_RADIUS) + unsettled) * pointUndecided(own.g), turn, 1)
                       : own.g;
     imageStore(denoisedOut, pixel, vec4(sun, point, 0.0, 0.0));
 }

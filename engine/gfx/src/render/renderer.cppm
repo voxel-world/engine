@@ -199,6 +199,8 @@ public:
     [[nodiscard]] auto get_debug_view() const -> debug_view;
 
     [[nodiscard]] auto get_point_light_settings() -> point_light_settings&;
+    [[nodiscard]] auto get_surface_light_settings() -> surface_light_settings&;
+    [[nodiscard]] auto get_surface_light_stats() const -> surface_light_stats;
     [[nodiscard]] auto get_point_light_stats() const -> point_light_stats;
     [[nodiscard]] auto get_light_tile_stats() const -> light_tile_stats;
 
@@ -290,6 +292,7 @@ private:
 
     [[nodiscard]] auto trace_rays_(bool points) -> uint32;
     auto trace_point_lights_() -> bool;
+    [[nodiscard]] auto light_surfaces_(ecs::world& world, vec3f eye) -> bool;
     [[nodiscard]] auto showcase_extent_() const -> vk::Extent2D;
     auto settle_showcase_() -> void;
     [[nodiscard]] auto taa_active_(const camera& camera) const -> bool;
@@ -488,6 +491,7 @@ private:
     std::unique_ptr<point_light_set> point_light_set_;
     std::unique_ptr<light_tiles> light_tiles_;
     std::unique_ptr<point_lights> point_lights_;
+    std::unique_ptr<surface_light> surface_light_;
     std::unique_ptr<temporal_aa> taa_;
     taa_settings taa_settings_;
     render_target lit_;

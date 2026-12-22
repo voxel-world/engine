@@ -400,6 +400,7 @@ if(VW_BUILD_GFX)
         gfx/model_ray_set.test.cpp
         gfx/point_light_set.test.cpp
         gfx/light_map.test.cpp
+        gfx/surface_light.test.cpp
     )
 
     target_link_libraries(gfx_tests PRIVATE

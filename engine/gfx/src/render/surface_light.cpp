@@ -1,0 +1,422 @@
+module vw.gfx;
+
+import std;
+
+import vw.core;
+import vw.world.content;
+import vw.world;
+import vulkan;
+import :vk;
+
+namespace vw::gfx {
+namespace {
+
+constexpr uint32 bindings             = 6;
+constexpr uint32 sampled              = 2;
+constexpr uint32 group_pixels         = 8;
+constexpr uint32 group_cells          = 64;
+constexpr uint32 mark_step            = 4;
+constexpr uint32 update_row           = 1U << 12U;
+constexpr vk::DeviceSize counter_size = 16;
+constexpr int32 chunks_across         = 5;
+constexpr int32 chunks_up             = 3;
+
+auto compute_barrier(
+    vk::CommandBuffer cmd,
+    vk::PipelineStageFlags before = vk::PipelineStageFlagBits::eComputeShader,
+    vk::PipelineStageFlags after  = vk::PipelineStageFlagBits::eComputeShader
+) -> void {
+    cmd.pipelineBarrier(
+        before,
+        after,
+        {},
+        vk::MemoryBarrier{
+            .srcAccessMask = vk::AccessFlagBits::eMemoryWrite,
+            .dstAccessMask = vk::AccessFlagBits::eMemoryRead | vk::AccessFlagBits::eMemoryWrite,
+        },
+        nullptr,
+        nullptr
+    );
+}
+
+auto distance_to(
+    const gpu_surface_emitter& emitter, vec3f eye
+) -> float32 {
+    const vec3f apart = emitter.position - eye;
+    return math::dot(apart, apart);
+}
+
+}  // namespace
+
+auto surface_emitter_power(
+    vec3i size
+) -> float32 {
+    const int32 faces = (size.x * size.y) + (size.y * size.z) + (size.z * size.x);
+    return static_cast<float32>(faces) / 3.0F;
+}
+
+auto merge_emitting_voxels(
+    std::span<const ::vw::content::emitting_voxel> voxels,
+    vec3i origin,
+    std::vector<gpu_surface_emitter>& out
+) -> void {
+    constexpr int32 side = surface_emitter_side;
+    std::unordered_map<vec3i, uint8> left;
+    left.reserve(voxels.size());
+    for (const auto& each : voxels) {
+        left.emplace(vec3i{each.x, each.y, each.z}, each.level);
+    }
+
+    for (const auto& each : voxels) {
+        const vec3i low{each.x, each.y, each.z};
+        if (!left.contains(low)) {
+            continue;
+        }
+        vec3i size{1, 1, 1};
+        const auto filled = [&](vec3i from, vec3i extent) -> bool {
+            for (int32 z = 0; z < extent.z; ++z) {
+                for (int32 y = 0; y < extent.y; ++y) {
+                    for (int32 x = 0; x < extent.x; ++x) {
+                        const auto held = left.find(from + vec3i{x, y, z});
+                        if (held == left.end() || held->second != each.level) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        };
+        while (size.x < side - (low.x % side) &&
+               filled(low + vec3i{size.x, 0, 0}, {1, size.y, size.z})) {
+            ++size.x;
+        }
+        while (size.z < side - (low.z % side) &&
+               filled(low + vec3i{0, 0, size.z}, {size.x, size.y, 1})) {
+            ++size.z;
+        }
+        while (size.y < side - (low.y % side) &&
+               filled(low + vec3i{0, size.y, 0}, {size.x, 1, size.z})) {
+            ++size.y;
+        }
+        for (int32 z = 0; z < size.z; ++z) {
+            for (int32 y = 0; y < size.y; ++y) {
+                for (int32 x = 0; x < size.x; ++x) {
+                    left.erase(low + vec3i{x, y, z});
+                }
+            }
+        }
+        const vec3f half = vec3f{size} * 0.5F;
+        out.push_back({
+            .position  = vec3f{origin + low} + half,
+            .range     = static_cast<float32>(each.level),
+            .half_size = half,
+            .power     = surface_emitter_power(size),
+        });
+    }
+}
+
+surface_light::surface_light(
+    vulkan_context& context,
+    vk::DescriptorPool descriptor_pool,
+    const surface_light_layouts& layouts
+)
+    : context_(&context), descriptor_pool_(descriptor_pool) {
+    const vk::Device device = context_->get_device();
+
+    sampler_ = vk_must(
+        device.createSampler({
+            .magFilter    = vk::Filter::eNearest,
+            .minFilter    = vk::Filter::eNearest,
+            .mipmapMode   = vk::SamplerMipmapMode::eNearest,
+            .addressModeU = vk::SamplerAddressMode::eClampToEdge,
+            .addressModeV = vk::SamplerAddressMode::eClampToEdge,
+            .addressModeW = vk::SamplerAddressMode::eClampToEdge,
+        }),
+        "create surface light sampler"
+    );
+
+    std::array<vk::DescriptorSetLayoutBinding, bindings> held{};
+    for (uint32 binding = 0; binding < bindings; ++binding) {
+        held[binding] = {
+            .binding         = binding,
+            .descriptorType  = binding < sampled ? vk::DescriptorType::eCombinedImageSampler :
+                 binding == sampled              ? vk::DescriptorType::eStorageImage :
+                                                   vk::DescriptorType::eStorageBuffer,
+            .descriptorCount = 1,
+            .stageFlags      = vk::ShaderStageFlagBits::eCompute,
+        };
+    }
+    set_layout_ = vk_must(
+        device.createDescriptorSetLayout({.bindingCount = bindings, .pBindings = held.data()}),
+        "create surface light layout"
+    );
+
+    const std::array set_layouts{layouts.uniform, set_layout_, layouts.occupancy, layouts.models};
+    const vk::PushConstantRange push_range{
+        .stageFlags = vk::ShaderStageFlagBits::eCompute,
+        .offset     = 0,
+        .size       = sizeof(surface_light_push),
+    };
+    layout_ = vk_must(
+        device.createPipelineLayout({
+            .setLayoutCount         = static_cast<uint32>(set_layouts.size()),
+            .pSetLayouts            = set_layouts.data(),
+            .pushConstantRangeCount = 1,
+            .pPushConstantRanges    = &push_range,
+        }),
+        "create surface light pipeline layout"
+    );
+
+    constexpr std::array paths{
+        "shaders/surface_mark.comp.spv",
+        "shaders/surface_update.comp.spv",
+        "shaders/surface_resolve.comp.spv",
+    };
+    for (std::size_t i = 0; i < paths.size(); ++i) {
+        shaders_[i]   = std::make_unique<shader>(context, paths[i], shader_type::COMPUTE);
+        pipelines_[i] = vk_must(
+            device.createComputePipeline(
+                nullptr, {.stage = shaders_[i]->get_stage_info(), .layout = layout_}
+            ),
+            "create surface light pipeline"
+        );
+    }
+
+    const std::vector<vk::DescriptorSetLayout> wanted(frames_in_flight, set_layout_);
+    const auto allocated = vk_must(
+        device.allocateDescriptorSets({
+            .descriptorPool     = descriptor_pool_,
+            .descriptorSetCount = frames_in_flight,
+            .pSetLayouts        = wanted.data(),
+        }),
+        "allocate surface light sets"
+    );
+    std::ranges::copy(allocated, sets_.begin());
+
+    cells_ = std::make_unique<device_storage_buffer>(
+        *context_, vk::DeviceSize{surface_cell_slots} * surface_cell_bytes
+    );
+    counters_ = std::make_unique<device_storage_buffer>(*context_, counter_size);
+    constexpr auto host =
+        vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent;
+    for (uint32 i = 0; i < frames_in_flight; ++i) {
+        emitters_[i] = std::make_unique<buffer>(
+            *context_,
+            vk::DeviceSize{surface_emitter_capacity} * sizeof(gpu_surface_emitter),
+            vk::BufferUsageFlagBits::eStorageBuffer,
+            host
+        );
+        readback_[i] = std::make_unique<buffer>(
+            *context_, counter_size, vk::BufferUsageFlagBits::eTransferDst, host
+        );
+    }
+}
+
+surface_light::~surface_light() {
+    const vk::Device device = context_->get_device();
+    std::ignore             = device.freeDescriptorSets(descriptor_pool_, sets_);
+    for (const vk::Pipeline pipeline : pipelines_) {
+        device.destroyPipeline(pipeline);
+    }
+    device.destroyPipelineLayout(layout_);
+    device.destroyDescriptorSetLayout(set_layout_);
+    device.destroySampler(sampler_);
+}
+
+auto surface_light::bind_inputs(
+    vk::ImageView depth, vk::ImageView normal, vk::ImageView out
+) -> void {
+    constexpr auto read_only = vk::ImageLayout::eShaderReadOnlyOptimal;
+    const std::array<vk::DescriptorImageInfo, sampled + 1> images{{
+        {sampler_, depth, read_only},
+        {sampler_, normal, read_only},
+        {nullptr, out, vk::ImageLayout::eGeneral},
+    }};
+    for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
+        const std::array<vk::DescriptorBufferInfo, 3> buffers{{
+            {cells_->get_buffer(), 0, vk::WholeSize},
+            {emitters_[frame]->get_buffer(), 0, vk::WholeSize},
+            {counters_->get_buffer(), 0, vk::WholeSize},
+        }};
+        const std::array writes{
+            vk::WriteDescriptorSet{
+                .dstSet          = sets_[frame],
+                .dstBinding      = 0,
+                .descriptorCount = sampled,
+                .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
+                .pImageInfo      = images.data(),
+            },
+            vk::WriteDescriptorSet{
+                .dstSet          = sets_[frame],
+                .dstBinding      = sampled,
+                .descriptorCount = 1,
+                .descriptorType  = vk::DescriptorType::eStorageImage,
+                .pImageInfo      = &images[sampled],
+            },
+            vk::WriteDescriptorSet{
+                .dstSet          = sets_[frame],
+                .dstBinding      = sampled + 1,
+                .descriptorCount = static_cast<uint32>(buffers.size()),
+                .descriptorType  = vk::DescriptorType::eStorageBuffer,
+                .pBufferInfo     = buffers.data(),
+            },
+        };
+        context_->get_device().updateDescriptorSets(writes, nullptr);
+    }
+}
+
+auto surface_light::gather(
+    ecs::world& world,
+    const material_levels& emission,
+    std::span<const gpu_point_light> carried,
+    vec3f eye_voxels,
+    uint32 frame_slot
+) -> void {
+    auto& system                = world.system<ecs::world_grid_system>();
+    const ecs::world_grid* grid = system.grid();
+    gathered_.clear();
+    ++turn_;
+
+    if (grid != nullptr) {
+        constexpr int32 side = ::vw::content::voxel_occupancy::side;
+        const vec3i centre{
+            static_cast<int32>(std::floor(eye_voxels.x / static_cast<float32>(side))),
+            static_cast<int32>(std::floor(eye_voxels.y / static_cast<float32>(side))),
+            static_cast<int32>(std::floor(eye_voxels.z / static_cast<float32>(side))),
+        };
+        for (int32 z = -chunks_across; z <= chunks_across; ++z) {
+            for (int32 x = -chunks_across; x <= chunks_across; ++x) {
+                seeds_.clear();
+                system.get_light_seeds().collect({centre.x + x, centre.z + z}, {}, seeds_);
+                for (const ecs::light_seed& seed : seeds_) {
+                    gathered_.push_back({
+                        .position  = vec3f{seed.at} + vec3f{0.5F},
+                        .range     = static_cast<float32>(seed.level),
+                        .half_size = vec3f{0.5F},
+                        .kind      = surface_emitter_kind::placed,
+                    });
+                }
+                for (int32 y = -chunks_up; y <= chunks_up; ++y) {
+                    const vec3i at     = centre + vec3i{x, y, z};
+                    const auto* placed = grid->find_chunk(at);
+                    if (placed == nullptr || placed->get_volume() == nullptr) {
+                        continue;
+                    }
+                    const auto view = placed->get_volume()->read_voxels();
+                    if (!view.valid()) {
+                        continue;
+                    }
+                    held_chunk& held = chunks_[at];
+                    held.seen        = turn_;
+                    if (held.revision != view.revision() + 1) {
+                        held.revision = view.revision() + 1;
+                        held.emitters.clear();
+                        found_.clear();
+                        ::vw::content::collect_emitters(view, emission, found_);
+                        merge_emitting_voxels(found_, at * side, held.emitters);
+                    }
+                    gathered_.append_range(held.emitters);
+                }
+            }
+        }
+        std::erase_if(chunks_, [&](const auto& each) { return each.second.seen != turn_; });
+    }
+
+    const std::size_t room = surface_emitter_capacity - carried.size();
+    if (gathered_.size() > room) {
+        std::ranges::nth_element(
+            gathered_,
+            gathered_.begin() + static_cast<std::ptrdiff_t>(room),
+            {},
+            [&](const auto& e) { return distance_to(e, eye_voxels); }
+        );
+        gathered_.resize(room);
+    }
+    for (std::size_t i = 0; i < carried.size(); ++i) {
+        gathered_.push_back({
+            .position  = carried[i].position,
+            .range     = carried[i].range,
+            .half_size = carried[i].half_size,
+            .power     = carried[i].weight,
+            .kind      = surface_emitter_kind::carried,
+            .light     = static_cast<uint32>(i),
+        });
+    }
+    for (gpu_surface_emitter& each : gathered_) {
+        each.power *= settings_.strength;
+    }
+    count_          = static_cast<uint32>(gathered_.size());
+    stats_.emitters = count_;
+    if (count_ > 0) {
+        emitters_[frame_slot]->copy_from_vector(gathered_);
+    }
+}
+
+auto surface_light::record(
+    vk::CommandBuffer cmd,
+    const surface_light_sets& sets,
+    vec2<uint32> extent,
+    uint32 frame_slot,
+    bool denoised,
+    uint32 ray_frame
+) -> void {
+    if (written_[frame_slot]) {
+        std::array<uint32, 4> held{};
+        readback_[frame_slot]->copy_to(held.data(), sizeof(held));
+        stats_.cells   = held[0];
+        stats_.rays    = held[1];
+        stats_.refused = held[2];
+    }
+
+    constexpr auto compute  = vk::PipelineStageFlagBits::eComputeShader;
+    constexpr auto transfer = vk::PipelineStageFlagBits::eTransfer;
+    compute_barrier(cmd, compute | transfer, transfer);
+    if (!cleared_) {
+        cmd.fillBuffer(cells_->get_buffer(), 0, vk::WholeSize, 0);
+        cleared_ = true;
+    }
+    cmd.fillBuffer(counters_->get_buffer(), 0, vk::WholeSize, 0);
+    compute_barrier(cmd, transfer, compute);
+
+    surface_light_push push{
+        .extent = {extent.x, extent.y, ++frame_, count_},
+        .tune =
+            {
+                settings_.bounce,
+                std::clamp(settings_.memory, 1.0F, 255.0F),
+                settings_.softness,
+                settings_.bounce_reach,
+            },
+        .rays = {denoised ? 1U : 0U, ray_frame, 0, 0},
+    };
+    cmd.bindDescriptorSets(
+        vk::PipelineBindPoint::eCompute,
+        layout_,
+        0,
+        {sets.uniform, sets_[frame_slot], sets.occupancy, sets.models},
+        nullptr
+    );
+    const auto run = [&](std::size_t stage, uint32 x, uint32 y) -> void {
+        cmd.bindPipeline(vk::PipelineBindPoint::eCompute, pipelines_[stage]);
+        cmd.pushConstants(layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(push), &push);
+        cmd.dispatch(x, y, 1);
+        compute_barrier(cmd);
+    };
+    const auto groups = [](uint32 pixels, uint32 step) -> uint32 {
+        const uint32 span = step * group_pixels;
+        return (pixels + span - 1) / span;
+    };
+    run(0, groups(extent.x, mark_step), groups(extent.y, mark_step));
+    run(1, update_row / group_cells, surface_cell_slots / update_row);
+    run(2, groups(extent.x, 1), groups(extent.y, 1));
+
+    compute_barrier(cmd, compute, transfer);
+    cmd.copyBuffer(
+        counters_->get_buffer(),
+        readback_[frame_slot]->get_buffer(),
+        vk::BufferCopy{.srcOffset = 0, .dstOffset = 0, .size = counter_size}
+    );
+    written_[frame_slot] = true;
+}
+
+}  // namespace vw::gfx

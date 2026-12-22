@@ -29,6 +29,7 @@ const uint RAYS_FRESH   = 1u << 3u;
 const uint RAYS_SPATIAL = 1u << 4u;
 const uint RAYS_SUN_IDLE  = 1u << 5u;
 const uint RAYS_SUN_FRESH = 1u << 6u;
+const uint RAYS_SOFT_POINTS = 1u << 7u;
 
 const float RAY_SUN_KEPT      = -1.0;
 const float RAY_SUN_SKIPPED   = -2.0;

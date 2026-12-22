@@ -224,6 +224,15 @@ renderer::renderer(
         },
         render_extent_
     );
+    surface_light_ = std::make_unique<surface_light>(
+        *context_,
+        descriptor_pool_,
+        surface_light_layouts{
+            .uniform   = uniform_descriptor_set_layout_,
+            .occupancy = occupancy_->get_descriptor_set_layout(),
+            .models    = model_rays_->get_layout(),
+        }
+    );
     track_frame_resources_();
     lighting_ = std::make_unique<lighting_pass>(
         *context_,
@@ -252,6 +261,9 @@ auto renderer::bind_lighting_inputs_() -> void {
         }
     );
     point_lights_->bind_inputs(depth_image_view_, gbuffer_->normal().view);
+    surface_light_->bind_inputs(
+        depth_image_view_, gbuffer_->normal().view, point_lights_->light().view
+    );
     rays_->bind_inputs(
         voxel_rays_inputs{
             .depth  = depth_image_view_,
@@ -276,6 +288,7 @@ renderer::~renderer() {
 
     occupancy_view_.reset();
     lighting_.reset();
+    surface_light_.reset();
     point_lights_.reset();
     light_tiles_.reset();
     point_light_set_.reset();
@@ -559,6 +572,14 @@ auto renderer::get_gbuffer_extent() const -> vec2<uint32> {
     }
     const vk::Extent2D extent = gbuffer_->extent();
     return {extent.width, extent.height};
+}
+
+auto renderer::get_surface_light_settings() -> surface_light_settings& {
+    return surface_light_->get_settings();
+}
+
+auto renderer::get_surface_light_stats() const -> surface_light_stats {
+    return surface_light_->get_stats();
 }
 
 auto renderer::get_point_light_settings() -> point_light_settings& {
@@ -2262,16 +2283,18 @@ auto renderer::render_deferred_(
         cmd.endRendering();
     });
 
-    const bool points_live           = trace_point_lights_();
-    const bool points_kept           = points_live;
+    const bool on_surfaces           = surface_light_->get_settings().enabled;
+    const bool surfaces_lit          = on_surfaces && light_surfaces_(world, camera.get_position());
+    const bool points_kept           = on_surfaces ? surfaces_lit : trace_point_lights_();
+    const bool points_live           = points_kept;
     const uint32 traced              = trace_rays_(points_kept);
+    constexpr uint32 points_surface  = 1U << 2U;
     constexpr uint32 points_ratio    = 1U << 0U;
     constexpr uint32 points_denoised = 1U << 1U;
     const uint32 point_bits          = !points_kept ?
                  0U :
-                 (traced & light_points_denoised) != 0 ?
-                 points_ratio | points_denoised :
-                 points_ratio;
+                 points_ratio | (on_surfaces ? points_surface : 0U) |
+            ((traced & light_points_denoised) != 0 ? points_denoised : 0U);
 
     const std::array lit{
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_read},
@@ -2307,6 +2330,47 @@ auto renderer::render_deferred_(
         );
         gpu_timer_->end(cmd, gpu_stage::lighting);
     });
+}
+
+auto renderer::light_surfaces_(
+    ecs::world& world, vec3f eye
+) -> bool {
+    const vec4f grid = grid_push_();
+    surface_light_->gather(
+        world,
+        catalog_->materials.emission(),
+        point_light_set_->mirror(),
+        (eye - vec3f{grid.x, grid.y, grid.z}) * grid.w,
+        current_frame_
+    );
+    if (surface_light_->get_stats().emitters == 0) {
+        return false;
+    }
+    const std::array used{
+        image_use{.image = depth_target_, .how = accesses::compute_sampled},
+        image_use{.image = normal_target_, .how = accesses::compute_sampled},
+        image_use{
+            .image = point_light_target_, .how = accesses::compute_storage_write, .discards = true
+        },
+    };
+    auto cmd = command_buffers_[current_frame_];
+    graph_.run(cmd, frame_pass{.name = "surface light", .images = used}, [&] {
+        gpu_timer_->begin(cmd, gpu_stage::surface_light);
+        surface_light_->record(
+            cmd,
+            surface_light_sets{
+                .uniform   = descriptor_sets_[current_frame_],
+                .occupancy = occupancy_->get_descriptor_set(current_frame_),
+                .models    = model_rays_->get_set(current_frame_),
+            },
+            extent_of(render_extent_),
+            current_frame_,
+            ray_settings_.sun_shadows,
+            ray_frame_
+        );
+        gpu_timer_->end(cmd, gpu_stage::surface_light);
+    });
+    return true;
 }
 
 auto renderer::trace_point_lights_() -> bool {
@@ -2399,6 +2463,10 @@ auto renderer::trace_rays_(
     constexpr uint32 light_sun_rays = 1U << 0U;
     if (points) {
         push.extent.w |= ray_flags::points;
+        const surface_light_settings& surface = surface_light_->get_settings();
+        if (surface.enabled && surface.softness > 0.0F) {
+            push.extent.w |= ray_flags::soft;
+        }
     }
 
     rays_->advance();

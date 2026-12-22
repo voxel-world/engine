@@ -1,0 +1,121 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+
+#define MODEL_RAYS_SET 3
+#define MODEL_RAYS_LIGHTS
+#include "model_rays.glsl"
+
+#define VOXEL_RAYS_MODELS
+#include "voxel_rays.glsl"
+#include "surface_light.glsl"
+#include "surface_emitters.glsl"
+
+const float SURFACE_KNEE       = 1.0;
+const float SURFACE_SKIPPED    = -1.0;
+const float SURFACE_SLANT_LIFT = 0.06;
+const float SURFACE_EXACT_LEAST = 0.12;
+const float SURFACE_EXACT_FULL  = 0.24;
+
+float surfaceCompressed(float light) {
+    return light <= SURFACE_KNEE ? light : SURFACE_KNEE + (1.0 - exp(SURFACE_KNEE - light));
+}
+
+vec2 surfaceSteady(SurfacePatch patchAt, uint slot) {
+    if (slot == SURFACE_NONE) {
+        return vec2(0.0);
+    }
+    vec2 light = vec2(0.0);
+    float mass = 0.0;
+    for (int tap = 0; tap < 9; ++tap) {
+        float held   = unpackHalf2x16(surfaceCells.items[slot].around[tap >> 1])[tap & 1];
+        float shown  = unpackUnorm4x8(surfaceCells.items[slot].shown[tap >> 2])[tap & 3];
+        float weight = held < 0.0 ? 0.0 : patchAt.acrossBy[tap % 3] * patchAt.downBy[tap / 3];
+        light += vec2(held, shown) * weight;
+        mass  += weight;
+    }
+    return mass > 0.0 ? light / mass : vec2(0.0);
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
+        return;
+    }
+    RaySurface surface = raySurfaceAt(pixel);
+    if (!surface.present || detailFade(surface.viewDepth) <= 0.0) {
+        imageStore(surfaceLightOut, pixel, vec4(0.0, SURFACE_SKIPPED, 0.0, 0.0));
+        return;
+    }
+
+    bool quads           = push.rays.x != 0u;
+    bool traces          = !quads || (pixel & 1) == rayQuadTurn(push.rays.y);
+    vec3 base            = vec3(ubo.occupancy_base.xyz * 64);
+    vec3 point           = surface.voxels + base;
+    SurfacePatch patchAt = surfacePatchOf(surface);
+    uint slot            = surfaceFind(SurfacePlace(patchAt.centre, patchAt.side));
+    vec2 around          = surfaceSteady(patchAt, slot);
+    float steady         = around.x;
+
+    float shares[SURFACE_LISTED];
+    uint listed[SURFACE_LISTED];
+    float direct = 0.0;
+    uint count   = 0u;
+    for (uint at = 0u; at < SURFACE_LISTED && slot != SURFACE_NONE; ++at) {
+        uint index = (surfaceCells.items[slot].lights[at >> 1u] >> ((at & 1u) * 16u)) & 0xFFFFu;
+        if (index >= push.extent.w) {
+            break;
+        }
+        float share = emitterReaches(surfaceEmitters.items[index], point, surface.normal);
+        if (share <= 0.0) {
+            continue;
+        }
+        listed[count] = index;
+        shares[count] = share;
+        direct       += share;
+        ++count;
+    }
+
+    float whole = surfaceCompressed(direct + steady);
+    float ratio = SURFACE_SKIPPED;
+    if (traces && whole > 0.0) {
+        float seen = 1.0;
+        if (count > 0u) {
+            uint turned  = quads ? push.rays.y >> 2u : push.rays.y;
+            ivec2 cell   = quads ? pixel >> 1 : pixel;
+            vec4 noise   = vec4(rayNoise(cell, turned, 0u), rayNoise(cell, turned, 1u));
+            VoxelRay ray = voxelRayFrom(surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w,
+                                        surface.rayFlags);
+            float shown  = 0.0;
+            for (uint each = 0u; each < count; ++each) {
+                float exact = smoothstep(SURFACE_EXACT_LEAST, SURFACE_EXACT_FULL, shares[each] / direct);
+                shown += shares[each] * (1.0 - exact) * around.y;
+                if (exact <= 0.0) {
+                    continue;
+                }
+                SurfaceEmitter emitter = surfaceEmitters.items[listed[each]];
+                vec3 toward = normalize(emitter.position - point);
+                float slant = dot(surface.normal, toward);
+                vec3 from   = ray.origin + base +
+                            (surface.normal * (SURFACE_SLANT_LIFT * sqrt(max(1.0 - (slant * slant), 0.0))));
+                vec3 within = fract(noise.xyz + (float(each) * vec3(0.5, 0.25, 0.75)));
+                shown += emitterShown(emitter, within, from, surface.normal, base, ray.still, true)
+                             ? shares[each] * exact
+                             : 0.0;
+            }
+            shown /= direct;
+            seen = shown;
+        }
+        ratio = clamp(surfaceCompressed((direct * seen) + steady) / whole, 0.0, 1.0);
+        if (quads) {
+            ratio += POINT_FACE_STRIDE * float(pointFaceOf(surface.normal, surface.rayFlags));
+        }
+    }
+    imageStore(surfaceLightOut, pixel, vec4(whole, ratio, 0.0, 0.0));
+}

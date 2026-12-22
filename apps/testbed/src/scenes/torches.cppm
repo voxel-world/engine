@@ -118,9 +118,11 @@ private:
     int32 station_ = -1;
     bool pillars_  = false;
     std::string lit_floor_;
+    bool torch_posts_    = false;
     bool torch_blocks_   = false;
     uint32 fire_blocks_  = 0;
     float32 drift_       = 0.0F;
+    float32 pan_         = 0.0F;
     uint32 drift_frames_ = 0;
     vec3i door_low_{};
     vec3i door_high_{};

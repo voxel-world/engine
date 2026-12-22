@@ -1,0 +1,213 @@
+layout(set = 1, binding = 0) uniform sampler2D depthMap;
+layout(set = 1, binding = 1) uniform sampler2D normalMap;
+layout(set = 1, binding = 2, rg16f) uniform writeonly image2D surfaceLightOut;
+
+struct SurfaceCell {
+    uint key;
+    uint placeLow;
+    uint placeHigh;
+    uint light;
+    uint reached;
+    uint state;
+    uint rest;
+    uint lights[4];
+    uint around[5];
+    uint shown[3];
+};
+
+struct SurfaceEmitter {
+    vec3 position;
+    float range;
+    vec3 halfSize;
+    float power;
+    uint kind;
+    uint light;
+    uint spareA;
+    uint spareB;
+};
+
+layout(set = 1, binding = 3, std430) coherent buffer SurfaceCells {
+    SurfaceCell items[];
+} surfaceCells;
+
+layout(set = 1, binding = 4, std430) readonly buffer SurfaceEmitters {
+    SurfaceEmitter items[];
+} surfaceEmitters;
+
+layout(set = 1, binding = 5, std430) buffer SurfaceCounters {
+    uint live;
+    uint rays;
+    uint refused;
+    uint spare;
+} surfaceCounters;
+
+layout(push_constant) uniform SurfaceLightPush {
+    uvec4 extent;
+    vec4 tune;
+    uvec4 rays;
+} push;
+
+#include "ray_surface.glsl"
+
+const uint SURFACE_SLOT_BITS   = 19u;
+const uint SURFACE_SLOTS       = 1u << SURFACE_SLOT_BITS;
+const uint SURFACE_PROBES      = 8u;
+const uint SURFACE_NONE        = 0xFFFFFFFFu;
+const uint SURFACE_FRAME_MASK  = 0xFFFFu;
+const uint SURFACE_LOOSE       = 1u << 3u;
+const uint SURFACE_KEPT_FRAMES = 90u;
+const uint SURFACE_LISTED      = 8u;
+const uint SURFACE_NO_LIGHT    = 0xFFFFu;
+const ivec3 SURFACE_PLACE_BIAS = ivec3(1 << 19, 1 << 15, 1 << 19);
+
+struct SurfacePlace {
+    ivec3 cell;
+    uint side;
+};
+
+uint surfaceSideOf(vec3 normal) {
+    vec3 along = abs(normal);
+    uint axis  = along.x > along.y ? (along.x > along.z ? 0u : 2u) : (along.y > along.z ? 1u : 2u);
+    return (axis * 2u) + (normal[axis] > 0.0 ? 1u : 0u);
+}
+
+vec3 surfaceNormalOf(uint side) {
+    vec3 normal             = vec3(0.0);
+    normal[(side & 7u) >> 1u] = (side & 1u) != 0u ? 1.0 : -1.0;
+    return normal;
+}
+
+uvec2 surfacePacked(SurfacePlace place) {
+    uvec3 at = uvec3(place.cell + SURFACE_PLACE_BIAS);
+    return uvec2((at.x & 0xFFFFFu) | (place.side << 20u), (at.z & 0xFFFFFu) | 0x80000000u) |
+           uvec2((at.y & 0xFFu) << 24u, ((at.y >> 8u) & 0xFFu) << 20u);
+}
+
+SurfacePlace surfaceUnpacked(uvec2 packed) {
+    uint y = (packed.x >> 24u) | (((packed.y >> 20u) & 0xFFu) << 8u);
+    return SurfacePlace(ivec3(packed.x & 0xFFFFFu, y, packed.y & 0xFFFFFu) - SURFACE_PLACE_BIAS,
+                        (packed.x >> 20u) & 15u);
+}
+
+uint surfaceMixed(uint value) {
+    value ^= value >> 16u;
+    value *= 0x7FEB352Du;
+    value ^= value >> 15u;
+    value *= 0x846CA68Bu;
+    return value ^ (value >> 16u);
+}
+
+uint surfaceHome(uvec2 packed) {
+    return surfaceMixed(packed.x ^ surfaceMixed(packed.y ^ 0x9E3779B9u)) & (SURFACE_SLOTS - 1u);
+}
+
+uint surfaceKey(uvec2 packed) {
+    return max(surfaceMixed(packed.y ^ surfaceMixed(packed.x ^ 0x51ED270Bu)), 1u);
+}
+
+uint surfaceFind(SurfacePlace place) {
+    uvec2 packed = surfacePacked(place);
+    uint home    = surfaceHome(packed);
+    uint key     = surfaceKey(packed);
+    for (uint probe = 0u; probe < SURFACE_PROBES; ++probe) {
+        uint slot = (home + probe) & (SURFACE_SLOTS - 1u);
+        if (surfaceCells.items[slot].key == key) {
+            return slot;
+        }
+    }
+    return SURFACE_NONE;
+}
+
+uint surfaceFrame() {
+    return push.extent.z & SURFACE_FRAME_MASK;
+}
+
+float surfaceReached(uint packed) {
+    return unpackHalf2x16(packed).x;
+}
+
+bool surfaceOnScreen(uint reached) {
+    return ((surfaceFrame() - (reached >> 16u)) & SURFACE_FRAME_MASK) <= SURFACE_KEPT_FRAMES;
+}
+
+#ifdef SURFACE_LIGHT_CLAIMS
+void surfaceClaim(SurfacePlace place, bool onScreen) {
+    uint shown = (onScreen ? surfaceFrame() : surfaceFrame() + (SURFACE_FRAME_MASK >> 1u)) << 16u;
+    uint found = surfaceFind(place);
+    if (found == SURFACE_NONE) {
+        uvec2 packed = surfacePacked(place);
+        uint home    = surfaceHome(packed);
+        uint key     = surfaceKey(packed);
+        for (uint probe = 0u; probe < SURFACE_PROBES; ++probe) {
+            uint slot = (home + probe) & (SURFACE_SLOTS - 1u);
+            if (surfaceCells.items[slot].key != 0u) {
+                continue;
+            }
+            uint before = atomicCompSwap(surfaceCells.items[slot].key, 0u, key);
+            if (before == 0u) {
+                surfaceCells.items[slot].light     = 0u;
+                surfaceCells.items[slot].rest      = 0u;
+                surfaceCells.items[slot].around[4] = 0u;
+                for (int pair = 0; pair < 4; ++pair) {
+                    surfaceCells.items[slot].lights[pair] = 0xFFFFFFFFu;
+                }
+                surfaceCells.items[slot].reached   = shown;
+                surfaceCells.items[slot].state     = surfaceFrame();
+                surfaceCells.items[slot].placeLow  = packed.x;
+                surfaceCells.items[slot].placeHigh = packed.y;
+                return;
+            }
+            if (before == key) {
+                return;
+            }
+        }
+        atomicAdd(surfaceCounters.refused, 1u);
+        return;
+    }
+    uint state = surfaceCells.items[found].state;
+    if ((state & SURFACE_FRAME_MASK) != surfaceFrame()) {
+        surfaceCells.items[found].state = (state & ~SURFACE_FRAME_MASK) | surfaceFrame();
+    }
+    uint reached = surfaceCells.items[found].reached;
+    if (onScreen && (reached >> 16u) != surfaceFrame()) {
+        surfaceCells.items[found].reached = (reached & 0xFFFFu) | shown;
+    }
+}
+#endif
+
+bool surfaceSolid(ivec3 voxel) {
+    return occupancyKnows(voxel >> OCCUPANCY_CHUNK_SHIFT, 0) &&
+           ((occupancyBrickAt(voxel, 0) >> occupancyBrickBit(voxel)) & 1u) != 0u;
+}
+
+vec3 surfaceWeights(float offset) {
+    float before = 0.5 - offset;
+    float after  = 0.5 + offset;
+    return vec3(0.5 * before * before, 0.75 - (offset * offset), 0.5 * after * after);
+}
+
+struct SurfacePatch {
+    ivec3 centre;
+    ivec3 across;
+    ivec3 down;
+    vec3 acrossBy;
+    vec3 downBy;
+    uint side;
+};
+
+SurfacePatch surfacePatchOf(RaySurface surface) {
+    uint side    = surfaceSideOf(surface.normal);
+    int axis     = int(side >> 1u);
+    vec3 facing  = surfaceNormalOf(side);
+    vec3 air     = surface.voxels + vec3(ubo.occupancy_base.xyz * 64) + (facing * 0.5);
+    ivec3 centre = ivec3(floor(air));
+    vec3 inside  = faceSpaceOf(air - vec3(centre) - 0.5, axis);
+    bool loose   = (surface.rayFlags & RAY_OFF_GRID) != 0u;
+    return SurfacePatch(centre, faceAcrossOf(axis), faceDownOf(axis), surfaceWeights(inside.x),
+                        surfaceWeights(inside.y), side | (loose ? SURFACE_LOOSE : 0u));
+}
+
+SurfacePlace surfaceTap(SurfacePatch patchAt, int tap) {
+    ivec3 cell = patchAt.centre + (patchAt.across * ((tap % 3) - 1)) + (patchAt.down * ((tap / 3) - 1));
+    return SurfacePlace(cell, patchAt.side);
+}

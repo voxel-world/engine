@@ -1,0 +1,222 @@
+#version 460 core
+
+layout(local_size_x = 64) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+
+#define MODEL_RAYS_SET 3
+#define MODEL_RAYS_LIGHTS
+#include "model_rays.glsl"
+
+#define VOXEL_RAYS_MODELS
+#include "voxel_rays.glsl"
+
+#define SURFACE_LIGHT_CLAIMS
+#include "surface_light.glsl"
+
+const uint SURFACE_UPDATE_ROW   = 4096u;
+const uint SURFACE_SETTLED      = 32u;
+const uint SURFACE_PICKS        = 4u;
+const uint SURFACE_REST         = 4u;
+const float SURFACE_SHARED      = 0.15;
+const float SURFACE_LIFT        = 0.03;
+const float SURFACE_BOUNCES     = 96.0;
+const float SURFACE_CHANGED     = 0.08;
+const float SURFACE_ALBEDO      = 0.5;
+
+#include "surface_emitters.glsl"
+
+float bouncedAt(vec3 point, vec3 normal, vec3 base, bool onScreen, vec2 toward) {
+    float turn    = 6.2831853 * toward.x;
+    float height  = toward.y;
+    float radius  = sqrt(height);
+    vec3 local    = vec3(cos(turn) * radius, sin(turn) * radius, sqrt(1.0 - height));
+    vec3 along    = normalize(voxelRayBasis(normal) * local);
+    OccupancyHit hit = marchSwayingOccupancy(ubo.occupancy_base.xyz, point - base, along, push.tune.w, VOXEL_RAY_STILL);
+    if (!hit.found || hit.level != 0 || hit.entryAxis < 0) {
+        return 0.0;
+    }
+    vec3 facing            = vec3(0.0);
+    facing[hit.entryAxis]  = along[hit.entryAxis] > 0.0 ? -1.0 : 1.0;
+    SurfacePlace place     = SurfacePlace(hit.voxel + ivec3(facing), surfaceSideOf(facing));
+    uint slot              = surfaceFind(place);
+    if (onScreen) {
+        surfaceClaim(place, false);
+    }
+    if (slot == SURFACE_NONE) {
+        return 0.0;
+    }
+    vec2 held = unpackHalf2x16(surfaceCells.items[slot].light);
+    float all = surfaceReached(surfaceCells.items[slot].reached);
+    return min((held.x * all) + held.y, 4.0) * SURFACE_ALBEDO;
+}
+
+float steadyOf(uint slot) {
+    vec2 held = unpackHalf2x16(surfaceCells.items[slot].light);
+    return (held.x * unpackHalf2x16(surfaceCells.items[slot].rest).x) + held.y;
+}
+
+void gatherAround(uint slot, SurfacePlace place, int axis) {
+    ivec3 across = faceAcrossOf(axis);
+    ivec3 down   = faceDownOf(axis);
+    float own    = steadyOf(slot);
+    float held[10];
+    vec4 shown[3] = vec4[3](vec4(0.0), vec4(0.0), vec4(0.0));
+    float bounced = 0.0;
+    float filledCount = 0.0;
+    held[9] = 1.0;
+    for (int tap = 0; tap < 9; ++tap) {
+        SurfacePlace beside = place;
+        beside.cell += (across * ((tap % 3) - 1)) + (down * ((tap / 3) - 1));
+        uint found   = tap == 4 ? slot : surfaceFind(beside);
+        bool filled  = found != SURFACE_NONE && (surfaceCells.items[found].state >> 16u) != 0u;
+        held[tap]    = filled ? steadyOf(found) : -1.0;
+        if (filled) {
+            shown[tap >> 2][tap & 3] = unpackHalf2x16(surfaceCells.items[found].light).x;
+            bounced += unpackHalf2x16(surfaceCells.items[found].light).y;
+            filledCount += 1.0;
+        }
+    }
+    held[4] = own;
+    for (int pair = 0; pair < 5; ++pair) {
+        surfaceCells.items[slot].around[pair] = packHalf2x16(vec2(held[pair * 2], held[(pair * 2) + 1]));
+    }
+    for (int four = 0; four < 3; ++four) {
+        surfaceCells.items[slot].shown[four] = packUnorm4x8(shown[four]);
+    }
+    if (filledCount > 0.0) {
+        vec2 light = unpackHalf2x16(surfaceCells.items[slot].light);
+        light.y    = mix(light.y, bounced / filledCount, SURFACE_SHARED);
+        surfaceCells.items[slot].light = packHalf2x16(light);
+    }
+}
+
+void main() {
+    uint slot = gl_GlobalInvocationID.x + (gl_GlobalInvocationID.y * SURFACE_UPDATE_ROW);
+    uint key  = surfaceCells.items[slot].key;
+    if (key == 0u) {
+        return;
+    }
+    uint state   = surfaceCells.items[slot].state;
+    uvec2 packed = uvec2(surfaceCells.items[slot].placeLow, surfaceCells.items[slot].placeHigh);
+    if (surfaceKey(packed) != key) {
+        return;
+    }
+    SurfacePlace place = surfaceUnpacked(packed);
+    uint unseen        = (surfaceFrame() - state) & SURFACE_FRAME_MASK;
+    bool loose         = (place.side & SURFACE_LOOSE) != 0u;
+    if (unseen > SURFACE_KEPT_FRAMES || (!loose && surfaceSolid(place.cell))) {
+        surfaceCells.items[slot].placeHigh = 0u;
+        surfaceCells.items[slot].key       = 0u;
+        return;
+    }
+    atomicAdd(surfaceCounters.live, 1u);
+
+    randomState  = surfaceMixed(slot ^ (push.extent.z * 0x9E3779B9u));
+    vec3 normal  = surfaceNormalOf(place.side);
+    int axis     = int((place.side & 7u) >> 1u);
+    vec3 base    = vec3(ubo.occupancy_base.xyz * 64);
+    vec3 centre  = vec3(place.cell) + 0.5;
+    uint turnOf  = surfaceMixed(slot);
+    uint passed  = (state >> 16u) >= SURFACE_SETTLED ? push.extent.z / SURFACE_REST : push.extent.z;
+    vec2 toward  = fract((vec2(turnOf & 0xFFFFu, turnOf >> 16u) / 65536.0) + raySequence(passed));
+    vec3 across  = vec3(faceAcrossOf(axis)) * (toward.x - 0.5);
+    vec3 down    = vec3(faceDownOf(axis)) * (toward.y - 0.5);
+    float sink   = loose ? 0.0 : 0.5 - SURFACE_LIFT;
+    vec3 middle  = centre - (normal * sink);
+    vec3 point   = middle + ((across + down) * 0.96);
+
+    float all     = 0.0;
+    uint reached  = 0u;
+    uint listed[SURFACE_LISTED];
+    float strong[SURFACE_LISTED];
+    for (uint at = 0u; at < SURFACE_LISTED; ++at) {
+        listed[at] = SURFACE_NO_LIGHT;
+        strong[at] = 0.0;
+    }
+    for (uint index = 0u; index < push.extent.w; ++index) {
+        float share = emitterReaches(surfaceEmitters.items[index], middle, loose ? vec3(0.0) : normal);
+        if (share <= 1.0e-4) {
+            continue;
+        }
+        all += share;
+        uint heldIndex  = index;
+        float heldShare = share;
+        for (uint at = 0u; at < SURFACE_LISTED && heldShare > strong[SURFACE_LISTED - 1u]; ++at) {
+            if (heldShare > strong[at]) {
+                float lowerShare = strong[at];
+                uint lowerIndex  = listed[at];
+                strong[at]       = heldShare;
+                listed[at]       = heldIndex;
+                heldShare        = lowerShare;
+                heldIndex        = lowerIndex;
+            }
+        }
+        ++reached;
+    }
+
+    float rest = all;
+    for (uint at = 0u; at < SURFACE_LISTED; ++at) {
+        rest -= strong[at];
+    }
+    surfaceCells.items[slot].rest = packHalf2x16(vec2(max(rest, 0.0), 0.0));
+    for (uint pair = 0u; pair < SURFACE_LISTED / 2u; ++pair) {
+        surfaceCells.items[slot].lights[pair] = listed[pair * 2u] | (listed[(pair * 2u) + 1u] << 16u);
+    }
+
+    uint taken   = state >> 16u;
+    float known  = surfaceReached(surfaceCells.items[slot].reached);
+    bool changed = abs(known - all) > SURFACE_CHANGED * max(known, all);
+    if (!changed && taken >= SURFACE_SETTLED && ((slot + push.extent.z) % SURFACE_REST) != 0u) {
+        return;
+    }
+
+    float seen = 1.0;
+    if (reached > 0u) {
+        float shown  = 0.0;
+        float weight = 0.0;
+        uint count   = min(reached, SURFACE_PICKS);
+        float listedSum = all - max(rest, 0.0);
+        float turned = fract((float(turnOf & 1023u) / 1024.0) + (0.6180339887 * float(passed & 4095u)));
+        for (uint pick = 0u; pick < count; ++pick) {
+            uint at    = pick;
+            float part = strong[pick];
+            if (reached > SURFACE_PICKS) {
+                float target = ((float(pick) + turned) / float(SURFACE_PICKS)) * listedSum;
+                part         = 1.0;
+                for (at = 0u; at < min(reached, SURFACE_LISTED) - 1u; ++at) {
+                    target -= strong[at];
+                    if (target < 0.0) {
+                        break;
+                    }
+                }
+            }
+            shown  += emitterShown(surfaceEmitters.items[listed[at]],
+                                   vec3(randomNext(), randomNext(), randomNext()), point, normal, base,
+                                   VOXEL_RAY_STILL, !loose) ? part : 0.0;
+            weight += part;
+        }
+        seen = shown / max(weight, 1.0e-6);
+        atomicAdd(surfaceCounters.rays, count);
+    }
+
+    float bounced = push.tune.x > 0.0 && !loose ? bouncedAt(point, normal, base, surfaceOnScreen(surfaceCells.items[slot].reached), toward) : 0.0;
+    vec2 held     = unpackHalf2x16(surfaceCells.items[slot].light);
+    uint reachedBefore = surfaceCells.items[slot].reached;
+    uint count    = taken;
+    if (changed) {
+        count = min(count, 4u);
+    }
+    count  = min(count + 1u, 255u);
+    held.x = mix(held.x, seen, 1.0 / min(float(count), push.tune.y));
+    held.y = mix(held.y, bounced * push.tune.x, 1.0 / min(float(min(taken + 1u, 255u)), SURFACE_BOUNCES));
+
+    surfaceCells.items[slot].light   = packHalf2x16(held);
+    surfaceCells.items[slot].reached = (reachedBefore & 0xFFFF0000u) | (packHalf2x16(vec2(all, 0.0)) & 0xFFFFu);
+    surfaceCells.items[slot].state   = (count << 16u) | (state & SURFACE_FRAME_MASK);
+    gatherAround(slot, place, axis);
+}

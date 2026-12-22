@@ -31,6 +31,7 @@ inline constexpr uint32 fresh     = 1U << 3U;
 inline constexpr uint32 spatial   = 1U << 4U;
 inline constexpr uint32 sun_idle  = 1U << 5U;
 inline constexpr uint32 sun_fresh = 1U << 6U;
+inline constexpr uint32 soft      = 1U << 7U;
 
 }  // namespace ray_flags
 
