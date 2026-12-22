@@ -147,7 +147,7 @@ renderer::renderer(
         "allocate blob light sets"
     );
     std::ranges::copy(allocated, light_sets_.begin());
-    point_light_set_ = std::make_unique<point_light_set>(*context_, deletion_queue_);
+    point_light_set_ = std::make_unique<point_light_set>();
 
     const std::span<const vk::DescriptorSet> light_sets = light_sets_;
 
@@ -211,19 +211,6 @@ renderer::renderer(
         *context_, scene_targets_(), occupancy_->get_descriptor_set_layout()
     );
 
-    light_tiles_ = std::make_unique<light_tiles>(*context_, descriptor_pool_, render_extent_);
-    light_tiles_->bind_lights(point_light_set_->get_buffer());
-    point_lights_ = std::make_unique<point_lights>(
-        *context_,
-        descriptor_pool_,
-        point_lights_layouts{
-            .uniform   = uniform_descriptor_set_layout_,
-            .tiles     = light_tiles_->get_data_layout(),
-            .occupancy = occupancy_->get_descriptor_set_layout(),
-            .models    = model_rays_->get_layout(),
-        },
-        render_extent_
-    );
     surface_light_ = std::make_unique<surface_light>(
         *context_,
         descriptor_pool_,
@@ -231,7 +218,8 @@ renderer::renderer(
             .uniform   = uniform_descriptor_set_layout_,
             .occupancy = occupancy_->get_descriptor_set_layout(),
             .models    = model_rays_->get_layout(),
-        }
+        },
+        render_extent_
     );
     track_frame_resources_();
     lighting_ = std::make_unique<lighting_pass>(
@@ -257,19 +245,16 @@ auto renderer::bind_lighting_inputs_() -> void {
             .depth   = depth_image_view_,
             .lit     = lit_.view,
             .rays    = rays_->light().view,
-            .point   = point_lights_->light().view,
+            .point   = surface_light_->light().view,
         }
     );
-    point_lights_->bind_inputs(depth_image_view_, gbuffer_->normal().view);
-    surface_light_->bind_inputs(
-        depth_image_view_, gbuffer_->normal().view, point_lights_->light().view
-    );
+    surface_light_->bind_inputs(depth_image_view_, gbuffer_->normal().view);
     rays_->bind_inputs(
         voxel_rays_inputs{
             .depth  = depth_image_view_,
             .normal = gbuffer_->normal().view,
             .motion = gbuffer_->motion().view,
-            .points = point_lights_->light().view,
+            .points = surface_light_->light().view,
         }
     );
     taa_->bind_inputs(
@@ -289,8 +274,6 @@ renderer::~renderer() {
     occupancy_view_.reset();
     lighting_.reset();
     surface_light_.reset();
-    point_lights_.reset();
-    light_tiles_.reset();
     point_light_set_.reset();
     rays_.reset();
     model_rays_.reset();
@@ -590,10 +573,6 @@ auto renderer::get_point_light_stats() const -> point_light_stats {
     return point_light_set_ ? point_light_set_->get_stats() : point_light_stats{};
 }
 
-auto renderer::get_light_tile_stats() const -> light_tile_stats {
-    return light_tiles_ ? light_tiles_->get_stats() : light_tile_stats{};
-}
-
 auto renderer::showcase_extent_() const -> vk::Extent2D {
     return showcase_idle_frames_ < showcase_kept_frames ? swapchain_extent_ : vk::Extent2D{1, 1};
 }
@@ -851,7 +830,6 @@ auto renderer::render(
             });
         }
         model_rays_->update_lights(model_ray_lights_, current_frame_);
-        point_light_set_->record_uploads(cmd, current_frame_);
         if (shading_parts_.blob_shadows) {
             blob_buffer_->update(world, current_frame_);
         } else {
@@ -1293,11 +1271,8 @@ auto renderer::create_color_resources() -> void {
     if (rays_ != nullptr) {
         rays_->resize(render_extent_);
     }
-    if (light_tiles_ != nullptr) {
-        light_tiles_->resize(render_extent_);
-    }
-    if (point_lights_ != nullptr) {
-        point_lights_->resize(render_extent_);
+    if (surface_light_ != nullptr) {
+        surface_light_->resize(render_extent_);
     }
     taa_fresh_  = true;
     rays_fresh_ = true;
@@ -1792,14 +1767,14 @@ auto renderer::create_descriptor_pool() -> void {
                 lighting_pass::ray_inputs +
                 (temporal_aa::sampled_inputs * temporal_aa::history_count) +
                 (voxel_rays::sampled_bindings * voxel_rays::history_count) + 1 +
-                point_lights::sampled_bindings + static_cast<uint32>(frames_in_flight * 2)
+                (surface_light::sampled_bindings * static_cast<uint32>(frames_in_flight))
         },
         vk::DescriptorPoolSize{
             vk::DescriptorType::eStorageImage,
             lighting_pass::storage_inputs +
                 (temporal_aa::storage_outputs * temporal_aa::history_count) +
                 (voxel_rays::storage_bindings * voxel_rays::history_count) +
-                point_lights::storage_bindings + static_cast<uint32>(frames_in_flight)
+                static_cast<uint32>(frames_in_flight)
         }
     };
 
@@ -2283,18 +2258,10 @@ auto renderer::render_deferred_(
         cmd.endRendering();
     });
 
-    const bool on_surfaces           = surface_light_->get_settings().enabled;
-    const bool surfaces_lit          = on_surfaces && light_surfaces_(world, camera.get_position());
-    const bool points_kept           = on_surfaces ? surfaces_lit : trace_point_lights_();
-    const bool points_live           = points_kept;
-    const uint32 traced              = trace_rays_(points_kept);
-    constexpr uint32 points_surface  = 1U << 2U;
-    constexpr uint32 points_ratio    = 1U << 0U;
-    constexpr uint32 points_denoised = 1U << 1U;
-    const uint32 point_bits          = !points_kept ?
-                 0U :
-                 points_ratio | (on_surfaces ? points_surface : 0U) |
-            ((traced & light_points_denoised) != 0 ? points_denoised : 0U);
+    constexpr uint32 points_denoised = 1U << 0U;
+    const bool points_live           = light_surfaces_(world, camera.get_position());
+    const uint32 traced              = trace_rays_(points_live);
+    const uint32 point_bits          = points_live && traced != 0 ? points_denoised : 0U;
 
     const std::array lit{
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_read},
@@ -2322,7 +2289,7 @@ auto renderer::render_deferred_(
                     vec4<uint32>{
                         render_extent_.width,
                         render_extent_.height,
-                        traced & ~light_points_denoised,
+                        traced,
                         point_bits,
                     },
                 .rays = vec4f{0.0F, 0.0F, 0.0F, points_live ? 1.0F : 0.0F},
@@ -2373,55 +2340,6 @@ auto renderer::light_surfaces_(
     return true;
 }
 
-auto renderer::trace_point_lights_() -> bool {
-    auto cmd = command_buffers_[current_frame_];
-    light_tiles_->collect_stats(current_frame_);
-    if (point_light_set_->count() == 0) {
-        light_tiles_->mark_idle();
-        return false;
-    }
-
-    const point_light_settings& settings = point_light_set_->get_settings();
-    light_tiles_push push                = light_tiles_push_of(
-        extent_of(render_extent_),
-        point_light_set_->mask_words(),
-        point_light_set_->count(),
-        settings.min_contribution
-    );
-    push.shadow = vec4<uint32>{
-        ray_settings_.sun_shadows ?
-            point_lights::point_ratio_quads :
-            point_lights::point_ratio_every,
-        ray_frame_,
-        static_cast<uint32>(std::lround(std::clamp(settings.bounce, 0.0F, 1.0F) * 1000.0F)),
-        0,
-    };
-
-    const std::array shaded{
-        image_use{.image = depth_target_, .how = accesses::compute_sampled},
-        image_use{.image = normal_target_, .how = accesses::compute_sampled},
-        image_use{
-            .image = point_light_target_, .how = accesses::compute_storage_write, .discards = true
-        },
-    };
-
-    light_tiles_->clear_counters(cmd);
-    const point_lights_sets sets{
-        .uniform   = descriptor_sets_[current_frame_],
-        .tiles     = light_tiles_->get_data_set(),
-        .occupancy = occupancy_->get_descriptor_set(current_frame_),
-        .models    = model_rays_->get_set(current_frame_),
-    };
-    graph_.run(cmd, frame_pass{.name = "point lights", .images = shaded}, [&] {
-        gpu_timer_->begin(cmd, gpu_stage::point_lights);
-        point_lights_->record_trace(cmd, sets, push);
-        gpu_timer_->end(cmd, gpu_stage::point_lights);
-    });
-
-    light_tiles_->record_readback(cmd, current_frame_);
-    return true;
-}
-
 auto renderer::trace_rays_(
     bool points
 ) -> uint32 {
@@ -2439,9 +2357,7 @@ auto renderer::trace_rays_(
         .frame         = ray_frame_,
     };
     ray_settings traced_by = ray_settings_;
-    if (const surface_light_settings& surface = surface_light_->get_settings(); surface.enabled) {
-        traced_by.sun_disc_radius *= surface.softness;
-    }
+    traced_by.sun_disc_radius *= surface_light_->get_settings().softness;
     voxel_rays_push push = voxel_rays_push_of(traced_by, frame, extent_of(render_extent_));
 
     const uint32 flags = push.extent.w;
@@ -2467,8 +2383,7 @@ auto renderer::trace_rays_(
     constexpr uint32 light_sun_rays = 1U << 0U;
     if (points) {
         push.extent.w |= ray_flags::points;
-        const surface_light_settings& surface = surface_light_->get_settings();
-        if (surface.enabled && surface.softness > 0.0F) {
+        if (surface_light_->get_settings().softness > 0.0F) {
             push.extent.w |= ray_flags::soft;
         }
     }
@@ -2531,7 +2446,7 @@ auto renderer::trace_rays_(
     ++ray_frame_;
     rays_fresh_ = false;
 
-    return points ? light_sun_rays | light_points_denoised : light_sun_rays;
+    return light_sun_rays;
 }
 
 auto renderer::render_overlay_(
@@ -2707,9 +2622,9 @@ auto renderer::track_frame_resources_() -> void {
             graph_.add_image(rays_->history_depth(slot).image, vk::ImageAspectFlagBits::eColor);
     }
     ray_light_target_ = graph_.add_image(rays_->light().image, vk::ImageAspectFlagBits::eColor);
-    if (point_lights_ != nullptr) {
+    if (surface_light_ != nullptr) {
         point_light_target_ =
-            graph_.add_image(point_lights_->light().image, vk::ImageAspectFlagBits::eColor);
+            graph_.add_image(surface_light_->light().image, vk::ImageAspectFlagBits::eColor);
     }
     for (uint32 slot = 0; slot < temporal_aa::history_count; ++slot) {
         history_targets_[slot] =

@@ -12,7 +12,6 @@ namespace vw::gfx {
 namespace {
 
 constexpr uint32 bindings     = 9;
-constexpr uint32 sampled      = 2;
 constexpr uint32 group_pixels = 8;
 constexpr uint32 group_cells  = 64;
 constexpr std::array<uint32, 4> idle_work{0, 1, 1, 0};
@@ -483,9 +482,11 @@ auto merge_emitting_voxels(
 surface_light::surface_light(
     vulkan_context& context,
     vk::DescriptorPool descriptor_pool,
-    const surface_light_layouts& layouts
+    const surface_light_layouts& layouts,
+    vk::Extent2D extent
 )
     : context_(&context), descriptor_pool_(descriptor_pool) {
+    resize(extent);
     const vk::Device device = context_->get_device();
 
     sampler_ = vk_must(
@@ -504,9 +505,11 @@ surface_light::surface_light(
     for (uint32 binding = 0; binding < bindings; ++binding) {
         held[binding] = {
             .binding         = binding,
-            .descriptorType  = binding < sampled ? vk::DescriptorType::eCombinedImageSampler :
-                 binding == sampled              ? vk::DescriptorType::eStorageImage :
-                                                   vk::DescriptorType::eStorageBuffer,
+            .descriptorType  = binding < sampled_bindings ?
+                 vk::DescriptorType::eCombinedImageSampler :
+                 binding == sampled_bindings ?
+                 vk::DescriptorType::eStorageImage :
+                 vk::DescriptorType::eStorageBuffer,
             .descriptorCount = 1,
             .stageFlags      = vk::ShaderStageFlagBits::eCompute,
         };
@@ -597,7 +600,8 @@ surface_light::surface_light(
 
 surface_light::~surface_light() {
     const vk::Device device = context_->get_device();
-    std::ignore             = device.freeDescriptorSets(descriptor_pool_, sets_);
+    destroy_render_target(*context_, light_);
+    std::ignore = device.freeDescriptorSets(descriptor_pool_, sets_);
     for (const vk::Pipeline pipeline : pipelines_) {
         device.destroyPipeline(pipeline);
     }
@@ -606,14 +610,27 @@ surface_light::~surface_light() {
     device.destroySampler(sampler_);
 }
 
+auto surface_light::resize(
+    vk::Extent2D extent
+) -> void {
+    destroy_render_target(*context_, light_);
+    light_ = make_render_target(
+        *context_,
+        extent,
+        light_format,
+        vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eSampled,
+        vk::ImageAspectFlagBits::eColor
+    );
+}
+
 auto surface_light::bind_inputs(
-    vk::ImageView depth, vk::ImageView normal, vk::ImageView out
+    vk::ImageView depth, vk::ImageView normal
 ) -> void {
     constexpr auto read_only = vk::ImageLayout::eShaderReadOnlyOptimal;
-    const std::array<vk::DescriptorImageInfo, sampled + 1> images{{
+    const std::array<vk::DescriptorImageInfo, sampled_bindings + 1> images{{
         {sampler_, depth, read_only},
         {sampler_, normal, read_only},
-        {nullptr, out, vk::ImageLayout::eGeneral},
+        {nullptr, light_.view, vk::ImageLayout::eGeneral},
     }};
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
         const std::array<vk::DescriptorBufferInfo, 6> buffers{{
@@ -628,20 +645,20 @@ auto surface_light::bind_inputs(
             vk::WriteDescriptorSet{
                 .dstSet          = sets_[frame],
                 .dstBinding      = 0,
-                .descriptorCount = sampled,
+                .descriptorCount = sampled_bindings,
                 .descriptorType  = vk::DescriptorType::eCombinedImageSampler,
                 .pImageInfo      = images.data(),
             },
             vk::WriteDescriptorSet{
                 .dstSet          = sets_[frame],
-                .dstBinding      = sampled,
+                .dstBinding      = sampled_bindings,
                 .descriptorCount = 1,
                 .descriptorType  = vk::DescriptorType::eStorageImage,
-                .pImageInfo      = &images[sampled],
+                .pImageInfo      = &images[sampled_bindings],
             },
             vk::WriteDescriptorSet{
                 .dstSet          = sets_[frame],
-                .dstBinding      = sampled + 1,
+                .dstBinding      = sampled_bindings + 1,
                 .descriptorCount = static_cast<uint32>(buffers.size()),
                 .descriptorType  = vk::DescriptorType::eStorageBuffer,
                 .pBufferInfo     = buffers.data(),

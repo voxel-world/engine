@@ -7,8 +7,8 @@
 | Стриминг | terrain:walk | frame, grid_stage/integrate, terrain, очереди; readiness=active |
 | Редактирование геометрии | voxel-edits:parked | meshing, frame, очереди; редактируемый объём внутри кадра |
 | Запись излучателей | lamp-edits:parked | light_gather, sky_light, frame; строка `light map` отчёта (страницы поля и задержка запекания); контроль --inert с той же геометрией |
-| Установившийся свет | standing-lights | gpu_point_lights, gpu_world_geometry, gpu_frame; строка `point lights` отчёта; огни сущностей (`sources_mean`, `sources_peak`) |
-| Распределение по глубине | clustered-lights | точечные источники не идут по кластерам: смотри gpu_point_lights; кластеры и `--cluster-slices=1` касаются только пятен |
+| Установившийся свет | standing-lights | gpu_surface_light, gpu_world_geometry, gpu_frame; строка `point lights` отчёта; огни сущностей (`sources_mean`, `sources_peak`) |
+| Распределение по глубине | clustered-lights | точечные источники не идут по кластерам: смотри gpu_surface_light; кластеры и `--cluster-slices=1` касаются только пятен |
 | Пятна | blob-shadows | пятна выключены по умолчанию (`shading_parts::blob_shadows`), сцена даёт тела с тенью лучей по моделям; gpu_sun_rays, model rays в отчёте |
 | Физика | physics-pile:parked | systems.physics, frame; things/tossed/walkers/zones/standing, frozen=0 |
 | Анимация/ECS | animated-crowd:parked | systems.animation/transform/physics, frame; bodies, bones, entities, grounded, drift |

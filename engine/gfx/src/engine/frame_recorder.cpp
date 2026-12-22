@@ -114,7 +114,6 @@ constexpr std::array gpu_stages{
     gpu_stage_desc<gpu_stage::sun_rays>(),
     gpu_stage_desc<gpu_stage::ray_denoise>(),
     gpu_stage_desc<gpu_stage::ray_settle>(),
-    gpu_stage_desc<gpu_stage::point_lights>(),
     gpu_stage_desc<gpu_stage::surface_light>(),
     gpu_stage_desc<gpu_stage::lighting>(),
     gpu_stage_desc<gpu_stage::taa>(),

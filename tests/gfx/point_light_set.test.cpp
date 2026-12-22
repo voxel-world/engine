@@ -30,16 +30,6 @@ auto light_at(
 }  // namespace
 
 TEST_CASE(
-    "a point light record matches the shader layout", "[lights][points]"
-) {
-    STATIC_REQUIRE(sizeof(gfx::gpu_point_light) == 48);
-    CHECK(gfx::gpu_point_light{}.weight == 1.0F);
-    CHECK(gfx::point_light_mask_words(256) == 8);
-    CHECK(gfx::point_light_mask_words(64) == 2);
-    CHECK(gfx::point_light_mask_words(1000) == 8);
-}
-
-TEST_CASE(
     "a light behind the edge of the frame still counts when its sphere reaches in",
     "[lights][points]"
 ) {
@@ -138,57 +128,6 @@ TEST_CASE(
     CHECK(stats.visible == 1);
     REQUIRE(chosen.size() == 1);
     CHECK(chosen.front() == 3);
-}
-
-TEST_CASE(
-    "tiles cover the frame and the push carries words and lights", "[lights][tiles]"
-) {
-    CHECK(gfx::light_tiles_of({2560, 1440}) == vec2<uint32>{160, 90});
-    CHECK(gfx::light_tiles_of({1281, 721}) == vec2<uint32>{81, 46});
-
-    const auto push = gfx::light_tiles_push_of({2560, 1440}, 8, 200, 0.01F);
-    CHECK(push.extent == vec4<uint32>{2560, 1440, 160, 8});
-    CHECK(push.lights == vec4<uint32>{200, 0, 0, 0});
-    CHECK(push.tune.x == 0.01F);
-
-    const auto wide = gfx::light_tiles_push_of({64, 64}, 99, 1, 0.0F);
-    CHECK(wide.extent.w == gfx::light_tile_most_words);
-}
-
-TEST_CASE(
-    "the per-tile histogram buckets double like the shader", "[lights][tiles]"
-) {
-    CHECK(gfx::light_bucket_of(0) == 0);
-    CHECK(gfx::light_bucket_of(1) == 1);
-    CHECK(gfx::light_bucket_of(3) == 2);
-    CHECK(gfx::light_bucket_of(4) == 3);
-    CHECK(gfx::light_bucket_of(63) == 6);
-    CHECK(gfx::light_bucket_of(64) == 7);
-    CHECK(gfx::light_bucket_of(256) == 7);
-    for (uint32 bucket = 1; bucket < gfx::light_bucket_count; ++bucket) {
-        CHECK(gfx::light_bucket_of(gfx::light_bucket_floor(bucket)) == bucket);
-    }
-}
-
-TEST_CASE(
-    "a sphere touches a tile box only when it reaches it", "[lights][tiles]"
-) {
-    const vec3f low{-1.0F, -1.0F, -20.0F};
-    const vec3f high{1.0F, 1.0F, -10.0F};
-    CHECK(gfx::light_tile_touches(low, high, {0.0F, 0.0F, -15.0F}, 0.5F));
-    CHECK(gfx::light_tile_touches(low, high, {0.0F, 0.0F, -5.0F}, 5.0F));
-    CHECK_FALSE(gfx::light_tile_touches(low, high, {0.0F, 0.0F, -5.0F}, 4.9F));
-    CHECK_FALSE(gfx::light_tile_touches(low, high, {3.0F, 3.0F, -15.0F}, 2.8F));
-    CHECK(gfx::light_tile_touches(low, high, {3.0F, 3.0F, -15.0F}, 2.9F));
-}
-
-TEST_CASE(
-    "the ray counters follow the histogram like the shader", "[lights][tiles]"
-) {
-    CHECK(gfx::light_counter::first_ray == gfx::light_counter::buckets + gfx::light_bucket_count);
-    CHECK(gfx::light_counter::first_ray == 12);
-    CHECK(gfx::light_counter::ray_stats == 8);
-    CHECK(gfx::light_counter::count == 20);
 }
 
 namespace {

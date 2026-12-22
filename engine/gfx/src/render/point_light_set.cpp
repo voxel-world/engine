@@ -29,12 +29,6 @@ auto score_of(
 
 }  // namespace
 
-auto point_light_mask_words(
-    uint32 capacity
-) -> uint32 {
-    return (point_light_capacity_of(capacity) + point_light_mask_bits - 1) / point_light_mask_bits;
-}
-
 auto point_light_reach_gain(
     vec3f half_size
 ) -> float32 {
@@ -184,11 +178,6 @@ auto select_point_lights(
     return stats;
 }
 
-point_light_set::point_light_set(
-    vulkan_context& context, deletion_queue& deletion
-)
-    : records_(context, deletion, point_light_capacity, point_light_capacity) {}
-
 auto point_light_set::update(
     world_type& world, const spatial::frustum& view, vec3f eye
 ) -> void {
@@ -233,59 +222,18 @@ auto point_light_set::update(
     const uint32 merged =
         merge_point_lights(candidates_, shaped_, settings_.merge_voxels, 1.0F / per_unit, cells_);
 
-    const uint32 uploaded = stats_.uploaded;
-    stats_                = select_point_lights(
+    stats_ = select_point_lights(
         candidates_, view, eye, settings_.capacity, settings_.hysteresis, previous_, chosen_
     );
-    stats_.uploaded = uploaded;
-    stats_.merged   = merged;
+    stats_.merged = merged;
 
     previous_.clear();
-    uint32 used = 0;
+    records_.clear();
     for (const uint32 index : chosen_) {
-        records_.write(used, shaped_[index]);
+        records_.push_back(shaped_[index]);
         previous_.push_back(candidates_[index].key);
-        ++used;
     }
     std::ranges::sort(previous_);
-
-    for (uint32 index = used; index < used_; ++index) {
-        records_.write(index, gpu_point_light{});
-    }
-    used_ = used;
-}
-
-auto point_light_set::record_uploads(
-    vk::CommandBuffer cmd, uint32 frame
-) -> void {
-    constexpr vk::PipelineStageFlags readers =
-        vk::PipelineStageFlagBits::eComputeShader | vk::PipelineStageFlagBits::eFragmentShader;
-
-    cmd.pipelineBarrier(
-        readers,
-        vk::PipelineStageFlagBits::eTransfer,
-        {},
-        vk::MemoryBarrier{
-            .srcAccessMask = vk::AccessFlagBits::eShaderRead,
-            .dstAccessMask = vk::AccessFlagBits::eTransferWrite,
-        },
-        nullptr,
-        nullptr
-    );
-
-    stats_.uploaded = records_.record_copies(cmd, frame);
-
-    cmd.pipelineBarrier(
-        vk::PipelineStageFlagBits::eTransfer,
-        readers,
-        {},
-        vk::MemoryBarrier{
-            .srcAccessMask = vk::AccessFlagBits::eTransferWrite,
-            .dstAccessMask = vk::AccessFlagBits::eShaderRead,
-        },
-        nullptr,
-        nullptr
-    );
 }
 
 }  // namespace vw::gfx

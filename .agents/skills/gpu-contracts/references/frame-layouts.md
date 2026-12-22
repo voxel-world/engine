@@ -109,7 +109,7 @@
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра (`lighting_sets::occupancy`) | `occupancy.glsl` с `OCCUPANCY_SET 2`; `lightFieldSolid` |
 | 3 | набор пятен (`renderer::light_sets_`) | `world_lighting.glsl`, `blob_clusters.glsl` |
 | 4 | `light_map::get_set` | `skyTable`, `skyAtlas`, `blockTable`, `blockAtlas` (`light_field.glsl` с `LIGHT_FIELD_SET 4`) |
-| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — посчитаны ли лучи солнца в этом кадре (бит 0; остальные свободны; `trace_rays_` ↔ `LIGHT_SUN_RAYS`), `extent.w` — биты точечных огней (`POINTS_RATIO`, `POINTS_DENOISED`), `rays.xyz` не используются (0), `rays.w` > 0,5 — точечные огни посчитаны в этом кадре | `LightingPush` |
+| push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — посчитаны ли лучи солнца в этом кадре (бит 0; остальные свободны; `trace_rays_` ↔ `LIGHT_SUN_RAYS`), `extent.w` — накоплена ли доля видимости огней вместе с солнцем (бит 0, `points_denoised` ↔ `POINTS_DENOISED`), `rays.xyz` не используются (0), `rays.w` > 0,5 — точечные огни посчитаны в этом кадре | `LightingPush` |
 
 Раскладки наборов 0, 2, 3 и 4 видимы стадии compute; барьер `light_grid` после
 отсева ждёт и фрагментную, и вычислительную стадию.
@@ -185,7 +185,7 @@
 
 Общие функции поверхности и плоскости (`raySurfaceAt`, `markedDepth`, `planeOf`,
 `planeWeight`) лежат в `ray_surface.glsl` и ожидают в шейдере `depthMap`, `normalMap` и
-`push.extent`; их подключают `ray_frame.glsl` и `point_lights.comp`.
+`push.extent`; их подключают `ray_frame.glsl`, `surface_mark.comp` и `surface_resolve.comp`.
 
 ## Наборы и вершинный вход
 

@@ -139,8 +139,7 @@ testbed_app::testbed_app(
         renderer.get_ray_settings().sun_reach = args.real("--sun-reach", 384.0F);
     }
 
-    auto& surface   = renderer.get_surface_light_settings();
-    surface.enabled = !args.flag("--old-light");
+    auto& surface = renderer.get_surface_light_settings();
     if (args.text("--surface-bounce")) {
         surface.bounce = args.real("--surface-bounce", 1.0F);
     }
@@ -165,9 +164,6 @@ testbed_app::testbed_app(
 
     if (args.text("--light-merge")) {
         renderer.get_point_light_settings().merge_voxels = args.real("--light-merge", 1.0F);
-    }
-    if (args.text("--light-bounce")) {
-        renderer.get_point_light_settings().bounce = args.real("--light-bounce", 0.0F);
     }
     if (args.text("--light-capacity")) {
         renderer.get_point_light_settings().capacity =

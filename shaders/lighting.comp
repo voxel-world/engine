@@ -39,21 +39,13 @@ layout(push_constant) uniform LightingPush {
 
 const uint LIGHT_SUN_RAYS = 1u << 0u;
 
-const uint POINTS_RATIO    = 1u << 0u;
-const uint POINTS_DENOISED = 1u << 1u;
-const uint POINTS_SURFACE  = 1u << 2u;
+const uint POINTS_DENOISED = 1u << 0u;
 
 vec3 pointsLit(vec2 point, float denoised) {
     if ((push.extent.w & POINTS_DENOISED) != 0u) {
         return ubo.lamp_params.rgb * point.x * denoised;
     }
     return ubo.lamp_params.rgb * point.x * (point.y < 0.0 ? 1.0 : point.y);
-}
-
-vec3 lightsJoined(vec3 field, vec3 point) {
-    vec3 a = field * field;
-    vec3 b = point * point;
-    return sqrt(sqrt((a * a) + (b * b)));
 }
 
 const uint VIEW_AMBIENT_OCCLUSION = 1u;
@@ -184,18 +176,12 @@ vec4 lightPixel(ivec2 pixel, float depth) {
 
     vec3 directional = calculateDirectionalLight(normal) * sunShadow;
 
-    vec3 points     = vec3(0.0);
-    bool onSurfaces = (push.extent.w & POINTS_SURFACE) != 0u;
+    vec3 points = vec3(0.0);
     if ((skips & SKIPS_POINT_LIGHTS) == 0u) {
         vec3 filled = ubo.lamp_params.rgb * pow(field.y, ubo.lamp_params.w) * aoFactor;
         points      = filled;
         if (push.rays.w > POINT_LIGHTS_LIVE && detail > 0.0) {
-            if (onSurfaces) {
-                points = mix(points, pointsLit(pointRatio, rays.g) * aoFactor, detail);
-            } else {
-                vec3 lit = pointsLit(pointRatio, rays.g) * detail * aoFactor;
-                points   = lightsJoined(points, lit);
-            }
+            points = mix(points, pointsLit(pointRatio, rays.g) * aoFactor, detail);
         }
     }
 
@@ -203,8 +189,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(points);
     }
 
-    vec3 direct   = onSurfaces ? directional + points : lightsJoined(directional, points);
-    vec3 lighting = (ambient + direct) * convexFactor * blob;
+    vec3 lighting = (ambient + directional + points) * convexFactor * blob;
     vec3 result   = lighting * color;
 
     vec3 glow = color * surface.glow * ubo.glow_params.x;

@@ -13,6 +13,7 @@ import :frames_in_flight;
 import :gpu_buffers;
 import :resource;
 import :render.vulkan_context;
+import :render.gbuffer;
 import :render.point_light_set;
 import vulkan;
 
@@ -67,7 +68,6 @@ struct surface_light_change {
 };
 
 struct surface_light_settings {
-    bool enabled         = true;
     float32 bounce       = 0.0F;
     float32 bounce_reach = 32.0F;
     float32 memory       = 12.0F;
@@ -183,10 +183,14 @@ struct surface_light_sets {
 
 class surface_light final {
 public:
+    static constexpr vk::Format light_format = vk::Format::eR16G16Sfloat;
+    static constexpr uint32 sampled_bindings = 2;
+
     surface_light(
         vulkan_context& context,
         vk::DescriptorPool descriptor_pool,
-        const surface_light_layouts& layouts
+        const surface_light_layouts& layouts,
+        vk::Extent2D extent
     );
     ~surface_light();
 
@@ -195,7 +199,8 @@ public:
     surface_light(surface_light&&)                         = delete;
     auto operator=(surface_light&&) -> surface_light&      = delete;
 
-    auto bind_inputs(vk::ImageView depth, vk::ImageView normal, vk::ImageView out) -> void;
+    auto resize(vk::Extent2D extent) -> void;
+    auto bind_inputs(vk::ImageView depth, vk::ImageView normal) -> void;
     auto gather(
         ecs::world& world,
         const material_levels& emission,
@@ -211,6 +216,10 @@ public:
         bool denoised,
         uint32 ray_frame
     ) -> void;
+
+    [[nodiscard]] auto light() const -> const render_target& {
+        return light_;
+    }
 
     [[nodiscard]] auto get_settings() -> surface_light_settings& {
         return settings_;
@@ -229,6 +238,7 @@ private:
 
     vulkan_context* context_;
     vk::DescriptorPool descriptor_pool_;
+    render_target light_{};
     std::array<std::unique_ptr<shader>, 4> shaders_;
     std::array<vk::Pipeline, 4> pipelines_{};
     vk::Sampler sampler_                = nullptr;

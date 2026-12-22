@@ -607,36 +607,16 @@ auto engine::write_bench_report_(
     );
 
     const point_light_stats points = renderer_->get_point_light_stats();
-    const light_tile_stats tiles   = renderer_->get_light_tile_stats();
     std::format_to(
         std::back_inserter(report_text),
-        "point lights: {} placed, {} merged, {} in view, {} chosen, {} over, {} reserved; "
-        "{} of {} tiles lit, at most {} a tile, {} rays\n",
+        "point lights: {} placed, {} merged, {} in view, {} chosen, {} over, {} reserved\n",
         points.considered + points.merged,
         points.merged,
         points.visible,
         points.selected,
         points.overflow,
-        points.reserved,
-        tiles.lit_tiles,
-        tiles.tiles,
-        tiles.most,
-        tiles.rays
+        points.reserved
     );
-    std::format_to(
-        std::back_inserter(report_text),
-        "  point rays: {} lit, {} by rock, {} by models; {} occupancy steps ({} on lit rays); "
-        "{} model nodes, {} volumes tested, {} entered\n",
-        tiles.lit_rays,
-        tiles.rock_rays,
-        tiles.model_rays,
-        tiles.steps,
-        tiles.lit_steps,
-        tiles.model_nodes,
-        tiles.model_tests,
-        tiles.model_entries
-    );
-
     const auto& cull = renderer_->get_stats().combined_buffers.chunk_cull;
     std::format_to(
         std::back_inserter(report_text),
@@ -726,26 +706,7 @@ auto engine::write_bench_report_(
         .value("in_view", static_cast<uint64>(points.visible))
         .value("chosen", static_cast<uint64>(points.selected))
         .value("overflow", static_cast<uint64>(points.overflow))
-        .value("reserved", static_cast<uint64>(points.reserved))
-        .value("tiles", static_cast<uint64>(tiles.tiles))
-        .value("lit_tiles", static_cast<uint64>(tiles.lit_tiles))
-        .value("most_per_tile", static_cast<uint64>(tiles.most))
-        .value("rays", tiles.rays)
-        .value("lit_rays", tiles.lit_rays)
-        .value("rock_rays", tiles.rock_rays)
-        .value("model_rays", tiles.model_rays)
-        .value("steps", tiles.steps)
-        .value("lit_steps", tiles.lit_steps)
-        .value("model_nodes", tiles.model_nodes)
-        .value("model_tests", tiles.model_tests)
-        .value("model_entries", tiles.model_entries);
-    for (uint32 bucket = 0; bucket < light_bucket_count; ++bucket) {
-        lights.value(
-            std::format("tiles_from_{}", light_bucket_floor(bucket)),
-            static_cast<uint64>(tiles.buckets[bucket])
-        );
-    }
-
+        .value("reserved", static_cast<uint64>(points.reserved));
     structured.section("meshing")
         .value("chunks", meshing.chunks)
         .value("quads", meshing.quads)

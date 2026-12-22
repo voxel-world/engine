@@ -67,7 +67,6 @@ target_sources(vw_gfx
             src/resource/combined_buffer_pool.cppm
             src/resource/image.cppm
             src/resource/occupancy_clipmap.cppm
-            src/resource/mirrored_array.cppm
             src/resource/light_map.cppm
             src/resource/model_occupancy.cppm
             src/render/render.cppm
@@ -80,8 +79,6 @@ target_sources(vw_gfx
             src/render/voxel_rays.cppm
             src/render/model_ray_set.cppm
             src/render/point_light_set.cppm
-            src/render/light_tiles.cppm
-            src/render/point_lights.cppm
             src/render/surface_light.cppm
             src/render/frame_probe.cppm
             src/render/cull_pipeline.cppm
@@ -145,8 +142,6 @@ target_sources(vw_gfx
         src/render/voxel_rays.cpp
         src/render/model_ray_set.cpp
         src/render/point_light_set.cpp
-        src/render/light_tiles.cpp
-        src/render/point_lights.cpp
         src/render/surface_light.cpp
         src/render/frame_probe.cpp
         src/render/cull_pipeline.cpp

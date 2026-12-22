@@ -213,7 +213,6 @@ auto debug_window::render_local_light_panel() -> void {
 
     ImGui::SeparatorText("surface light");
     auto& surface = renderer.get_surface_light_settings();
-    ImGui::Checkbox("light on surfaces", &surface.enabled);
     ImGui::SliderFloat("strength##surface", &surface.strength, 0.1F, 4.0F, "%.2f");
     ImGui::SliderFloat("bounce##surface", &surface.bounce, 0.0F, 2.0F, "%.2f");
     ImGui::SliderFloat("softness##surface", &surface.softness, 0.0F, 3.0F, "%.2f");
@@ -234,13 +233,11 @@ auto debug_window::render_local_light_panel() -> void {
 
     ImGui::SeparatorText("point lights");
     auto& points = renderer.get_point_light_settings();
-    ImGui::SliderFloat("bounce", &points.bounce, 0.0f, 0.5f, "%.2f");
     int capacity = static_cast<int>(points.capacity);
     if (ImGui::SliderInt("capacity", &capacity, 1, static_cast<int>(point_light_capacity))) {
         points.capacity = static_cast<uint32>(capacity);
     }
     const point_light_stats chosen = renderer.get_point_light_stats();
-    const light_tile_stats tiles   = renderer.get_light_tile_stats();
     ImGui::Text(
         "placed %u, in view %u, chosen %u, over %u",
         chosen.considered,
@@ -248,19 +245,6 @@ auto debug_window::render_local_light_panel() -> void {
         chosen.selected,
         chosen.overflow
     );
-    ImGui::Text(
-        "tiles %u of %u lit, at most %u a tile, rays %llu",
-        tiles.lit_tiles,
-        tiles.tiles,
-        tiles.most,
-        static_cast<unsigned long long>(tiles.rays)
-    );
-
-    if (ImGui::TreeNode("advanced##points")) {
-        ImGui::SliderFloat("faintest", &points.min_contribution, 0.0F, 0.05F, "%.4f");
-
-        ImGui::TreePop();
-    }
 
     ImGui::SeparatorText("blob shadows");
     ImGui::SliderFloat("strength##blob", &renderer.get_blob_strength(), 0.0f, 1.0f, "%.2f");
