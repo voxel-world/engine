@@ -843,8 +843,8 @@ auto surface_light::record(
             {
                 settings_.bounce,
                 std::clamp(settings_.memory, 1.0F, 255.0F),
-                settings_.softness,
                 settings_.bounce_reach,
+                std::max(settings_.exact_reach, 1.0F),
             },
         .rays =
             {
@@ -853,8 +853,7 @@ auto surface_light::record(
                 share_bits(settings_.fill) | (share_bits(settings_.world_fill) << 16U),
                 std::bit_cast<uint32>(std::clamp(settings_.field_shadow, 0.0F, 1.0F)),
             },
-        .changed_low =
-            {changed_.low.x, changed_.low.y, changed_.low.z, std::max(settings_.exact_reach, 1.0F)},
+        .changed_low  = {changed_.low.x, changed_.low.y, changed_.low.z, 0.0F},
         .changed_high = {changed_.high.x, changed_.high.y, changed_.high.z, 0.0F},
     };
     cmd.bindDescriptorSets(

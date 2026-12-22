@@ -15,11 +15,10 @@ import vulkan;
 export namespace vw::gfx {
 
 struct ray_settings {
-    bool sun_shadows        = true;
-    bool show_raw           = false;
-    float32 sun_disc_radius = 0.005F;
-    float32 sun_reach       = 384.0F;
-    uint32 history_frames   = 32;
+    bool sun_shadows      = true;
+    bool show_raw         = false;
+    float32 sun_reach     = 384.0F;
+    uint32 history_frames = 32;
 };
 
 namespace ray_flags {
@@ -31,7 +30,6 @@ inline constexpr uint32 fresh     = 1U << 3U;
 inline constexpr uint32 spatial   = 1U << 4U;
 inline constexpr uint32 sun_idle  = 1U << 5U;
 inline constexpr uint32 sun_fresh = 1U << 6U;
-inline constexpr uint32 soft      = 1U << 7U;
 
 }  // namespace ray_flags
 
@@ -42,11 +40,11 @@ inline constexpr uint32 most_history_frames = 255;
 struct voxel_rays_push {
     alignas(16) vec4<uint32> extent;
     alignas(16) vec4f light;
-    alignas(16) vec4f reach;
+    alignas(16) float32 history_frames;
 };
 
 static_assert(offsetof(voxel_rays_push, light) == 16);
-static_assert(offsetof(voxel_rays_push, reach) == 32);
+static_assert(offsetof(voxel_rays_push, history_frames) == 32);
 static_assert(sizeof(voxel_rays_push) == 48);
 
 struct ray_frame {
@@ -65,7 +63,6 @@ struct ray_frame {
 ) -> voxel_rays_push;
 [[nodiscard]] auto ray_quads_of(vec2<uint32> extent) -> vec2<uint32>;
 [[nodiscard]] auto ray_quad_turn(uint32 frame) -> vec2<uint32>;
-[[nodiscard]] auto penumbra_spread(float32 disc_radius) -> float32;
 [[nodiscard]] auto extent_of(vk::Extent2D extent) -> vec2<uint32>;
 
 struct voxel_rays_inputs {

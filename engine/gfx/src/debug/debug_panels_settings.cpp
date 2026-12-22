@@ -150,7 +150,6 @@ auto debug_window::render_sun_panel() -> void {
 
     ImGui::SeparatorText("shadows");
     ImGui::Checkbox("ray shadows", &rays.sun_shadows);
-    ImGui::SliderFloat("sun disc", &rays.sun_disc_radius, 0.0f, 0.1f, "%.4f rad");
     ImGui::SliderFloat("reach", &rays.sun_reach, 16.0f, 1024.0f, "%.0f");
 
     if (ImGui::TreeNode("advanced##sun")) {
@@ -213,7 +212,6 @@ auto debug_window::render_local_light_panel() -> void {
     auto& surface = renderer.get_surface_light_settings();
     ImGui::SliderFloat("strength##surface", &surface.strength, 0.1F, 4.0F, "%.2f");
     ImGui::SliderFloat("bounce##surface", &surface.bounce, 0.0F, 2.0F, "%.2f");
-    ImGui::SliderFloat("softness##surface", &surface.softness, 0.0F, 3.0F, "%.2f");
     ImGui::SliderFloat("fill##surface", &surface.fill, 0.0F, 1.0F, "%.2f");
     ImGui::SliderFloat("world fill##surface", &surface.world_fill, 0.0F, 1.0F, "%.2f");
     ImGui::SliderFloat("field shadow##surface", &surface.field_shadow, 0.0F, 1.0F, "%.2f");

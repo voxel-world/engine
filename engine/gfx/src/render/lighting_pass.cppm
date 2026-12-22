@@ -16,12 +16,10 @@ export namespace vw::gfx {
 struct lighting_push {
     alignas(16) vec4f sky;
     alignas(16) vec4<uint32> extent;
-    alignas(16) vec4f rays;
 };
 
 static_assert(offsetof(lighting_push, extent) == 16);
-static_assert(offsetof(lighting_push, rays) == 32);
-static_assert(sizeof(lighting_push) == 48);
+static_assert(sizeof(lighting_push) == 32);
 
 struct lighting_layouts {
     vk::DescriptorSetLayout uniform;

@@ -41,7 +41,7 @@ float bouncedAt(vec3 point, vec3 normal, vec3 base, bool onScreen, vec2 toward) 
     float radius  = sqrt(height);
     vec3 local    = vec3(cos(turn) * radius, sin(turn) * radius, sqrt(1.0 - height));
     vec3 along    = normalize(voxelRayBasis(normal) * local);
-    OccupancyHit hit = marchSwayingOccupancy(ubo.occupancy_base.xyz, point - base, along, push.tune.w, VOXEL_RAY_STILL);
+    OccupancyHit hit = marchSwayingOccupancy(ubo.occupancy_base.xyz, point - base, along, push.tune.z, VOXEL_RAY_STILL);
     if (!hit.found || hit.level != 0 || hit.entryAxis < 0) {
         return 0.0;
     }
@@ -155,7 +155,7 @@ float filledAt(SurfaceNear near, vec3 centre, vec3 face, vec3 normal, vec3 base)
     float shown  = 0.0;
     float weight = 0.0;
     for (uint at = 0u; at < SURFACE_FILL_PICKS && picked[at] != SURFACE_NO_LIGHT; ++at) {
-        shown  += most[at] * emitterShown(surfaceEmitters.items[picked[at]], vec3(0.5), centre, vec3(0.0), base,
+        shown  += most[at] * emitterShown(surfaceEmitters.items[picked[at]], centre, vec3(0.0), base,
                                           VOXEL_RAY_STILL, false, true);
         weight += most[at];
     }
@@ -189,7 +189,6 @@ void main() {
     SurfacePlace place = surfaceUnpacked(uvec2(surfaceCells.items[slot].placeLow, surfaceCells.items[slot].placeHigh));
     bool loose         = (place.side & SURFACE_LOOSE) != 0u;
 
-    randomState  = surfaceMixed(slot ^ (push.extent.z * 0x9E3779B9u));
     vec3 normal  = surfaceNormalOf(place.side);
     int axis     = int((place.side & 7u) >> 1u);
     vec3 base    = baseVoxels();
@@ -317,8 +316,7 @@ void main() {
         for (uint at = 0u; at < min(reached, SURFACE_LISTED); ++at) {
             bool fresh = ((unknown >> at) & 1u) != 0u;
             if (fresh || at / SURFACE_PICKS == group) {
-                bool open = emitterShown(surfaceEmitters.items[listed[at]],
-                                         vec3(randomNext(), randomNext(), randomNext()), from, normal, base,
+                bool open = emitterShown(surfaceEmitters.items[listed[at]], from, normal, base,
                                          VOXEL_RAY_STILL, false, true) > 0.5;
                 uint spots  = fresh ? SURFACE_LOOSE_ALL : 1u << spot;
                 terrain[at] = open ? terrain[at] | spots : terrain[at] & ~spots;
@@ -352,8 +350,7 @@ void main() {
             uint turn  = terrain[at] & (SURFACE_SURE_AFTER - 1u);
             vec2 grid  = ((vec2(turn & 3u, turn >> 2u) / 3.0) - 0.5) * SURFACE_GRID_SPAN;
             vec3 from  = middle + (across * grid.x) + (down * grid.y);
-            float seenAt = emitterShown(surfaceEmitters.items[listed[at]],
-                                       vec3(randomNext(), randomNext(), randomNext()), from, normal, base,
+            float seenAt = emitterShown(surfaceEmitters.items[listed[at]], from, normal, base,
                                        VOXEL_RAY_STILL, true, true);
             terrain[at] = terrainAfter(terrain[at], emitterOpen);
             shown  += seenAt * part;
@@ -368,7 +365,6 @@ void main() {
     if (unlistedPick != SURFACE_NO_LIGHT && rest > SURFACE_REST_LEAST * all) {
         vec2 shift  = (toward - 0.5) * SURFACE_GRID_SPAN;
         float shown = emitterShown(surfaceEmitters.items[unlistedPick],
-                                   vec3(randomNext(), randomNext(), randomNext()),
                                    middle + (across * shift.x) + (down * shift.y), normal, base,
                                    VOXEL_RAY_STILL, true, true);
         unlisted = mix(unlisted, shown, 1.0 / min(float(taken + 2u), SURFACE_REST_FRAMES));

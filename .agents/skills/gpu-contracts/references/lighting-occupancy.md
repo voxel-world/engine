@@ -84,11 +84,11 @@
 ## Лучи по занятости
 
 - **C++ (эталон):** `voxel_ray_surface`, `voxel_ray_from`, `voxel_ray_zone`,
-  `disc_direction`, `trace_voxel_ray` и константы `voxel_ray_*`
+  `trace_voxel_ray` и константы `voxel_ray_*`
   в `engine/gfx/src/resource/occupancy_layout.cppm`; обход внутри — тот же
   `march_occupancy`.
 - **GLSL:** `shaders/include/voxel_rays.glsl` (`VoxelRay`, `VoxelHit`,
-  `voxelRayFrom`, `traceVoxelRay`, `discDirection`, `rayNoise`) и
+  `voxelRayFrom`, `traceVoxelRay`) и
   `shaders/include/voxel_ray_zone.glsl` (`voxelsFromWorld`, `voxelRayZone`,
   `VOXEL_RAY_REACH`, `VOXEL_RAY_FADE`). Включающий `voxel_rays.glsl` до него включает
   `frame_uniform.glsl`, `gbuffer.glsl` и `occupancy.glsl`; `voxel_ray_zone.glsl` нужен
@@ -112,10 +112,7 @@
     граница, что у затенения углов: дальше начинается LOD, грань которого не лежит на
     тонкой занятости. Вне зоны тень берётся из кеша (`sunReach`);
   - луч начинает обход с уровня 0, за окном уровня 0 продолжает по грубым уровням;
-    неизвестный чанк пуст (правило обхода), за последним уровнем — свет;
-  - выборки: диск — равномерно по сферической шапке с косинусом радиуса
-    `push.light.w`; базис `voxelRayBasis` ↔
-    `voxel_ray_turned`.
+    неизвестный чанк пуст (правило обхода), за последним уровнем — свет.
 - **Модели:** с `VOXEL_RAYS_MODELS` (`sun_rays.comp`) `traceVoxelRay` после марша по
   миру ищет модели до точки попадания в мир (`traceModelRays`, раздел «Модели в
   лучах»); попадание в модель даёт `level` 0.

@@ -13,28 +13,20 @@ layout(local_size_x = 8, local_size_y = 8) in;
 const float HISTORY_DEPTH_SLACK = 0.04;
 const float HISTORY_SEEN        = 0.01;
 const float HISTORY_STILL       = 0.05;
-const float BLOCKER_FOLLOW      = 0.2;
 const int SUN_TAPS              = 8;
-const float SUN_RADIUS_MOST     = 16.0;
 const float SETTLED_FRAMES      = 8.0;
 const float GOLDEN_ANGLE        = 2.39996323;
-const float SUN_UNDECIDED       = 0.02;
 const float SUN_TURNED          = 0.98;
 const float SUN_TURNED_FRAMES   = 4.0;
 const float SUN_SAME_FACE       = 0.9;
 const float SUN_MOVING_FRAMES   = 3.0;
-const float SUN_SHARP_FRAMES    = 8.0;
+const float SUN_STILL_FRAMES    = 8.0;
 const float SUN_CLIP_SLACK      = 0.1;
 const float SUN_CLIP_TAPS       = 2.0;
-const float BLOCKER_LEAST       = 0.01;
 const float POINT_FRAMES_LEAST  = 4.0;
 const float POINT_UNDECIDED     = 0.02;
+const float FILTER_LEAST        = 0.5;
 const float POINT_RADIUS        = 1.5;
-const float SOFT_FRAMES         = 10.0;
-const float SOFT_SPREAD         = 1.0;
-const float SOFT_SLACK          = 0.04;
-const float SOFT_REACH          = 1.5;
-const float SOFT_RADIUS         = 4.0;
 
 const int SUN_TILE_BORDER = 2;
 const int SUN_TILE_SPAN   = (8 + (2 * SUN_TILE_BORDER)) / 2;
@@ -196,8 +188,6 @@ vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
     int count    = 0;
     float low    = 1.0;
     float high   = 0.0;
-    float reachSum = 0.0;
-    float blocks   = 0.0;
     for (int index = 0; index < 4; ++index) {
         ivec2 step   = ivec2(index & 1, index >> 1);
         taps[index]  = sunQuadPixel(below + step);
@@ -207,20 +197,14 @@ vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
             count += 1;
             low  = min(low, taken[index].x);
             high = max(high, taken[index].x);
-            if (taken[index].y > 0.0) {
-                reachSum += taken[index].y;
-                blocks   += 1.0;
-            }
         }
     }
     if (count == wanted && low == high) {
-        return vec2(low, blocks > 0.0 ? reachSum / blocks : 0.0);
+        return vec2(low, 0.0);
     }
 
-    float sum     = 0.0;
-    float mass    = 0.0;
-    float reach   = 0.0;
-    float blocked = 0.0;
+    float sum  = 0.0;
+    float mass = 0.0;
     for (int index = 0; index < 4; ++index) {
         ivec2 tap = taps[index];
         if (taken[index].y == RAY_SUN_SKIPPED || any(lessThan(tap, ivec2(0))) ||
@@ -239,15 +223,11 @@ vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
         float weight = clamp(1.0 - (apart / plane.slack), 0.0, 1.0);
         sum  += taken[index].x * weight;
         mass += weight;
-        if (taken[index].y > 0.0) {
-            reach   += taken[index].y * weight;
-            blocked += weight;
-        }
     }
     if (mass <= HISTORY_SEEN) {
         return vec2(1.0, RAY_SUN_KEPT);
     }
-    return vec2(sum / mass, blocked > HISTORY_SEEN ? reach / blocked : 0.0);
+    return vec2(sum / mass, 0.0);
 }
 
 struct PointNear {
@@ -279,58 +259,20 @@ PointNear pointNear(ivec2 pixel, uint face) {
     return near;
 }
 
-PointNear pointAround(ivec2 pixel, uint face) {
-    ivec2 centre  = sunQuadBelow(pixel);
-    vec2 middle   = vec2(pixel - sunQuadPixel(centre)) * 0.5;
-    float sum     = 0.0;
-    float squares = 0.0;
-    float count   = 0.0;
-    float taken   = 0.0;
-    float mass    = 0.0;
-    for (int index = 0; index < 9; ++index) {
-        ivec2 quad = centre + ivec2(index % 3, index / 3) - 1;
-        if (any(lessThan(quad, ivec2(0))) || any(greaterThanEqual(quad, ivec2(SUN_TILE_SPAN)))) {
-            continue;
-        }
-        float ratio = pointUnpacked(pointQuad(quad), face);
-        if (ratio < 0.0) {
-            continue;
-        }
-        sum     += ratio;
-        squares += ratio * ratio;
-        count   += 1.0;
-        vec2 apart   = abs(vec2(quad - centre) - middle);
-        float weight = max(SOFT_REACH - apart.x, 0.0) * max(SOFT_REACH - apart.y, 0.0);
-        taken += ratio * weight;
-        mass  += weight;
-    }
-    if (count == 0.0) {
-        return PointNear(1.0, 0.0, 0.0, 0.0);
-    }
-    float mean   = sum / count;
-    float spread = (SOFT_SPREAD * sqrt(max((squares / count) - (mean * mean), 0.0))) + SOFT_SLACK;
-    return PointNear(mean - spread, mean + spread, mass > 0.0 ? (taken / mass) * count : sum, count);
-}
-
 float pointUndecided(float point) {
     return point > POINT_UNDECIDED && point < (1.0 - POINT_UNDECIDED) ? 1.0 : 0.0;
 }
 
-float sunRadiusOf(float sun, float blocker, float unsettled, float footprint) {
-    bool undecided = sun > SUN_UNDECIDED && sun < (1.0 - SUN_UNDECIDED);
-    float penumbra = abs(blocker) * push.reach.w / max(footprint, 1.0e-4);
-    return undecided || unsettled > 0.0 ? min(penumbra + unsettled, SUN_RADIUS_MOST) : 0.0;
+float unsettledFor(float frames) {
+    return max(SETTLED_FRAMES - frames, 0.0);
 }
 
-bool settles(float sun, float blocker, float frames, float viewDepth, float point) {
+bool settles(float frames, float point) {
     if (flagged(RAYS_RAW)) {
         return false;
     }
-    if (flagged(RAYS_POINTS) && pointUndecided(point) > 0.0) {
-        return true;
-    }
-    float unsettled = max(SETTLED_FRAMES - frames, 0.0);
-    return flagged(RAYS_SUN) && sunRadiusOf(sun, blocker, unsettled, voxelFootprint(viewDepth)) >= 0.5;
+    return (flagged(RAYS_POINTS) && pointUndecided(point) > 0.0) ||
+           (flagged(RAYS_SUN) && unsettledFor(frames) >= FILTER_LEAST);
 }
 
 bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
@@ -357,34 +299,24 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     bool sunKept    = sunNow.y < 0.0;
     vec4 near       = flagged(RAYS_SUN) && !sunIdle ? sunNearby(pixel) : vec4(1.0, 0.0, 0.0, 0.0);
     bool offGrid    = (centre.rayFlags & RAY_OFF_GRID) != 0u;
-    bool sunSharp   = push.reach.w <= 0.0;
-    bool sunMoving  = seen && !sunKept && (offGrid || history.b < 0.0 || near.w > 0.5);
-    bool sunClips   = sunMoving || (sunSharp && seen && !sunKept);
-    float sunSlack  = (offGrid || sunSharp) && near.x == near.y ? 0.0 : SUN_CLIP_SLACK;
+    bool sunClips   = seen && !sunKept;
+    bool sunMoving  = sunClips && (offGrid || history.b > 0.0 || near.w > 0.5);
+    float sunSlack  = near.x == near.y ? 0.0 : SUN_CLIP_SLACK;
     float sunBefore = sunClips && near.z >= SUN_CLIP_TAPS
                           ? clamp(history.r, near.x - sunSlack, near.y + sunSlack)
                           : history.r;
-    bool sunTurned  = seen && !sunKept && (sunFresh || abs(sunNow.x - sunBefore) > SUN_TURNED);
+    bool sunTurned  = sunClips && (sunFresh || abs(sunNow.x - sunBefore) > SUN_TURNED);
 
-    float frames = seen ? min(history.a + 1.0, push.reach.z) : 1.0;
+    float frames = seen ? min(history.a + 1.0, push.historyFrames) : 1.0;
     frames       = sunTurned ? min(frames, SUN_TURNED_FRAMES) : frames;
     float share  = 1.0 / frames;
 
     vec2 around    = sunTurned && !sunFresh ? sunAround(pixel, sunBefore) : vec2(sunNow.x, 0.0);
     bool sunSwept  = sunFresh || around.y > 0.5;
-    float sunShare = sunSwept    ? 1.0
-                     : sunMoving ? max(share, 1.0 / SUN_MOVING_FRAMES)
-                     : sunClips  ? max(share, 1.0 / SUN_SHARP_FRAMES)
-                                 : share;
+    float sunShare = sunSwept ? 1.0 : max(share, 1.0 / (sunMoving ? SUN_MOVING_FRAMES : SUN_STILL_FRAMES));
     float sunValue = sunFresh ? sunNow.x : around.x;
     float sunTaken = sunSwept ? sunValue : sunNow.x;
     float sun      = seen ? (sunKept ? history.r : mix(sunBefore, sunTaken, sunShare)) : sunNow.x;
-
-    float blocker = seen && !sunSwept ? abs(history.b) : 0.0;
-    if (sunNow.y > 0.0) {
-        blocker = blocker > 0.0 ? mix(blocker, sunNow.y, max(share, BLOCKER_FOLLOW)) : sunNow.y;
-    }
-    blocker = near.w > 0.5 ? -max(blocker, BLOCKER_LEAST) : blocker;
 
     float point = 1.0;
     if (flagged(RAYS_POINTS)) {
@@ -394,27 +326,19 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
         PointNear near   = pointNear(pixel, face);
         float pointFill  = near.count > 0.0 ? near.sum / near.count : -1.0;
         float pointTaken = pointNow >= 0.0 ? pointNow : pointFill;
-        bool soft        = flagged(RAYS_SOFT_POINTS);
-        PointNear bounds = near;
-        if (soft) {
-            bounds     = pointAround(pixel, face);
-            pointTaken = bounds.count > 0.0 ? bounds.sum / bounds.count : pointTaken;
-        }
-        float pointBefore = bounds.count > 0.0 ? clamp(history.g, bounds.low, bounds.high) : history.g;
-        float pointShare = max(1.0 / (seen ? min(history.a + 1.0, push.reach.z) : 1.0),
-                               1.0 / (soft ? SOFT_FRAMES : POINT_FRAMES_LEAST));
+        float pointBefore = near.count > 0.0 ? clamp(history.g, near.low, near.high) : history.g;
+        float pointShare  = max(1.0 / (seen ? min(history.a + 1.0, push.historyFrames) : 1.0), 1.0 / POINT_FRAMES_LEAST);
         point = !seen            ? (pointTaken >= 0.0 ? pointTaken : 1.0)
               : pointTaken < 0.0 ? pointBefore
                                  : mix(pointBefore, pointTaken, pointShare);
     }
 
-    vec4 stored = vec4(sun, point, blocker, frames);
+    vec4 stored = vec4(sun, point, near.w > 0.5 ? 1.0 : 0.0, frames);
     imageStore(historyOut, pixel, stored);
     imageStore(depthOut, pixel, vec4(markedDepth(centre)));
 
     vec4 held = vec4(unpackHalf2x16(packHalf2x16(stored.rg)), unpackHalf2x16(packHalf2x16(stored.ba)));
-    float heldDepth = abs(unpackHalf2x16(packHalf2x16(vec2(markedDepth(centre), 0.0))).x);
-    if (settles(held.r, held.b, held.a, heldDepth, held.g)) {
+    if (settles(held.a, held.g)) {
         return true;
     }
     float kept = flagged(RAYS_SUN) || flagged(RAYS_RAW) ? held.r : 1.0;
@@ -429,7 +353,7 @@ vec2 vogel(int index, int taps, float turn) {
 }
 
 float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn, int channel) {
-    if (radius < 0.5) {
+    if (radius < FILTER_LEAST) {
         return own;
     }
 
@@ -454,7 +378,6 @@ float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn, in
 void settle(ivec2 pixel) {
     vec4 own        = texelFetch(historyNow, pixel, 0);
     float marked    = texelFetch(depthNow, pixel, 0).r;
-    float viewDepth = abs(marked);
     if (marked == 0.0 || flagged(RAYS_RAW)) {
         imageStore(denoisedOut, pixel, vec4(own.r, own.g, 0.0, 0.0));
         return;
@@ -463,16 +386,13 @@ void settle(ivec2 pixel) {
     vec3 normal = decodeNormal(texelFetch(normalMap, pixel, 0).xy);
     Plane plane = planeOf(pixel, marked, normal);
 
-    float footprint = voxelFootprint(viewDepth);
-    float unsettled = max(SETTLED_FRAMES - own.a, 0.0);
+    float unsettled = unsettledFor(own.a);
     float turn      = VOXEL_RAY_TAU * fract(interleavedGradient(vec2(pixel)) +
                                        (0.6180339887 * float(rayFrame() & 255u)));
 
-    float sunRadius = sunRadiusOf(own.r, own.b, unsettled, footprint);
-
-    float sun   = flagged(RAYS_SUN) ? filtered(pixel, plane, own.r, sunRadius, turn, 0) : 1.0;
+    float sun   = flagged(RAYS_SUN) ? filtered(pixel, plane, own.r, unsettled, turn, 0) : 1.0;
     float point = flagged(RAYS_POINTS)
-                      ? filtered(pixel, plane, own.g, ((flagged(RAYS_SOFT_POINTS) ? SOFT_RADIUS : POINT_RADIUS) + unsettled) * pointUndecided(own.g), turn, 1)
+                      ? filtered(pixel, plane, own.g, (POINT_RADIUS + unsettled) * pointUndecided(own.g), turn, 1)
                       : own.g;
     imageStore(denoisedOut, pixel, vec4(sun, point, 0.0, 0.0));
 }

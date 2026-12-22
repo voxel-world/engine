@@ -117,8 +117,7 @@ TEST_CASE(
             100.0F + (unit(noise) * 20.0F), 40.0F + error, 100.0F + (unit(noise) * 20.0F)
         };
         const float32 eye = unit(noise) * 300.0F;
-        const vec3f sun =
-            toward_sun(0.05F + (unit(noise) * 1.4F), unit(noise) * gfx::voxel_ray_tau);
+        const vec3f sun   = toward_sun(0.05F + (unit(noise) * 1.4F), unit(noise) * 2.0F * math::pi);
 
         const gfx::voxel_ray ray = gfx::voxel_ray_from(on_face, up, eye, 0);
         CHECK_FALSE(ground.trace(ray, sun, sun_reach).has_value());
@@ -137,7 +136,7 @@ TEST_CASE(
 
             const gfx::voxel_ray ray = gfx::voxel_ray_from(on_top, up, 40.0F, 0);
 
-            const vec3f downhill = toward_sun(0.2F, gfx::voxel_ray_tau * 0.5F);
+            const vec3f downhill = toward_sun(0.2F, math::pi);
             CHECK_FALSE(steps.trace(ray, downhill, sun_reach).has_value());
 
             const vec3f uphill                   = toward_sun(0.2F, 0.0F);
@@ -232,26 +231,6 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "disc directions stay inside the disc", "[rays]"
-) {
-    const vec3f axis       = math::normalize(vec3f{0.3F, 0.8F, -0.5F});
-    const float32 radius   = 0.0175F;
-    const float32 boundary = std::cos(radius);
-
-    for (int32 y = 0; y < 16; ++y) {
-        for (int32 x = 0; x < 16; ++x) {
-            const vec2f xi{
-                (static_cast<float32>(x) + 0.5F) / 16.0F, (static_cast<float32>(y) + 0.5F) / 16.0F
-            };
-
-            const vec3f disc = gfx::disc_direction(axis, boundary, xi);
-            CHECK(math::length(disc) == Approx(1.0F).margin(1.0e-4F));
-            CHECK(math::dot(disc, axis) >= boundary - 1.0e-5F);
-        }
-    }
-}
-
-TEST_CASE(
     "the ray zone fades out at the edge of the fine window", "[rays]"
 ) {
     const vec3f eye{500.0F, 200.0F, 500.0F};
@@ -339,11 +318,8 @@ TEST_CASE(
     CHECK(
         push.extent.w == (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::fresh)
     );
-    CHECK(push.light.w == Approx(std::cos(settings.sun_disc_radius)));
-    CHECK(push.reach.x == Approx(settings.sun_reach));
-    CHECK(push.reach.y == Approx(0.0F));
-    CHECK(push.reach.z == Approx(static_cast<float32>(gfx::most_history_frames)));
-    CHECK(push.reach.w == Approx(2.0F * std::tan(settings.sun_disc_radius)));
+    CHECK(push.light.w == Approx(settings.sun_reach));
+    CHECK(push.history_frames == Approx(static_cast<float32>(gfx::most_history_frames)));
 }
 
 TEST_CASE(

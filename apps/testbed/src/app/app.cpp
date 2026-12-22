@@ -129,9 +129,6 @@ testbed_app::testbed_app(
     if (args.text("--surface-bounce")) {
         surface.bounce = args.real("--surface-bounce", 1.0F);
     }
-    if (args.text("--surface-softness")) {
-        surface.softness = args.real("--surface-softness", 1.0F);
-    }
     if (args.text("--surface-fill")) {
         surface.fill = args.real("--surface-fill", 0.35F);
     }

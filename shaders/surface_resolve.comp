@@ -69,7 +69,7 @@ float shade(ivec2 pixel, RaySurface surface, bool traces) {
     float shares[SURFACE_LISTED];
     uint listed[SURFACE_LISTED];
     uint terrain[SURFACE_LISTED];
-    bool trusts  = push.tune.z <= 0.0 && (surface.rayFlags & (RAY_SWAYS | RAY_OFF_GRID)) == 0u;
+    bool trusts  = (surface.rayFlags & (RAY_SWAYS | RAY_OFF_GRID)) == 0u;
     bool fills   = push.rays.z != 0u && (surface.rayFlags & RAY_OFF_GRID) != 0u;
     float direct = 0.0;
     vec2 open    = vec2(0.0);
@@ -99,14 +99,11 @@ float shade(ivec2 pixel, RaySurface surface, bool traces) {
     if (traces && whole > 0.0) {
         float seen = 1.0;
         if (count > 0u) {
-            uint turned  = quads ? push.rays.y >> 2u : push.rays.y;
-            ivec2 cell   = quads ? pixel >> 1 : pixel;
-            vec4 noise   = vec4(rayNoise(cell, turned, 0u), rayNoise(cell, turned, 1u));
             VoxelRay ray = voxelRayFrom(surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w,
                                         surface.rayFlags);
             float shown  = 0.0;
             float held   = (direct * around.y) + steady;
-            float close  = 1.0 - smoothstep(push.changedLow.w * SURFACE_EXACT_NEAR, push.changedLow.w,
+            float close  = 1.0 - smoothstep(push.tune.w * SURFACE_EXACT_NEAR, push.tune.w,
                                              surface.viewDepth * ubo.light_grid.w);
             uint done    = 0u;
             for (uint each = 0u; each < count; ++each) {
@@ -141,7 +138,6 @@ float shade(ivec2 pixel, RaySurface surface, bool traces) {
                 if (exact <= 0.0) {
                     continue;
                 }
-                vec3 within   = fract(noise.xyz + (float(each) * vec3(0.5, 0.25, 0.75)));
                 float visible = 0.0;
                 uint from     = near;
                 float part    = 1.0;
@@ -154,7 +150,7 @@ float shade(ivec2 pixel, RaySurface surface, bool traces) {
                         float slant = wide ? 0.0 : dot(surface.normal, normalize(emitter.position - point));
                         vec3 start  = ray.origin + base +
                                      (surface.normal * voxelRaySlantLift(slant));
-                        visible = part * emitterShown(emitter, within, start, surface.normal, base, ray.still, true, !sure);
+                        visible = part * emitterShown(emitter, start, surface.normal, base, ray.still, true, !sure);
                     }
                     if (emitterOpen || next == SURFACE_LISTED) {
                         break;

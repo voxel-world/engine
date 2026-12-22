@@ -47,12 +47,6 @@ auto key_light_jumped(
     return !traced || (math::dot(*traced, toward) < key_light_jump_cos);
 }
 
-auto penumbra_spread(
-    float32 disc_radius
-) -> float32 {
-    return 2.0F * std::tan(std::clamp(disc_radius, 0.0F, 0.5F));
-}
-
 auto voxel_rays_push_of(
     const ray_settings& settings, const ray_frame& frame, vec2<uint32> extent
 ) -> voxel_rays_push {
@@ -65,14 +59,9 @@ auto voxel_rays_push_of(
                 frame.toward_light.x,
                 frame.toward_light.y,
                 frame.toward_light.z,
-                std::cos(std::clamp(settings.sun_disc_radius, 0.0F, 0.5F))
+                std::max(settings.sun_reach, 0.0F)
             },
-        .reach = vec4f{
-            std::max(settings.sun_reach, 0.0F),
-            0.0F,
-            frames,
-            penumbra_spread(settings.sun_disc_radius)
-        },
+        .history_frames = frames,
     };
 }
 

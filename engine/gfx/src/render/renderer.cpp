@@ -2137,9 +2137,11 @@ auto renderer::render_deferred_(
     });
 
     constexpr uint32 points_denoised = 1U << 0U;
+    constexpr uint32 points_shown    = 1U << 1U;
     const bool points_live           = light_surfaces_(world, camera.get_position());
     const uint32 traced              = trace_rays_(points_live);
-    const uint32 point_bits          = points_live && traced != 0 ? points_denoised : 0U;
+    const uint32 point_bits =
+        points_live ? points_shown | (traced != 0 ? points_denoised : 0U) : 0U;
 
     const std::array lit{
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_read},
@@ -2161,15 +2163,13 @@ auto renderer::render_deferred_(
                 .light_map = light_map_->get_set(),
             },
             lighting_push{
-                .sky = sky,
-                .extent =
-                    vec4<uint32>{
-                        render_extent_.width,
-                        render_extent_.height,
-                        traced,
-                        point_bits,
-                    },
-                .rays = vec4f{0.0F, 0.0F, 0.0F, points_live ? 1.0F : 0.0F},
+                .sky    = sky,
+                .extent = vec4<uint32>{
+                    render_extent_.width,
+                    render_extent_.height,
+                    traced,
+                    point_bits,
+                },
             }
         );
         gpu_timer_->end(cmd, gpu_stage::lighting);
@@ -2235,9 +2235,7 @@ auto renderer::trace_rays_(
         .sun_turned    = key_light_jumped(sun_traced_toward_, toward_light),
         .frame         = ray_frame_,
     };
-    ray_settings traced_by = ray_settings_;
-    traced_by.sun_disc_radius *= surface_light_->get_settings().softness;
-    voxel_rays_push push = voxel_rays_push_of(traced_by, frame, extent_of(render_extent_));
+    voxel_rays_push push = voxel_rays_push_of(ray_settings_, frame, extent_of(render_extent_));
 
     const uint32 flags = push.extent.w;
     const bool sun     = (flags & ray_flags::sun) != 0;
@@ -2262,9 +2260,6 @@ auto renderer::trace_rays_(
     constexpr uint32 light_sun_rays = 1U << 0U;
     if (points) {
         push.extent.w |= ray_flags::points;
-        if (surface_light_->get_settings().softness > 0.0F) {
-            push.extent.w |= ray_flags::soft;
-        }
     }
 
     rays_->advance();

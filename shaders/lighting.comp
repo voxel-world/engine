@@ -25,12 +25,16 @@ layout(set = 1, binding = 7) uniform sampler2D pointLight;
 layout(push_constant) uniform LightingPush {
     vec4 sky;
     uvec4 extent;
-    vec4 rays;
 } push;
 
 const uint LIGHT_SUN_RAYS = 1u << 0u;
 
 const uint POINTS_DENOISED = 1u << 0u;
+const uint POINTS_LIVE     = 1u << 1u;
+
+bool pointsLive() {
+    return (push.extent.w & POINTS_LIVE) != 0u;
+}
 
 vec3 pointsLit(vec2 point, float denoised) {
     if ((push.extent.w & POINTS_DENOISED) != 0u) {
@@ -52,7 +56,6 @@ const uint VIEW_SOURCE_LIGHT      = 12u;
 const uint VIEW_POINT_LIGHT       = 13u;
 const uint VIEW_POINT_SHADOW      = 14u;
 
-const float POINT_LIGHTS_LIVE = 0.5;
 const float CARRIED_LIGHT_RANGE = 16.0;
 
 const float MOTION_SHOWN_SCALE = 64.0;
@@ -84,11 +87,11 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     float viewDepth = -eyeTo.z;
 
     if (ubo.debug_view == VIEW_POINT_LIGHT) {
-        vec3 point = push.rays.w > POINT_LIGHTS_LIVE ? ubo.lamp_params.rgb * pointRatio.x : vec3(0.0);
+        vec3 point = pointsLive() ? ubo.lamp_params.rgb * pointRatio.x : vec3(0.0);
         return shown(vec3(1.0) - exp(-point * 4.0));
     }
     if (ubo.debug_view == VIEW_POINT_SHADOW) {
-        vec2 point = push.rays.w > POINT_LIGHTS_LIVE ? pointRatio : vec2(0.0);
+        vec2 point = pointsLive() ? pointRatio : vec2(0.0);
         float seen = (push.extent.w & POINTS_DENOISED) != 0u ? rays.g
                                                              : (point.y < 0.0 ? 1.0 : point.y);
         return shown(point.x > 0.0 ? vec3(seen) : vec3(1.0, 0.0, 1.0));
@@ -152,7 +155,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
 
     vec3 directional = calculateDirectionalLight(normal) * sunShadow;
 
-    bool pointsOn = (skips & SKIPS_POINT_LIGHTS) == 0u && push.rays.w > POINT_LIGHTS_LIVE;
+    bool pointsOn = (skips & SKIPS_POINT_LIGHTS) == 0u && pointsLive();
     vec3 points   = pointsOn ? pointsLit(pointRatio, rays.g) * (aoFactor * detail) : vec3(0.0);
 
     if (ubo.debug_view == VIEW_SOURCE_LIGHT) {

@@ -155,24 +155,10 @@ mat3 voxelRayBasis(vec3 axis) {
     return mat3(across, cross(axis, across), axis);
 }
 
-vec3 discDirection(vec3 axis, float cosRadius, vec2 xi) {
-    float cosTheta = 1.0 - (xi.x * (1.0 - cosRadius));
-    float sinTheta = sqrt(max(1.0 - (cosTheta * cosTheta), 0.0));
-    float phi      = VOXEL_RAY_TAU * xi.y;
-    return voxelRayBasis(axis) * vec3(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
-}
-
 float interleavedGradient(vec2 pixel) {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
 
 vec2 raySequence(uint frame) {
     return fract(vec2(0.7548776662, 0.5698402910) * float(frame & 4095u));
-}
-
-vec2 rayNoise(ivec2 pixel, uint frame, uint dimension) {
-    vec2 shift   = vec2(float(dimension) * 47.0, float(dimension) * 17.0);
-    vec2 own     = vec2(interleavedGradient(vec2(pixel) + shift),
-                        interleavedGradient(vec2(pixel.yx) + shift + vec2(23.0, 61.0)));
-    return fract(own + raySequence(frame));
 }
