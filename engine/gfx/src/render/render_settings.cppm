@@ -179,8 +179,6 @@ enum class debug_view : uint32 {
     normals,
     sky_light,
     convexity,
-    blob_shadow,
-    blob_complexity,
     occupancy,
     sun_light,
     state,
@@ -193,14 +191,12 @@ enum class debug_view : uint32 {
     point_shadow,
 };
 
-inline constexpr std::array<std::string_view, 17> debug_view_names{
+inline constexpr std::array<std::string_view, 15> debug_view_names{
     "off",
     "ambient occlusion",
     "normals",
     "sky light",
     "convexity",
-    "blob shadow",
-    "blob complexity",
     "occupancy",
     "sun-light",
     "state",
@@ -233,16 +229,14 @@ struct shading_parts {
     bool corners      = true;
     bool sky_light    = true;
     bool point_lights = true;
-    bool blob_shadows = false;
 
     static constexpr uint32 skips_corners      = 1U << 0U;
     static constexpr uint32 skips_sky_light    = 1U << 1U;
     static constexpr uint32 skips_point_lights = 1U << 2U;
-    static constexpr uint32 skips_blob_shadows = 1U << 3U;
 
     [[nodiscard]] constexpr auto skips() const -> uint32 {
         return (corners ? 0U : skips_corners) | (sky_light ? 0U : skips_sky_light) |
-            (point_lights ? 0U : skips_point_lights) | (blob_shadows ? 0U : skips_blob_shadows);
+            (point_lights ? 0U : skips_point_lights);
     }
 };
 
@@ -251,14 +245,6 @@ struct block_light_settings {
     float32 intensity{1.0f};
 
     float32 glow{1.0f};
-};
-
-struct cluster_settings {
-    uint32 tile_size = 32;
-    uint32 slices    = 24;
-
-    uint32 blob_cap = 16;
-    bool enabled    = true;
 };
 
 struct fog_settings {

@@ -244,27 +244,6 @@ auto debug_window::render_local_light_panel() -> void {
         chosen.overflow
     );
 
-    ImGui::SeparatorText("blob shadows");
-    ImGui::SliderFloat("strength##blob", &renderer.get_blob_strength(), 0.0f, 1.0f, "%.2f");
-
-    if (ImGui::TreeNode("clusters")) {
-        auto& clusters = renderer.get_cluster_settings();
-        ImGui::Checkbox("clustered", &clusters.enabled);
-        drag_uint("tile size", clusters.tile_size, 8, 128);
-        drag_uint("slices", clusters.slices, 1, 64);
-        drag_uint("blob cap", clusters.blob_cap, 1, 64);
-
-        const auto grid = renderer.get_cluster_grid(engine_->get_camera());
-        ImGui::Text(
-            "%u x %u x %u, %u clusters",
-            grid.tiles_x(),
-            grid.tiles_y(),
-            clusters.slices,
-            grid.cluster_count()
-        );
-        ImGui::TreePop();
-    }
-
     ImGui::PopItemWidth();
 }
 

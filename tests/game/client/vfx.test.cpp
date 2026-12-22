@@ -613,38 +613,6 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "the shadow under a fighter goes with the body and comes back with it", "[game][vfx]"
-) {
-    duel fight;
-    fight.world.modify(fight.bones)
-        .with(
-            ecs::blob_shadow_component{
-                .radius           = 10.0F,
-                .fall             = 48.0F,
-                .strength         = 0.6F,
-                .anchor           = {1.0F, -0.5F, 2.0F},
-                .height           = 28.0F,
-                .use_model_bounds = true,
-            }
-        );
-    auto& reactions = fight.world.system<game::humanoid_reaction_system>();
-    auto& effects   = fight.world.system<client::vfx_system>();
-
-    REQUIRE(reactions.die(fight.bones));
-    effects.update(1.0F / 60.0F);
-    CHECK_FALSE(fight.world.has<ecs::blob_shadow_component>(fight.bones));
-
-    REQUIRE(reactions.revive(fight.bones));
-    effects.update(1.0F / 60.0F);
-    REQUIRE(fight.world.has<ecs::blob_shadow_component>(fight.bones));
-    CHECK(fight.world.get<ecs::blob_shadow_component>(fight.bones).radius == 10.0F);
-    const auto& restored_shadow = fight.world.get<ecs::blob_shadow_component>(fight.bones);
-    CHECK(restored_shadow.anchor == vec3f{1.0F, -0.5F, 2.0F});
-    CHECK(restored_shadow.height == 28.0F);
-    CHECK(restored_shadow.use_model_bounds);
-}
-
-TEST_CASE(
     "a class ability wraps the fighter in glowing motes that rise while it lasts", "[game][vfx]"
 ) {
     duel fight;

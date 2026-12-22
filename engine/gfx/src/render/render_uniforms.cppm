@@ -37,20 +37,7 @@ struct corner_shading_data {
     alignas(4) float32 convex_curve;
 };
 
-struct cluster_data {
-    alignas(4) float32 z_scale;
-    alignas(4) float32 z_bias;
-    alignas(4) float32 tile_size;
-    alignas(4) float32 slices;
-
-    alignas(4) uint32 tiles_x;
-    alignas(4) uint32 tiles_y;
-    alignas(4) uint32 enabled;
-};
-
 static_assert(sizeof(corner_shading_data) == 16);
-static_assert(offsetof(cluster_data, tiles_x) == 16);
-static_assert(sizeof(cluster_data) == 28);
 
 struct uniform_buffer_object {
     alignas(16) float32 view[16]{};
@@ -77,12 +64,6 @@ struct uniform_buffer_object {
     alignas(4) uint32 debug_view{0};
 
     alignas(16) fog_data fog;
-
-    alignas(4) float32 blob_strength{1.0f};
-
-    alignas(16) cluster_data clusters{};
-
-    alignas(16) vec4<uint32> blob_dims{};
 
     alignas(16) vec4f occupancy_eye;
 
@@ -115,20 +96,17 @@ static_assert(offsetof(uniform_buffer_object, glow_params) == 288);
 static_assert(offsetof(uniform_buffer_object, tonemap_params) == 304);
 static_assert(offsetof(uniform_buffer_object, debug_view) == 320);
 static_assert(offsetof(uniform_buffer_object, fog) == 336);
-static_assert(offsetof(uniform_buffer_object, blob_strength) == 368);
-static_assert(offsetof(uniform_buffer_object, clusters) == 384);
-static_assert(offsetof(uniform_buffer_object, blob_dims) == 416);
-static_assert(offsetof(uniform_buffer_object, occupancy_eye) == 432);
-static_assert(offsetof(uniform_buffer_object, occupancy_base) == 448);
-static_assert(offsetof(uniform_buffer_object, light_grid) == 464);
-static_assert(offsetof(uniform_buffer_object, sky_window) == 480);
-static_assert(offsetof(uniform_buffer_object, shading_skips) == 496);
-static_assert(offsetof(uniform_buffer_object, inverse_projection) == 512);
-static_assert(offsetof(uniform_buffer_object, inverse_view) == 576);
-static_assert(offsetof(uniform_buffer_object, previous_view_projection) == 640);
-static_assert(offsetof(uniform_buffer_object, jitter) == 704);
-static_assert(offsetof(uniform_buffer_object, wind) == 720);
-static_assert(sizeof(uniform_buffer_object) == 736);
+static_assert(offsetof(uniform_buffer_object, occupancy_eye) == 368);
+static_assert(offsetof(uniform_buffer_object, occupancy_base) == 384);
+static_assert(offsetof(uniform_buffer_object, light_grid) == 400);
+static_assert(offsetof(uniform_buffer_object, sky_window) == 416);
+static_assert(offsetof(uniform_buffer_object, shading_skips) == 432);
+static_assert(offsetof(uniform_buffer_object, inverse_projection) == 448);
+static_assert(offsetof(uniform_buffer_object, inverse_view) == 512);
+static_assert(offsetof(uniform_buffer_object, previous_view_projection) == 576);
+static_assert(offsetof(uniform_buffer_object, jitter) == 640);
+static_assert(offsetof(uniform_buffer_object, wind) == 656);
+static_assert(sizeof(uniform_buffer_object) == 672);
 
 struct world_push_constant_data {
     alignas(16) vec4f wind;

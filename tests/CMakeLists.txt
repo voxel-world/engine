@@ -258,7 +258,6 @@ add_executable(world_tests
     world/world_edit.test.cpp
     world/fixture_transaction.test.cpp
     world/simulation_boundary.test.cpp
-    world/blob_shadow.test.cpp
     world/fixture.test.cpp
     world/structure.test.cpp
     world/variant.test.cpp
@@ -381,7 +380,6 @@ if(VW_BUILD_GFX)
         gfx/lod_levels.test.cpp
         gfx/particle.test.cpp
         gfx/voxel_state.test.cpp
-        gfx/cluster_grid.test.cpp
         gfx/occupancy_march.test.cpp
         gfx/occupancy_bricks.test.cpp
         gfx/mesher.test.cpp

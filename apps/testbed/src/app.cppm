@@ -9,7 +9,6 @@ import vw.gfx;
 
 import :args;
 import :camera;
-import :probes.clusters;
 import :probes.pipeline;
 import :probes.streaming;
 import :scene;
@@ -202,7 +201,6 @@ private:
     float32 quit_after_seconds_    = 0.0f;
     float32 run_seconds_           = 0.0f;
 
-    cluster_probe clusters_;
     pipeline_probe pipeline_;
     streaming_probe streaming_;
 

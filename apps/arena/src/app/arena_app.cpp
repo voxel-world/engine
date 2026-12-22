@@ -17,16 +17,6 @@ namespace {
 constexpr float32 day_length_seconds = 300.0f;
 constexpr uint64 arena_seed          = 0x5EED0A2E4AULL;
 
-auto player_shadow() -> ecs::blob_shadow_component {
-    return ecs::blob_shadow_component{
-        .radius   = 10.0F,
-        .fall     = 48.0F,
-        .strength = 0.6F,
-        .anchor   = {0.0F, -0.5F, 0.0F},
-        .height   = 28.0F,
-    };
-}
-
 }  // namespace
 
 arena_app::arena_app(
@@ -158,7 +148,6 @@ arena_app::arena_app(
         }
     );
     world.system<game::outfit_system>().grant(session_->body());
-    world.modify(session_->body()).with(player_shadow());
     register_debug_panels(get_engine(), session_->body(), session_->camera(), day_night_);
 
     const float32 draw_reach = static_cast<float32>(ecs::default_view_distance) *
@@ -294,7 +283,6 @@ auto arena_app::staff_ground_() -> void {
     const auto skeleton = fighters.spawn_at(
         archer ? game::skeleton_archer_recipe : game::skeleton_recipe, post, 1.0f
     );
-    world.modify(skeleton).with(player_shadow());
     brains.grant(
         skeleton, {.behavior = archer ? game::brain_behavior::ranged : game::brain_behavior::melee}
     );
@@ -361,7 +349,6 @@ auto arena_app::spawn_allies_() -> void {
         const vec2f post = posts[index];
         const auto ally  = fighters.spawn_at({}, post, 1.0f);
         world.system<game::outfit_system>().grant(ally);
-        world.modify(ally).with(player_shadow());
         fighters.become(ally, ally_class(world, index).kind);
         auto& brains               = world.system<game::brain_system>();
         game::brain_profile mind   = ally_class(world, index).brain;

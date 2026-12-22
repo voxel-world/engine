@@ -1,13 +1,10 @@
 export module vw.gfx:resource;
 
-export import :resource.clusters;
 export import :resource.occupancy_layout;
 export import :meshing;
 export import :mesh_pool;
 export import :gpu_buffers;
 export import :resource.palette_buffer;
-export import :resource.light_buffer;
-export import :resource.light_grid;
 export import :resource.combined_buffer;
 export import :resource.motion_ledger;
 export import :resource.combined_buffer_pool;

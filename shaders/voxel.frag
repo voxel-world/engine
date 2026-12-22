@@ -13,7 +13,7 @@ layout(location = 9) centroid in vec3 fragGridPos;
 #include "gbuffer.glsl"
 #include "motion.glsl"
 
-#define OCCUPANCY_SET 5
+#define OCCUPANCY_SET 3
 #include "occupancy.glsl"
 #include "voxel_ray_zone.glsl"
 #include "light_kernel.glsl"

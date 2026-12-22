@@ -184,17 +184,6 @@ public:
     }
     [[nodiscard]] auto get_block_light_settings() -> block_light_settings&;
 
-    [[nodiscard]] auto get_blob_strength() -> float32& {
-        return blob_strength_;
-    }
-
-    [[nodiscard]] auto get_cluster_settings() -> cluster_settings&;
-
-    auto set_cluster_readback(cluster_readback_level level) -> void;
-    [[nodiscard]] auto take_cluster_readback() -> std::optional<cluster_readback>;
-
-    [[nodiscard]] auto get_cluster_grid(const camera& camera) const -> gfx::cluster_grid;
-
     auto set_debug_view(debug_view view) -> void;
     [[nodiscard]] auto get_debug_view() const -> debug_view;
 
@@ -252,7 +241,6 @@ private:
     auto create_uniform_buffers() -> void;
     auto create_descriptor_pool() -> void;
     auto create_descriptor_sets() -> void;
-    auto create_vacant_descriptor_sets() -> void;
 
     auto init_imgui() -> void;
     auto setup_imgui_style() -> void;
@@ -267,9 +255,6 @@ private:
     auto cleanup_color_resources() -> void;
     auto cleanup_depth_resources() -> void;
     auto recreate_swapchain() -> void;
-
-    auto create_point_lights_descriptor_set_layout() -> void;
-    auto cleanup_point_lights_resources() -> void;
 
     auto create_palette_descriptor_set_layout() -> void;
     auto cleanup_palette_resources() -> void;
@@ -376,17 +361,15 @@ private:
     vk::DeviceMemory depth_image_memory_ = nullptr;
     vk::ImageView depth_image_view_      = nullptr;
 
-    vk::DescriptorSetLayout uniform_descriptor_set_layout_      = nullptr;
-    vk::DescriptorSetLayout storage_descriptor_set_layout_      = nullptr;
-    vk::DescriptorSetLayout vacant_descriptor_set_layout_       = nullptr;
-    vk::DescriptorSetLayout point_lights_descriptor_set_layout_ = nullptr;
-    vk::DescriptorSetLayout palette_descriptor_set_layout_      = nullptr;
-    vk::PipelineLayout pipeline_layout_                         = nullptr;
-    vk::Pipeline graphics_pipeline_                             = nullptr;
-    vk::Pipeline wireframe_pipeline_                            = nullptr;
-    vk::Pipeline overdraw_pipeline_                             = nullptr;
-    vk::Pipeline marked_pipeline_                               = nullptr;
-    vk::Pipeline marked_forward_pipeline_                       = nullptr;
+    vk::DescriptorSetLayout uniform_descriptor_set_layout_ = nullptr;
+    vk::DescriptorSetLayout storage_descriptor_set_layout_ = nullptr;
+    vk::DescriptorSetLayout palette_descriptor_set_layout_ = nullptr;
+    vk::PipelineLayout pipeline_layout_                    = nullptr;
+    vk::Pipeline graphics_pipeline_                        = nullptr;
+    vk::Pipeline wireframe_pipeline_                       = nullptr;
+    vk::Pipeline overdraw_pipeline_                        = nullptr;
+    vk::Pipeline marked_pipeline_                          = nullptr;
+    vk::Pipeline marked_forward_pipeline_                  = nullptr;
 
     std::vector<vk::CommandBuffer> command_buffers_;
 
@@ -416,7 +399,6 @@ private:
     std::vector<std::unique_ptr<uniform_buffer>> uniform_buffers_;
     vk::DescriptorPool descriptor_pool_ = nullptr;
     std::vector<vk::DescriptorSet> descriptor_sets_;
-    std::vector<vk::DescriptorSet> vacant_descriptor_sets_;
 
     std::unique_ptr<shader> vertex_shader_;
     std::unique_ptr<shader> fragment_shader_;
@@ -461,10 +443,6 @@ private:
     deletion_queue deletion_queue_;
 
     std::unique_ptr<combined_buffer_pool_type> combined_buffer_pool_;
-
-    std::array<vk::DescriptorSet, frames_in_flight> light_sets_{};
-    std::unique_ptr<light_grid> light_grid_;
-    std::unique_ptr<blob_buffer> blob_buffer_;
 
     const voxel_catalog* catalog_;
     std::unique_ptr<palette_buffer> palette_buffer_;
@@ -520,8 +498,6 @@ private:
     tonemap_settings tonemap_settings_;
     bloom_settings bloom_settings_;
     block_light_settings block_light_settings_;
-    cluster_settings cluster_settings_;
-    float32 blob_strength_ = 1.0f;
     debug_view debug_view_ = debug_view::off;
     shading_parts shading_parts_{};
     occlusion_settings occlusion_settings_{};

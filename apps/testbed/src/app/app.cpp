@@ -27,7 +27,6 @@ testbed_app::testbed_app(
     , ring_radius_chunks_{args.real("--ring-radius", 4.0f)}
     , ring_voxels_per_frame_{args.real("--ring-speed", 2.0f)}
     , quit_after_seconds_{args.real("--quit-after", 0.0f)}
-    , clusters_{args.flag("--cluster-stats"), args.count("--verify-lights", 0)}
     , pipeline_{args.flag("--pipeline-stats") || args.text("--occlusion") == "check"}
     , streaming_{args.flag("--streaming-stats")} {
     if (const auto shot = args.text("--shot")) {
@@ -50,7 +49,6 @@ testbed_app::testbed_app(
     renderer.get_grass_settings().radius_columns = gfx::preset_of(quality_).grass_radius_columns;
     renderer.get_bloom_settings().enabled =
         gfx::preset_of(quality_).bloom && !args.flag("--no-bloom");
-    renderer.get_cluster_settings().enabled = !args.flag("--no-clusters");
     renderer.set_frame_probe_enabled(args.flag("--pipeline-stats"));
 
     if (const auto occlusion = args.text("--occlusion")) {
@@ -82,13 +80,12 @@ testbed_app::testbed_app(
                });
     };
     for (const auto named : skipped | std::views::split(',')) {
-        constexpr std::array<std::string_view, 5> known{"corners", "sky", "lights", "blobs", "fog"};
+        constexpr std::array<std::string_view, 4> known{"corners", "sky", "lights", "fog"};
         if (!std::string_view{named}.empty() &&
             !std::ranges::contains(known, std::string_view{named})) {
             throw std::runtime_error(
                 std::format(
-                    "unknown part '{}' in --skip; known ones are: corners, sky, lights, blobs, "
-                    "fog",
+                    "unknown part '{}' in --skip; known ones are: corners, sky, lights, fog",
                     std::string_view{named}
                 )
             );
@@ -101,17 +98,6 @@ testbed_app::testbed_app(
     parts.corners      = !skips("corners");
     parts.sky_light    = !skips("sky");
     parts.point_lights = !skips("lights");
-    parts.blob_shadows = parts.blob_shadows && !skips("blobs");
-
-    if (const auto tile = args.count("--cluster-tile", 0); tile > 0) {
-        renderer.get_cluster_settings().tile_size = tile;
-    }
-    if (const auto slices = args.count("--cluster-slices", 0); slices > 0) {
-        renderer.get_cluster_settings().slices = slices;
-    }
-    if (const auto cap = args.count("--cluster-cap", 0); cap > 0) {
-        renderer.get_cluster_settings().blob_cap = cap;
-    }
 
     if (const auto taa = args.text("--taa")) {
         if (*taa != "on" && *taa != "off") {
@@ -200,10 +186,6 @@ testbed_app::testbed_app(
             -std::sin(elevation),
             -std::cos(elevation) * std::sin(azimuth)
         };
-    }
-
-    if (clusters_.wanted()) {
-        renderer.set_cluster_readback(clusters_.readback_level());
     }
 
     auto& window = get_engine().get_window();
@@ -331,7 +313,6 @@ auto testbed_app::render(
     }
 
     scene_->tick(delta_time);
-    clusters_.collect(get_engine().get_renderer(), !benching_ || bench_ready_);
     pipeline_.collect(get_engine().get_renderer(), !benching_ || bench_ready_);
     streaming_.collect(
         get_engine().get_renderer(),
@@ -485,7 +466,6 @@ auto testbed_app::collect_report(
     }
 
     scene_->collect_report(out);
-    clusters_.collect_report(out);
     pipeline_.collect_report(out);
     streaming_.collect_report(out);
 
@@ -494,7 +474,6 @@ auto testbed_app::collect_report(
         .value("corners", parts.corners)
         .value("sky_light", parts.sky_light)
         .value("point_lights", parts.point_lights)
-        .value("blob_shadows", parts.blob_shadows)
         .value("fog", !skips_fog_);
 }
 

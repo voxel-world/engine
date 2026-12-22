@@ -1,28 +1,28 @@
 ## Кадровый uniform
 
 - **C++:** `uniform_buffer_object`, `directional_light_data`, `fog_data`,
-  `corner_shading_data`, `cluster_data` —
+  `corner_shading_data` —
   `engine/gfx/src/render/render_uniforms.cppm`; заполняет
   `renderer::update_uniform_buffer` (`render/renderer.cpp`).
-- **GLSL:** `UniformBufferObject` с вложенными `CornerShadingData` и
-  `ClusterData` в `shaders/include/frame_uniform.glsl` — полная копия; её
+- **GLSL:** `UniformBufferObject` с вложенным `CornerShadingData`
+  в `shaders/include/frame_uniform.glsl` — полная копия; её
   включают `voxel.vert`, `grass.vert`, `particle.vert`, `voxel.frag`,
   `mark.frag` и `lighting.comp`. `debug.vert` объявляет только `view` и `proj`.
 - **Менять вместе:** порядок, тип и выравнивание каждого поля, включая поля
-  вложенных `corner_shading` и `clusters`; смысл каждой компоненты
+  вложенного `corner_shading`; смысл каждой компоненты
   `vec4`-параметров (`sky_params`, `lamp_params`, `glow_params`,
-  `tonemap_params`, `blob_dims`) — он виден только там, где пишут, и там, где
+  `tonemap_params`) — он виден только там, где пишут, и там, где
   читают.
 - **Сторож:** `static_assert(offsetof(...))` на `directional_light` (144) и
-  каждое поле от `corner_shading` (224) до `shading_skips` (496), включая
+  каждое поле от `corner_shading` (224) до `shading_skips` (432), включая
   `cave_ambient` (240; w — дальность света у камеры `cave_reach`), `sky_params` (256;
   x — `sky_curve`, y — `sun_curve`, z — уровень неба у глаза 0…1, `sky_level_around`), `fog` (336;
   32 байта, `static_assert(sizeof(fog_data) == 32)`: после `enabled` — `detail_near`
   и `detail_far`, границы затухания деталей в глубине вида, `float max` — без
-  затухания; `detailFade` в `frame_uniform.glsl`), `clusters` (384), `light_grid` (464) и `sky_window` (480), затем
-  `inverse_projection` (512) и `inverse_view` (576), `previous_view_projection` (640),
-  `jitter` (704), `wind` (720), `sizeof == 736` под структурой и размеры
-  вложенных `directional_light_data` (48), `corner_shading_data` и `cluster_data`. Шейдер они не видят: сдвинул поле в C++ — сборка встала, это и
+  затухания; `detailFade` в `frame_uniform.glsl`), `light_grid` (400) и `sky_window` (416), затем
+  `inverse_projection` (448) и `inverse_view` (512), `previous_view_projection` (576),
+  `jitter` (640), `wind` (656), `sizeof == 672` под структурой и размеры
+  вложенных `directional_light_data` (48) и `corner_shading_data`. Шейдер они не видят: сдвинул поле в C++ — сборка встала, это и
   есть момент сдвинуть его в `frame_uniform.glsl`. Сдвиг только в шейдере не ловит ничто.
 - `inverse_projection` и `inverse_view` — обратные к `proj` и `view` этого кадра;
   `lighting.comp` восстанавливает по ним и глубине положение пикселя. Перенос
@@ -38,9 +38,7 @@
   `jitter.xy · w` к `gl_Position` уже после `fragClipNow`, поэтому векторы движения
   дрожания не содержат; `lighting.comp` вычитает его из NDC пикселя перед
   восстановлением позиции. Вне TAA он нулевой.
-- **Если разошлись:** неверные пиксели без единой ошибки; а если на чужое место
-  попала граница цикла (`clusters.cap`, `blob_dims`) —
-  зависшее устройство.
+- **Если разошлись:** неверные пиксели без единой ошибки.
 
 Правила:
 
@@ -62,7 +60,7 @@
   `shading_parts::skips()` (`render_settings.cppm`), читают константы `SKIPS_*`
   в `frame_uniform.glsl`: углы гасит `voxel.frag`, остальное — `lighting.comp`. Номера бит записаны дважды и ничем не сверяются; разойдутся —
   ключ `--skip` выключит не ту часть, и разбор цены кадра соврёт молча.
-- Вид `overdraw` (`debug_view == 12`) живёт в трёх местах: `overdraw.frag`,
+- Вид `overdraw` (`debug_view == 9`) живёт в трёх местах: `overdraw.frag`,
   пишущий единицу, конвейер с аддитивным смешением в цель сцены
   `overdraw_pipeline_` в `renderer::create_graphics_pipeline` и тепловая шкала в
   `composite.frag`, которую включает `params.w` постпрохода — в него
@@ -107,12 +105,10 @@
 | 0 | кадровый uniform | `UniformBufferObject` |
 | 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays` (`eGeneral`, выборка), 7 точечные огни `lighting_inputs::point` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight`, `pointLight` |
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра (`lighting_sets::occupancy`) | `occupancy.glsl` с `OCCUPANCY_SET 2`; `occupancySolid` |
-| 3 | набор пятен (`renderer::light_sets_`) | `world_lighting.glsl`, `blob_clusters.glsl` |
-| 4 | `light_map::get_set` | `skyTable`, `skyAtlas` (`light_field.glsl` с `LIGHT_FIELD_SET 4`) |
+| 3 | `light_map::get_set` | `skyTable`, `skyAtlas` (`light_field.glsl` с `LIGHT_FIELD_SET 3`) |
 | push | `lighting_push` (48 байт): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — посчитаны ли лучи солнца в этом кадре (бит 0; остальные свободны; `trace_rays_` ↔ `LIGHT_SUN_RAYS`), `extent.w` — накоплена ли доля видимости огней вместе с солнцем (бит 0, `points_denoised` ↔ `POINTS_DENOISED`), `rays.xyz` не используются (0), `rays.w` > 0,5 — точечные огни посчитаны в этом кадре | `LightingPush` |
 
-Раскладки наборов 0, 2, 3 и 4 видимы стадии compute; барьер `light_grid` после
-отсева ждёт и фрагментную, и вычислительную стадию.
+Раскладки наборов 0, 2 и 3 видимы стадии compute.
 
 ## Временное сглаживание
 
@@ -193,16 +189,13 @@
 |---|---|---|---|
 | мировой | 0 | `uniform_buffer_object` | `UniformBufferObject` |
 | | 1 | `combined_buffer::update_descriptor_set_`: 0 модели, 1 нормали (столбец 3 — вспышка и адрес углов), 2 квады, 3 матрицы прошлого кадра | `ModelMatrices`, `NormalMatrices`, `Quads`, `PreviousModels` |
-| | 2 | `vacant_descriptor_sets_` — пустой набор, держит номера следующих | не объявлен |
-| | 3 | набор пятен | см. выше |
-| | 4 | `palette_buffer` | `PaletteBuffer` |
-| | 5 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]`, `ModelOccupancy`, `occupancySway` |
-| | 6 | `light_map::get_set` | `skyTable`, `skyAtlas` |
+| | 2 | `palette_buffer` | `PaletteBuffer` |
+| | 3 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]`, `ModelOccupancy`, `occupancySway` |
 | | push | `world_push_constant_data` (48 байт, вершинный шаг): ветер, сетка, ветер прошлого кадра | `WorldPush` |
 | мировой | location 2 | `quad::get_attribute_descriptions`: `eR32Uint`, по инстансу | `in uint inInstanceIndex` |
 | вид занятости | 0 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]`, `occupancySway` |
 | | push | `occupancy_view_push` (112 байт, фрагментный шаг) | `OccupancyViewPush` |
-| травы | 0, 2, 3, 4, 5, 6 | те же наборы, что у мирового, но привязаны с раскладкой травы | `grass.vert` + общий `voxel.frag` |
+| травы | 0, 2, 3 | те же наборы, что у мирового, но привязаны с раскладкой травы | `grass.vert` + общий `voxel.frag` |
 | | 1 | `grass_renderer::ensure_frame_buffers_`: 0 инстансы, 1 квады | `Instances`, `Quads` |
 | | push | `grass_push_constants` (64 байта, вершинный шаг) | `GrassPush` |
 
@@ -244,5 +237,5 @@ push-структуры стоит в `render_uniforms.cppm`; шейдер ег�
 - **Частицы:** `particle_renderer::shown_before_` помнит позицию и возраст в слоте;
   слот с новым, более молодым, обитателем получает прошлую позицию, равную текущей.
 - **Если разошлись:** шлейфы и дрожание у движущихся предметов после TAA; вид
-  `motion` (`debug_view == 13`) показывает поле: красный и зелёный — движение по
+  `motion` (`debug_view == 10`) показывает поле: красный и зелёный — движение по
   +x и +y, синий — по отрицательным.

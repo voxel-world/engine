@@ -26,7 +26,6 @@ const std::array<scene_entry, 19> scene_table{{
     entry_for<lamp_edits_scene>("lamp-edits"),
     entry_for<standing_lights_scene>("standing-lights"),
     entry_for<clustered_lights_scene>("clustered-lights"),
-    entry_for<blob_shadows_scene>("blob-shadows"),
     entry_for<model_dormancy_scene>("model-dormancy"),
     entry_for<particle_storm_scene>("particle-storm"),
     entry_for<animated_crowd_scene>("animated-crowd"),

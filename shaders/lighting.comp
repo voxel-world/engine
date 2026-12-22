@@ -9,7 +9,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #define OCCUPANCY_SET 2
 #include "occupancy.glsl"
 
-#define LIGHT_FIELD_SET 4
+#define LIGHT_FIELD_SET 3
 #include "world_lighting.glsl"
 #include "voxel_ray_zone.glsl"
 
@@ -43,16 +43,14 @@ const uint VIEW_AMBIENT_OCCLUSION = 1u;
 const uint VIEW_NORMALS           = 2u;
 const uint VIEW_SKY_LIGHT         = 3u;
 const uint VIEW_CONVEXITY         = 4u;
-const uint VIEW_BLOB_SHADOW       = 5u;
-const uint VIEW_BLOB_COMPLEXITY   = 6u;
-const uint VIEW_SUN_LIGHT         = 8u;
-const uint VIEW_STATE             = 9u;
-const uint VIEW_MATERIAL          = 10u;
-const uint VIEW_MOTION            = 12u;
-const uint VIEW_SUN_SHADOW        = 13u;
-const uint VIEW_SOURCE_LIGHT      = 14u;
-const uint VIEW_POINT_LIGHT       = 15u;
-const uint VIEW_POINT_SHADOW      = 16u;
+const uint VIEW_SUN_LIGHT         = 6u;
+const uint VIEW_STATE             = 7u;
+const uint VIEW_MATERIAL          = 8u;
+const uint VIEW_MOTION            = 10u;
+const uint VIEW_SUN_SHADOW        = 11u;
+const uint VIEW_SOURCE_LIGHT      = 12u;
+const uint VIEW_POINT_LIGHT       = 13u;
+const uint VIEW_POINT_SHADOW      = 14u;
 
 const float POINT_LIGHTS_LIVE = 0.5;
 const float CARRIED_LIGHT_RANGE = 16.0;
@@ -146,17 +144,6 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(vec3(skyReach));
     }
 
-    if (ubo.debug_view == VIEW_BLOB_SHADOW) {
-        return shown(vec3(blobShadow(fragPos, normal, centre, viewDepth)));
-    }
-    if (ubo.debug_view == VIEW_BLOB_COMPLEXITY) {
-        uint cluster = clusterOf(centre, viewDepth);
-        return shown(clusterHeat(blobCounts.counts[cluster], ubo.blob_dims.x));
-    }
-
-    float blob = (skips & SKIPS_BLOB_SHADOWS) == 0u ? blobShadow(fragPos, normal, centre, viewDepth)
-                                                    : 1.0;
-
     float fromEye = length(voxelsFromWorld(fragPos) - ubo.occupancy_eye.xyz);
     float held    = max(ubo.cave_ambient.w - fromEye, 0.0) / CARRIED_LIGHT_RANGE;
     vec3 carried  = ubo.lamp_params.rgb * (held * held) * (1.0 - skyReach);
@@ -172,7 +159,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(points);
     }
 
-    vec3 lighting = (ambient + directional + points) * convexFactor * blob;
+    vec3 lighting = (ambient + directional + points) * convexFactor;
     vec3 result   = lighting * color;
 
     vec3 glow = color * surface.glow * ubo.glow_params.x;

@@ -72,7 +72,6 @@ lighting_pass::lighting_pass(
         layouts.uniform,
         set_layout_,
         layouts.occupancy,
-        layouts.lights,
         layouts.light_map,
     };
     const vk::PushConstantRange push_range{
@@ -168,7 +167,7 @@ auto lighting_pass::dispatch(
         vk::PipelineBindPoint::eCompute,
         layout_,
         0,
-        {sets.uniform, set_, sets.occupancy, sets.lights, sets.light_map},
+        {sets.uniform, set_, sets.occupancy, sets.light_map},
         nullptr
     );
     cmd.pushConstants(layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(lighting_push), &push);

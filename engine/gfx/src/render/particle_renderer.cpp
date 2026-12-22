@@ -74,14 +74,8 @@ auto particle_renderer::create_pipeline_(
     const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage
 ) -> void {
-    const std::array<vk::DescriptorSetLayout, 7> set_layouts{
-        layouts.uniform,
-        set_layout_,
-        layouts.vacant,
-        layouts.lights,
-        layouts.palette,
-        layouts.occupancy,
-        layouts.light_map
+    const std::array<vk::DescriptorSetLayout, 4> set_layouts{
+        layouts.uniform, set_layout_, layouts.palette, layouts.occupancy
     };
     pipeline_layout_ = vk_must(
         context_->get_device().createPipelineLayout({
@@ -221,15 +215,7 @@ auto particle_renderer::draw(
         return;
     }
     cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_);
-    const std::array bound{
-        sets.uniform,
-        frames_[frame].set,
-        sets.vacant,
-        sets.lights,
-        sets.palette,
-        sets.occupancy,
-        sets.light_map
-    };
+    const std::array bound{sets.uniform, frames_[frame].set, sets.palette, sets.occupancy};
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_, 0, bound, nullptr);
     cmd.draw(vertices_per_cube, stats_.instances, 0, 0);
 }

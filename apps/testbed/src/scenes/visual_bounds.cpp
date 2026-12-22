@@ -54,14 +54,6 @@ auto visual_bounds_scene::on_world_ready() -> void {
             world.create()
                 .with<ecs::transform_component>()
                 .with<ecs::model_component>()
-                .with(
-                    ecs::blob_shadow_component{
-                        .radius           = 18.0F,
-                        .fall             = 80.0F,
-                        .strength         = 0.6F,
-                        .use_model_bounds = true,
-                    }
-                )
                 .get_entity();
         models.replace_content(ent, std::move(bar)).value();
         if (probe) {

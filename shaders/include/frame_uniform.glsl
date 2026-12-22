@@ -22,17 +22,6 @@ struct CornerShadingData {
     float convex_curve;
 };
 
-struct ClusterData {
-    float z_scale;
-    float z_bias;
-    float tile_size;
-    float slices;
-
-    uint tiles_x;
-    uint tiles_y;
-    uint enabled;
-};
-
 layout(set = 0, binding = 0) uniform UniformBufferObject {
     mat4 view;
     mat4 proj;
@@ -51,10 +40,6 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
 
     uint debug_view;
     FogData fog;
-    float blob_strength;
-
-    ClusterData clusters;
-    uvec4 blob_dims;
     vec4 occupancy_eye;
     ivec4 occupancy_base;
     vec4 light_grid;
@@ -71,7 +56,6 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
 const uint SKIPS_CORNERS      = 1u << 0u;
 const uint SKIPS_SKY_LIGHT    = 1u << 1u;
 const uint SKIPS_POINT_LIGHTS = 1u << 2u;
-const uint SKIPS_BLOB_SHADOWS = 1u << 3u;
 
 vec3 baseVoxels() {
     return vec3(ubo.occupancy_base.xyz * 64);

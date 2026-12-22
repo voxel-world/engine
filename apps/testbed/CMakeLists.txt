@@ -13,7 +13,6 @@ target_sources(${PROJECT_NAME}
             src/scene.cppm
             src/camera.cppm
             src/cameras.cppm
-            src/probes/clusters.cppm
             src/probes/pipeline.cppm
             src/probes/streaming.cppm
             src/app.cppm
@@ -22,7 +21,6 @@ target_sources(${PROJECT_NAME}
             src/scenes/voxel_edits.cppm
             src/scenes/lamp_edits.cppm
             src/scenes/standing_lights.cppm
-            src/scenes/blob_shadows.cppm
             src/scenes/model_dormancy.cppm
             src/scenes/particle_storm.cppm
             src/scenes/lod_probe.cppm
@@ -38,7 +36,6 @@ target_sources(${PROJECT_NAME}
         src/main.cpp
         src/cameras.cpp
         src/scenes.cpp
-        src/probes/clusters.cpp
         src/probes/pipeline.cpp
         src/probes/streaming.cpp
         src/app/app.cpp
@@ -49,7 +46,6 @@ target_sources(${PROJECT_NAME}
         src/scenes/voxel_edits.cpp
         src/scenes/lamp_edits.cpp
         src/scenes/standing_lights.cpp
-        src/scenes/blob_shadows.cpp
         src/scenes/model_dormancy.cpp
         src/scenes/particle_storm.cpp
         src/scenes/lod_probe.cpp

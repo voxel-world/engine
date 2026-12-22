@@ -254,8 +254,7 @@ auto light_map::create_set_() -> void {
         bindings[binding].binding         = binding;
         bindings[binding].descriptorType  = vk::DescriptorType::eCombinedImageSampler;
         bindings[binding].descriptorCount = 1;
-        bindings[binding].stageFlags =
-            vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
+        bindings[binding].stageFlags      = vk::ShaderStageFlagBits::eCompute;
     }
 
     layout_ = vk_must(

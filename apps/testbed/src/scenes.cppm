@@ -4,7 +4,6 @@ export import :scenes.terrain;
 export import :scenes.voxel_edits;
 export import :scenes.lamp_edits;
 export import :scenes.standing_lights;
-export import :scenes.blob_shadows;
 export import :scenes.model_dormancy;
 export import :scenes.particle_storm;
 export import :scenes.lod_probe;

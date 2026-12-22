@@ -16,7 +16,7 @@ struct PaletteEntry {
     vec4 color;
 };
 
-layout(set = 4, binding = 0, std430) readonly buffer PaletteBuffer {
+layout(set = 2, binding = 0, std430) readonly buffer PaletteBuffer {
     PaletteEntry palette[];
 };
 

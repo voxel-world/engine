@@ -8,8 +8,7 @@
 | Редактирование геометрии | voxel-edits:parked | meshing, frame, очереди; редактируемый объём внутри кадра |
 | Запись излучателей | lamp-edits:parked | light_gather, sky_light, frame; строка `light map` отчёта (страницы поля и задержка запекания); контроль --inert с той же геометрией |
 | Установившийся свет | standing-lights | gpu_surface_light, gpu_world_geometry, gpu_frame; строка `point lights` отчёта; огни сущностей (`sources_mean`, `sources_peak`) |
-| Распределение по глубине | clustered-lights | точечные источники не идут по кластерам: смотри gpu_surface_light; кластеры и `--cluster-slices=1` касаются только пятен |
-| Пятна | blob-shadows | пятна выключены по умолчанию (`shading_parts::blob_shadows`), сцена даёт тела с тенью лучей по моделям; gpu_sun_rays, model rays в отчёте |
+| Распределение по глубине | clustered-lights | gpu_surface_light, gpu_world_geometry, gpu_frame; строка `surface light` отчёта |
 | Физика | physics-pile:parked | systems.physics, frame; things/tossed/walkers/zones/standing, frozen=0 |
 | Анимация/ECS | animated-crowd:parked | systems.animation/transform/physics, frame; bodies, bones, entities, grounded, drift |
 | Отсев и свет в подземелье | corridors:parked, corridors:spin | gpu_frame, gpu_world_geometry, gpu_compute_cull; `-WorkloadPaths corridors.voxels_written,corridors.lamps`, `corridors.built=true` |
@@ -49,10 +48,8 @@ frozen должно быть 0, иначе ускорение может озн�
 `--still-camera` оставляет её на месте. Кадр N детерминирован. Сцена — для раскадровки
 медленного входа грани в собственную тень и выхода из неё, не для замера стоимости.
 
-Радиус источника в standing-lights — `14 × round_reach`. В clustered-lights
-источники удерживаются в своих хуторах, поэтому кластеризация по глубине имеет
-работу; равномерный редкий свет этого не доказывает. `--no-clusters` — визуальный
-контроль правильности и отдельный алгоритмический контроль, а не обычный baseline.
+В clustered-lights источники удерживаются в своих хуторах, поэтому свет распределён
+по глубине неравномерно; равномерный редкий свет этого случая не проверяет.
 
 ## Камера и readiness
 

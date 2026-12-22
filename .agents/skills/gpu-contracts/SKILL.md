@@ -14,7 +14,7 @@ C++/GLSL; меняй их одной правкой. std140/std430 и успеш
 | Uniform, каскады, descriptor sets, push constants | [Frame/layouts](references/frame-layouts.md) |
 | Квады, касательные, winding, грани, палитра | [Меш](references/mesh.md) |
 | Indirect, заслоны, culling | [Отсечение](references/culling.md) |
-| Источники, пятна, кластеры, occupancy, свет неба, углы | [Свет и занятость](references/lighting-occupancy.md) |
+| Источники, occupancy, свет неба, углы | [Свет и занятость](references/lighting-occupancy.md) |
 | Composite, tonemap, UI vertex/layout | [Постобработка и UI](references/post-ui.md) |
 
 Сохраняй размеры, offsets, signedness, битовые диапазоны, порядок углов и
@@ -25,12 +25,11 @@ CPU/GLSL нумерацию. `data1[31:26]` занят кодом состоян
 Проверяй по риску:
 
 - Раскладка/упаковка: соответствующие `gfx_tests` и компиляция затронутых шейдеров
-  через `project-build`. Кластеры — `gfx_tests "[cluster]"`, не world/core.
+  через `project-build`.
 - Descriptor/push/resource lifetime: validation layers в графическом запуске;
   отсутствие ошибок не подтверждает совпадение внутренних offsets.
-- Culling/кластеры: отдельный диагностический запуск `--verify-lights=N`
-  (`N > 0`), проверка счётчиков расхождений и видимого результата. Для кластеров
-  сверь `--no-clusters` с обычным путём. Это не performance серия.
+- Culling: отдельный диагностический запуск `--occlusion=check` и видимый результат.
+  Это не performance серия.
 - Внешний вид: нужный debug view и текущая камера, действительно показывающая
   изменённую поверхность. Дайджест меша обновляй после проверки смысла изменения.
 - Фактическая стоимость горячего пути: `render-bench` с выбранными метриками;

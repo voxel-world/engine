@@ -48,7 +48,6 @@ target_sources(vw_gfx
             src/camera/controllers.cppm
             src/camera/fps_camera_controller.cppm
             src/camera/free_camera_controller.cppm
-            src/resource/clusters.cppm
             src/resource/occupancy_layout.cppm
             src/resource/resource.cppm
             src/resource/meshing.cppm
@@ -60,8 +59,6 @@ target_sources(vw_gfx
             src/resource/deletion_queue.cppm
             src/resource/staging_buffer.cppm
             src/resource/palette_buffer.cppm
-            src/resource/light_buffer.cppm
-            src/resource/light_grid.cppm
             src/resource/combined_buffer.cppm
             src/resource/motion_ledger.cppm
             src/resource/combined_buffer_pool.cppm
@@ -116,7 +113,6 @@ target_sources(vw_gfx
         src/camera/camera.cpp
         src/camera/fps_camera_controller.cpp
         src/camera/free_camera_controller.cpp
-        src/resource/clusters.cpp
         src/resource/shader.cpp
         src/resource/memory_blocks.cpp
         src/resource/buffer.cpp
@@ -125,8 +121,6 @@ target_sources(vw_gfx
         src/resource/mesh.cpp
         src/resource/mesh_pool.cpp
         src/resource/palette_buffer.cpp
-        src/resource/blob_buffer.cpp
-        src/resource/light_grid.cpp
         src/resource/combined_buffer.cpp
         src/resource/combined_buffer_pool.cpp
         src/resource/image.cpp

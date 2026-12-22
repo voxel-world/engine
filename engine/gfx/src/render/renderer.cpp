@@ -77,7 +77,6 @@ renderer::renderer(
     create_color_resources();
     create_depth_resources();
     create_descriptor_set_layouts();
-    create_point_lights_descriptor_set_layout();
     create_palette_descriptor_set_layout();
     create_descriptor_pool();
     taa_ = std::make_unique<temporal_aa>(
@@ -110,7 +109,6 @@ renderer::renderer(
     create_sync_objects();
     create_uniform_buffers();
     create_descriptor_sets();
-    create_vacant_descriptor_sets();
 
     create_imgui_descriptor_pool();
     init_imgui();
@@ -135,31 +133,7 @@ renderer::renderer(
         *model_volumes_
     );
 
-    const std::vector<vk::DescriptorSetLayout> light_layouts(
-        frames_in_flight, point_lights_descriptor_set_layout_
-    );
-    const auto allocated = vk_must(
-        context_->get_device().allocateDescriptorSets({
-            .descriptorPool     = descriptor_pool_,
-            .descriptorSetCount = frames_in_flight,
-            .pSetLayouts        = light_layouts.data(),
-        }),
-        "allocate blob light sets"
-    );
-    std::ranges::copy(allocated, light_sets_.begin());
     point_light_set_ = std::make_unique<point_light_set>();
-
-    const std::span<const vk::DescriptorSet> light_sets = light_sets_;
-
-    blob_buffer_ = std::make_unique<blob_buffer>(*context_, deletion_queue_, light_sets);
-
-    light_grid_ = std::make_unique<light_grid>(
-        *context_,
-        deletion_queue_,
-        descriptor_pool_,
-        point_lights_descriptor_set_layout_,
-        light_sets
-    );
 
     palette_buffer_ = std::make_unique<palette_buffer>(
         *context_, descriptor_pool_, palette_descriptor_set_layout_, *catalog_
@@ -171,11 +145,8 @@ renderer::renderer(
         world_targets_(),
         lit_pass_layouts{
             .uniform   = uniform_descriptor_set_layout_,
-            .vacant    = vacant_descriptor_set_layout_,
-            .lights    = point_lights_descriptor_set_layout_,
             .palette   = palette_descriptor_set_layout_,
             .occupancy = occupancy_->get_descriptor_set_layout(),
-            .light_map = light_map_->get_layout(),
         },
         fragment_shader_->get_stage_info(),
         cull_pipeline_->get_view_descriptor_set_layout(),
@@ -189,11 +160,8 @@ renderer::renderer(
         world_targets_(),
         lit_pass_layouts{
             .uniform   = uniform_descriptor_set_layout_,
-            .vacant    = vacant_descriptor_set_layout_,
-            .lights    = point_lights_descriptor_set_layout_,
             .palette   = palette_descriptor_set_layout_,
             .occupancy = occupancy_->get_descriptor_set_layout(),
-            .light_map = light_map_->get_layout(),
         },
         fragment_shader_->get_stage_info()
     );
@@ -228,7 +196,6 @@ renderer::renderer(
         lighting_layouts{
             .uniform   = uniform_descriptor_set_layout_,
             .occupancy = occupancy_->get_descriptor_set_layout(),
-            .lights    = point_lights_descriptor_set_layout_,
             .light_map = light_map_->get_layout(),
         }
     );
@@ -292,11 +259,6 @@ renderer::~renderer() {
     frame_probe_.reset();
     gpu_timer_.reset();
     palette_buffer_.reset();
-    light_grid_.reset();
-    blob_buffer_.reset();
-    if (light_sets_[0] != nullptr) {
-        static_cast<void>(context_->get_device().freeDescriptorSets(descriptor_pool_, light_sets_));
-    }
 
     cleanup_imgui();
 
@@ -306,7 +268,6 @@ renderer::~renderer() {
     gbuffer_.reset();
     cleanup_pipelines();
     cleanup_debug_pipeline();
-    cleanup_point_lights_resources();
     cleanup_palette_resources();
     cleanup_descriptor_set_layouts();
     cleanup_descriptor_pool();
@@ -513,40 +474,6 @@ auto renderer::tonemap_push_() const -> vec4f {
 
 auto renderer::get_block_light_settings() -> block_light_settings& {
     return block_light_settings_;
-}
-
-auto renderer::get_cluster_settings() -> cluster_settings& {
-    return cluster_settings_;
-}
-
-auto renderer::set_cluster_readback(
-    cluster_readback_level level
-) -> void {
-    light_grid_->set_readback(level);
-}
-
-auto renderer::take_cluster_readback() -> std::optional<cluster_readback> {
-    return light_grid_->take_readback();
-}
-
-auto renderer::get_cluster_grid(
-    const camera& camera
-) const -> gfx::cluster_grid {
-    const mat4f projection = camera.get_projection_matrix();
-
-    const float32 far_depth = fog_settings_.enabled ? fog_settings_.far_distance : camera.get_far();
-
-    return gfx::cluster_grid{
-        .screen_width  = render_extent_.width,
-        .screen_height = render_extent_.height,
-        .tile_size     = cluster_settings_.tile_size,
-        .slices        = cluster_settings_.slices,
-        .near_depth    = camera.get_near(),
-        .far_depth     = std::max(far_depth, camera.get_near() * 2.0f),
-        .proj_x        = projection[0, 0],
-        .proj_y        = projection[1, 1],
-        .orthographic  = camera.is_orthographic(),
-    };
 }
 
 auto renderer::get_gbuffer_extent() const -> vec2<uint32> {
@@ -830,11 +757,6 @@ auto renderer::render(
             });
         }
         model_rays_->update_lights(model_ray_lights_, current_frame_);
-        if (shading_parts_.blob_shadows) {
-            blob_buffer_->update(world, current_frame_);
-        } else {
-            blob_buffer_->clear();
-        }
     });
 
     stats_.timing.grass_prepare_ms = measure_ms([&] {
@@ -843,26 +765,6 @@ auto renderer::render(
         grass_->prepare(world, camera, grass_settings_, wind_settings_, wind_time_, current_frame_);
     });
     particles_->prepare(world.system<gfx::particle_system>().pool(), current_frame_);
-
-    const bool blobs_seen = shading_parts_.blob_shadows || debug_view_ == debug_view::blob_shadow ||
-        debug_view_ == debug_view::blob_complexity;
-    stats_.timing.light_cull_ms = measure_ms([&] {
-        if (!blobs_seen) {
-            return;
-        }
-        gpu_timer_->begin(cmd, gpu_stage::light_cull);
-
-        light_grid_->set_grid(get_cluster_grid(camera), cluster_settings_.blob_cap);
-        light_grid_->dispatch(
-            cmd,
-            light_sets_[current_frame_],
-            camera.get_view_matrix(),
-            blob_buffer_->get_blobs(),
-            current_frame_
-        );
-
-        gpu_timer_->end(cmd, gpu_stage::light_cull);
-    });
 
     stats_.timing.compute_cull_ms = measure_ms([&] {
         gpu_timer_->begin(cmd, gpu_stage::compute_cull);
@@ -1332,11 +1234,6 @@ auto renderer::create_descriptor_set_layouts() -> void {
         context_->get_device().createDescriptorSetLayout(storage_layout_info),
         "failed to create storage descriptor set layout"
     );
-
-    vacant_descriptor_set_layout_ = vk_must(
-        context_->get_device().createDescriptorSetLayout(vk::DescriptorSetLayoutCreateInfo{}),
-        "failed to create vacant descriptor set layout"
-    );
 }
 
 auto renderer::create_graphics_pipeline() -> void {
@@ -1401,14 +1298,11 @@ auto renderer::create_graphics_pipeline() -> void {
     depth_stencil.depthBoundsTestEnable = vk::False;
     depth_stencil.stencilTestEnable     = vk::False;
 
-    std::array<vk::DescriptorSetLayout, 7> descriptor_set_layouts = {
+    std::array<vk::DescriptorSetLayout, 4> descriptor_set_layouts = {
         uniform_descriptor_set_layout_,
         storage_descriptor_set_layout_,
-        vacant_descriptor_set_layout_,
-        point_lights_descriptor_set_layout_,
         palette_descriptor_set_layout_,
-        occupancy_->get_descriptor_set_layout(),
-        light_map_->get_layout()
+        occupancy_->get_descriptor_set_layout()
     };
 
     vk::PipelineLayoutCreateInfo pipeline_layout_info{};
@@ -1789,18 +1683,6 @@ auto renderer::create_descriptor_pool() -> void {
     );
 }
 
-auto renderer::create_vacant_descriptor_sets() -> void {
-    std::vector layouts(frames_in_flight, vacant_descriptor_set_layout_);
-    vacant_descriptor_sets_ = vk_must(
-        context_->get_device().allocateDescriptorSets({
-            .descriptorPool     = descriptor_pool_,
-            .descriptorSetCount = static_cast<uint32>(frames_in_flight),
-            .pSetLayouts        = layouts.data(),
-        }),
-        "allocate vacant descriptor sets"
-    );
-}
-
 auto renderer::create_descriptor_sets() -> void {
     std::vector layouts(frames_in_flight, uniform_descriptor_set_layout_);
     vk::DescriptorSetAllocateInfo alloc_info{};
@@ -1921,10 +1803,6 @@ auto renderer::cleanup_descriptor_set_layouts() -> void {
     if (storage_descriptor_set_layout_ != nullptr) {
         context_->get_device().destroyDescriptorSetLayout(storage_descriptor_set_layout_);
         storage_descriptor_set_layout_ = nullptr;
-    }
-    if (vacant_descriptor_set_layout_ != nullptr) {
-        context_->get_device().destroyDescriptorSetLayout(vacant_descriptor_set_layout_);
-        vacant_descriptor_set_layout_ = nullptr;
     }
     if (uniform_descriptor_set_layout_ != nullptr) {
         context_->get_device().destroyDescriptorSetLayout(uniform_descriptor_set_layout_);
@@ -2280,7 +2158,6 @@ auto renderer::render_deferred_(
             lighting_sets{
                 .uniform   = descriptor_sets_[current_frame_],
                 .occupancy = occupancy_->get_descriptor_set(current_frame_),
-                .lights    = light_sets_[current_frame_],
                 .light_map = light_map_->get_set(),
             },
             lighting_push{
@@ -2678,40 +2555,14 @@ auto renderer::render_world(
         nullptr
     );
 
-    command_buffers_[current_frame_].bindDescriptorSets(
-        vk::PipelineBindPoint::eGraphics,
-        pipeline_layout_,
-        2,
-        1,
-        &vacant_descriptor_sets_[current_frame_],
-        0,
-        nullptr
-    );
-
-    vk::DescriptorSet point_lights_descriptor_set = light_sets_[current_frame_];
-    command_buffers_[current_frame_].bindDescriptorSets(
-        vk::PipelineBindPoint::eGraphics,
-        pipeline_layout_,
-        3,
-        1,
-        &point_lights_descriptor_set,
-        0,
-        nullptr
-    );
-
     vk::DescriptorSet palette_ds = palette_buffer_->get_descriptor_set();
     command_buffers_[current_frame_].bindDescriptorSets(
-        vk::PipelineBindPoint::eGraphics, pipeline_layout_, 4, 1, &palette_ds, 0, nullptr
+        vk::PipelineBindPoint::eGraphics, pipeline_layout_, 2, 1, &palette_ds, 0, nullptr
     );
 
     const vk::DescriptorSet occupancy_ds = occupancy_->get_descriptor_set(current_frame_);
     command_buffers_[current_frame_].bindDescriptorSets(
-        vk::PipelineBindPoint::eGraphics, pipeline_layout_, 5, occupancy_ds, nullptr
-    );
-
-    const vk::DescriptorSet light_map_ds = light_map_->get_set();
-    command_buffers_[current_frame_].bindDescriptorSets(
-        vk::PipelineBindPoint::eGraphics, pipeline_layout_, 6, light_map_ds, nullptr
+        vk::PipelineBindPoint::eGraphics, pipeline_layout_, 3, occupancy_ds, nullptr
     );
 
     const auto& buffers = combined_buffer_pool_->get_buffers();
@@ -2807,11 +2658,8 @@ auto renderer::render_world(
             current_frame_,
             lit_pass_sets{
                 .uniform   = descriptor_sets_[current_frame_],
-                .vacant    = vacant_descriptor_sets_[current_frame_],
-                .lights    = point_lights_descriptor_set,
                 .palette   = palette_ds,
                 .occupancy = occupancy_ds,
-                .light_map = light_map_ds,
             }
         );
         draw_call_count_ += grass_->get_stats().draws != 0 ? 1U : 0U;
@@ -2821,11 +2669,8 @@ auto renderer::render_world(
             current_frame_,
             lit_pass_sets{
                 .uniform   = descriptor_sets_[current_frame_],
-                .vacant    = vacant_descriptor_sets_[current_frame_],
-                .lights    = point_lights_descriptor_set,
                 .palette   = palette_ds,
                 .occupancy = occupancy_ds,
-                .light_map = light_map_ds,
             }
         );
         draw_call_count_ += particles_->get_stats().instances > 0 ? 1 : 0;
@@ -2896,21 +2741,6 @@ auto renderer::update_uniform_buffer(
     ubo.tonemap_params = tonemap_push_();
 
     ubo.debug_view = static_cast<uint32>(debug_view_);
-
-    ubo.blob_strength = blob_strength_;
-    ubo.blob_dims     = vec4<uint32>{cluster_settings_.blob_cap, blob_buffer_->get_count(), 0, 0};
-
-    const gfx::cluster_grid grid = get_cluster_grid(camera);
-
-    ubo.clusters = cluster_data{
-        .z_scale   = grid.z_scale(),
-        .z_bias    = grid.z_bias(),
-        .tile_size = static_cast<float32>(grid.tile_size),
-        .slices    = static_cast<float32>(grid.slices),
-        .tiles_x   = grid.tiles_x(),
-        .tiles_y   = grid.tiles_y(),
-        .enabled   = cluster_settings_.enabled ? 1u : 0u,
-    };
 
     ubo.fog.color = scene_from_display(fog_settings_.color, tonemap_settings_);
 
@@ -3227,38 +3057,6 @@ auto renderer::cleanup_palette_resources() -> void {
     if (palette_descriptor_set_layout_ != nullptr) {
         context_->get_device().destroyDescriptorSetLayout(palette_descriptor_set_layout_);
         palette_descriptor_set_layout_ = nullptr;
-    }
-}
-
-}  // namespace vw::gfx
-
-namespace vw::gfx {
-
-auto renderer::create_point_lights_descriptor_set_layout() -> void {
-    std::array<vk::DescriptorSetLayoutBinding, 3> bindings{};
-
-    for (uint32 i = 0; i < bindings.size(); ++i) {
-        bindings[i] = {
-            .binding         = i + 1,
-            .descriptorType  = vk::DescriptorType::eStorageBuffer,
-            .descriptorCount = 1,
-            .stageFlags = vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute,
-        };
-    }
-
-    point_lights_descriptor_set_layout_ = vk_must(
-        context_->get_device().createDescriptorSetLayout({
-            .bindingCount = static_cast<uint32>(bindings.size()),
-            .pBindings    = bindings.data(),
-        }),
-        "failed to create point lights descriptor set layout"
-    );
-}
-
-auto renderer::cleanup_point_lights_resources() -> void {
-    if (point_lights_descriptor_set_layout_ != nullptr) {
-        context_->get_device().destroyDescriptorSetLayout(point_lights_descriptor_set_layout_);
-        point_lights_descriptor_set_layout_ = nullptr;
     }
 }
 
