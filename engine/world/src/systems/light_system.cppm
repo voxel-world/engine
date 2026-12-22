@@ -33,11 +33,11 @@ private:
     world* world_;
 };
 
-class light_seed_system final {
+class placed_light_system final {
 public:
-    static constexpr std::string_view system_name = "light_seed";
+    static constexpr std::string_view system_name = "placed_light";
 
-    explicit light_seed_system(world& w);
+    explicit placed_light_system(world& w);
 
     auto update(float32 dt) -> void;
 

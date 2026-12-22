@@ -24,7 +24,7 @@ struct ray_settings {
 namespace ray_flags {
 
 inline constexpr uint32 sun       = 1U << 0U;
-inline constexpr uint32 points    = 1U << 1U;
+inline constexpr uint32 surface   = 1U << 1U;
 inline constexpr uint32 raw       = 1U << 2U;
 inline constexpr uint32 fresh     = 1U << 3U;
 inline constexpr uint32 spatial   = 1U << 4U;
@@ -69,7 +69,7 @@ struct voxel_rays_inputs {
     vk::ImageView depth;
     vk::ImageView normal;
     vk::ImageView motion;
-    vk::ImageView points;
+    vk::ImageView surface;
 };
 
 struct voxel_rays_sets {

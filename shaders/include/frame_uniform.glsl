@@ -42,7 +42,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     FogData fog;
     vec4 occupancy_eye;
     ivec4 occupancy_base;
-    vec4 light_grid;
+    vec4 voxel_grid;
     ivec4 sky_window;
     uvec4 shading_skips;
 

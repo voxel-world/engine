@@ -12,14 +12,14 @@ inline constexpr uint32 point_light_capacity    = 256;
 inline constexpr float32 point_light_half_voxel = 0.5F;
 inline constexpr float32 point_light_field_lift = 0.5F;
 
-struct gpu_point_light {
+struct point_light_record {
     vec3f position;
     float32 range = 0.0F;
     vec3f half_size;
     uint32 skip_model = 0;
     float32 weight    = 1.0F;
 
-    auto operator==(const gpu_point_light&) const -> bool = default;
+    auto operator==(const point_light_record&) const -> bool = default;
 };
 
 struct point_light_settings {
@@ -56,7 +56,7 @@ struct point_light_stats {
 
 auto merge_point_lights(
     std::vector<point_light_candidate>& candidates,
-    std::vector<gpu_point_light>& shaped,
+    std::vector<point_light_record>& shaped,
     float32 cell,
     float32 voxel_units,
     std::unordered_map<vec3i, uint32>& cells
@@ -86,7 +86,7 @@ public:
 
     auto update(world_type& world, const spatial::frustum& view, vec3f eye) -> void;
 
-    [[nodiscard]] auto mirror() const -> std::span<const gpu_point_light> {
+    [[nodiscard]] auto records() const -> std::span<const point_light_record> {
         return records_;
     }
 
@@ -103,9 +103,9 @@ public:
     }
 
 private:
-    std::vector<gpu_point_light> records_;
+    std::vector<point_light_record> records_;
     std::vector<point_light_candidate> candidates_;
-    std::vector<gpu_point_light> shaped_;
+    std::vector<point_light_record> shaped_;
     std::vector<uint32> chosen_;
     std::vector<uint64> previous_;
     std::unordered_map<vec3i, uint32> cells_;

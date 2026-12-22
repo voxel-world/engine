@@ -69,7 +69,7 @@ struct uniform_buffer_object {
 
     alignas(16) vec4<int32> occupancy_base{};
 
-    alignas(16) vec4f light_grid;
+    alignas(16) vec4f voxel_grid;
 
     alignas(16) vec4<int32> sky_window{};
 
@@ -98,7 +98,7 @@ static_assert(offsetof(uniform_buffer_object, debug_view) == 320);
 static_assert(offsetof(uniform_buffer_object, fog) == 336);
 static_assert(offsetof(uniform_buffer_object, occupancy_eye) == 368);
 static_assert(offsetof(uniform_buffer_object, occupancy_base) == 384);
-static_assert(offsetof(uniform_buffer_object, light_grid) == 400);
+static_assert(offsetof(uniform_buffer_object, voxel_grid) == 400);
 static_assert(offsetof(uniform_buffer_object, sky_window) == 416);
 static_assert(offsetof(uniform_buffer_object, shading_skips) == 432);
 static_assert(offsetof(uniform_buffer_object, inverse_projection) == 448);

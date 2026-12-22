@@ -182,7 +182,7 @@ public:
     [[nodiscard]] auto get_frame_probe_stats() const -> const frame_probe_stats& {
         return frame_probe_->get_stats();
     }
-    [[nodiscard]] auto get_block_light_settings() -> block_light_settings&;
+    [[nodiscard]] auto get_lamp_light_settings() -> lamp_light_settings&;
 
     auto set_debug_view(debug_view view) -> void;
     [[nodiscard]] auto get_debug_view() const -> debug_view;
@@ -386,7 +386,7 @@ private:
     std::array<image_handle, voxel_rays::history_count> ray_history_targets_{};
     std::array<image_handle, voxel_rays::history_count> ray_depth_targets_{};
     image_handle ray_light_target_;
-    image_handle point_light_target_;
+    image_handle surface_light_target_;
     std::vector<image_handle> shown_targets_;
     buffer_handle mesh_data_;
     buffer_handle draw_lists_;
@@ -497,7 +497,7 @@ private:
     ambient_settings ambient_settings_;
     tonemap_settings tonemap_settings_;
     bloom_settings bloom_settings_;
-    block_light_settings block_light_settings_;
+    lamp_light_settings lamp_light_settings_;
     debug_view debug_view_ = debug_view::off;
     shading_parts shading_parts_{};
     occlusion_settings occlusion_settings_{};

@@ -19,7 +19,7 @@
   x — `sky_curve`, y — `sun_curve`, z — уровень неба у глаза 0…1, `sky_level_around`), `fog` (336;
   32 байта, `static_assert(sizeof(fog_data) == 32)`: после `enabled` — `detail_near`
   и `detail_far`, границы затухания деталей в глубине вида, `float max` — без
-  затухания; `detailFade` в `frame_uniform.glsl`), `light_grid` (400) и `sky_window` (416), затем
+  затухания; `detailFade` в `frame_uniform.glsl`), `voxel_grid` (400) и `sky_window` (416), затем
   `inverse_projection` (448) и `inverse_view` (512), `previous_view_projection` (576),
   `jitter` (640), `wind` (656), `sizeof == 672` под структурой и размеры
   вложенных `directional_light_data` (48) и `corner_shading_data`. Шейдер они не видят: сдвинул поле в C++ — сборка встала, это и
@@ -103,10 +103,10 @@
 | Набор | C++ | GLSL |
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
-| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays` (`eGeneral`, выборка), 7 точечные огни `lighting_inputs::point` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight`, `pointLight` |
+| 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень и AO лучей `lighting_inputs::rays` (`eGeneral`, выборка), 7 точечные огни `lighting_inputs::point` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight`, `surfaceLight` |
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра (`lighting_sets::occupancy`) | `occupancy.glsl` с `OCCUPANCY_SET 2`; `occupancySolid` |
 | 3 | `light_map::get_set` | `skyTable`, `skyAtlas` (`light_field.glsl` с `LIGHT_FIELD_SET 3`) |
-| push | `lighting_push` (32 байта): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — посчитаны ли лучи солнца в этом кадре (бит 0; остальные свободны; `trace_rays_` ↔ `LIGHT_SUN_RAYS`), `extent.w` — накоплена ли доля видимости огней вместе с солнцем (бит 0, `points_denoised` ↔ `POINTS_DENOISED`) и посчитаны ли огни в этом кадре (бит 1, `points_shown` ↔ `POINTS_LIVE`) | `LightingPush` |
+| push | `lighting_push` (32 байта): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — посчитаны ли лучи солнца в этом кадре (бит 0; остальные свободны; `trace_rays_` ↔ `LIGHT_SUN_RAYS`), `extent.w` — накоплена ли доля видимости огней вместе с солнцем (бит 0, `surface_denoised` ↔ `SURFACE_DENOISED`) и посчитаны ли огни в этом кадре (бит 1, `surface_shown` ↔ `SURFACE_LIVE`) | `LightingPush` |
 
 Раскладки наборов 0, 2 и 3 видимы стадии compute.
 
@@ -137,7 +137,7 @@
 | Набор | C++ | GLSL |
 |---|---|---|
 | 0 | кадровый uniform | `UniformBufferObject` |
-| 1 | `voxel_rays::write_sets_`, по набору на слот истории (`sampled_bindings` 9, `storage_bindings` 4): 0 глубина, 1 нормаль, 2 motion (`eShaderReadOnlyOptimal`); 3 сырая тень, 4 прошлая история, 5 прошлая глубина истории, 6 своя история, 7 своя глубина истории, 8 свет огней `point_light_target_` (выборка, `eGeneral`); 9 сырая тень, 10 своя история, 11 своя глубина истории, 12 итог rg8: солнце и доля огней (запись, `eGeneral`); 13 список плиток пространственного фильтра (`tiles_binding`). Канал `g` света огней (`R16G16Sfloat`) — доля видимости плюс `POINT_FACE_STRIDE` × номер грани (`pointFaceOf` в `ray_surface.glsl`), −1 у пикселя без луча; канал `r` — яркость огней без теней | `depthMap` … `pointTraced`, `sunTracedOut` … `denoisedOut` |
+| 1 | `voxel_rays::write_sets_`, по набору на слот истории (`sampled_bindings` 9, `storage_bindings` 4): 0 глубина, 1 нормаль, 2 motion (`eShaderReadOnlyOptimal`); 3 сырая тень, 4 прошлая история, 5 прошлая глубина истории, 6 своя история, 7 своя глубина истории, 8 свет огней `surface_light_target_` (выборка, `eGeneral`); 9 сырая тень, 10 своя история, 11 своя глубина истории, 12 итог rg8: солнце и доля огней (запись, `eGeneral`); 13 список плиток пространственного фильтра (`tiles_binding`). Канал `g` света огней (`R16G16Sfloat`) — доля видимости плюс `POINT_FACE_STRIDE` × номер грани (`pointFaceOf` в `ray_surface.glsl`), −1 у пикселя без луча; канал `r` — яркость огней без теней | `depthMap` … `surfaceTraced`, `sunTracedOut` … `denoisedOut` |
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра | `occupancy.glsl` с `OCCUPANCY_SET 2` |
 | 3 | `model_ray_set::get_set` кадра | `model_rays.glsl` с `MODEL_RAYS_SET 3` (только `sun_rays.comp`) |
 | push | `voxel_rays_push` (48 байт): `extent.xy` — размер кадра, `.z` — номер кадра лучей, `.w` — `ray_flags` (1 солнце, 2 огни, 4 без шумоподавления, 8 история пуста, 16 пространственный фильтр, 32 `sun_idle` — ключевой свет тёмный, луч солнца не пускается, история солнца держится, 64 `sun_fresh` — свет повернулся, история солнца заменяется лучом этого кадра); `light.xyz` — направление на ключевой свет, `.w` — дальность луча солнца в вокселях; `history_frames` — предел длины истории в кадрах | `RayPush` |

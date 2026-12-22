@@ -38,7 +38,7 @@ bool historyHolds(float stored, float marked, float expects, float slack) {
 
 float voxelFootprint(float viewDepth) {
     float span = ubo.proj[3][3] > 0.5 ? 1.0 : viewDepth;
-    return span * ubo.light_grid.w * 2.0 / (abs(ubo.proj[1][1]) * float(push.extent.y));
+    return span * ubo.voxel_grid.w * 2.0 / (abs(ubo.proj[1][1]) * float(push.extent.y));
 }
 
 struct Plane {
@@ -55,7 +55,7 @@ struct Plane {
 Plane planeOf(ivec2 pixel, float marked, vec3 worldNormal) {
     float viewDepth = abs(marked);
     float footprint = voxelFootprint(viewDepth);
-    float slack     = ((footprint * PLANE_SLACK) + PLANE_FLOOR) / ubo.light_grid.w;
+    float slack     = ((footprint * PLANE_SLACK) + PLANE_FLOOR) / ubo.voxel_grid.w;
     vec3 normal     = mat3(ubo.view) * worldNormal;
 
     vec2 ndc   = (((vec2(pixel) + 0.5) / vec2(push.extent.xy)) * 2.0 - 1.0) - ubo.jitter.xy;

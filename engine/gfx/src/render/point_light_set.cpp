@@ -59,7 +59,7 @@ auto point_light_sphere_visible(
 
 auto merge_point_lights(
     std::vector<point_light_candidate>& candidates,
-    std::vector<gpu_point_light>& shaped,
+    std::vector<point_light_record>& shaped,
     float32 cell,
     float32 voxel_units,
     std::unordered_map<vec3i, uint32>& cells
@@ -70,7 +70,7 @@ auto merge_point_lights(
 
     cells.clear();
     std::vector<point_light_candidate> kept;
-    std::vector<gpu_point_light> kept_shaped;
+    std::vector<point_light_record> kept_shaped;
     std::vector<vec3f> lows;
     std::vector<vec3f> highs;
     std::vector<float32> powers;
@@ -81,7 +81,7 @@ auto merge_point_lights(
     powers.reserve(candidates.size());
     for (uint32 index = 0; index < candidates.size(); ++index) {
         const point_light_candidate& light = candidates[index];
-        const gpu_point_light& drawn       = shaped[index];
+        const point_light_record& drawn    = shaped[index];
         const vec3i home                   = math::floor_to_int(drawn.position / cell);
         const vec3f low                    = drawn.position - drawn.half_size;
         const vec3f high                   = drawn.position + drawn.half_size;
@@ -111,9 +111,9 @@ auto merge_point_lights(
         return 0;
     }
     for (uint32 index = 0; index < kept.size(); ++index) {
-        gpu_point_light& drawn = kept_shaped[index];
-        drawn.position         = (lows[index] + highs[index]) * 0.5F;
-        drawn.half_size        = (highs[index] - lows[index]) * 0.5F;
+        point_light_record& drawn = kept_shaped[index];
+        drawn.position            = (lows[index] + highs[index]) * 0.5F;
+        drawn.half_size           = (highs[index] - lows[index]) * 0.5F;
         drawn.weight =
             drawn.range > 0.0F ? powers[index] / (drawn.range * drawn.range) : drawn.weight;
         kept[index].position = drawn.position * voxel_units;

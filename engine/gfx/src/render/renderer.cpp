@@ -212,16 +212,16 @@ auto renderer::bind_lighting_inputs_() -> void {
             .depth   = depth_image_view_,
             .lit     = lit_.view,
             .rays    = rays_->light().view,
-            .point   = surface_light_->light().view,
+            .surface = surface_light_->light().view,
         }
     );
     surface_light_->bind_inputs(depth_image_view_, gbuffer_->normal().view);
     rays_->bind_inputs(
         voxel_rays_inputs{
-            .depth  = depth_image_view_,
-            .normal = gbuffer_->normal().view,
-            .motion = gbuffer_->motion().view,
-            .points = surface_light_->light().view,
+            .depth   = depth_image_view_,
+            .normal  = gbuffer_->normal().view,
+            .motion  = gbuffer_->motion().view,
+            .surface = surface_light_->light().view,
         }
     );
     taa_->bind_inputs(
@@ -472,8 +472,8 @@ auto renderer::tonemap_push_() const -> vec4f {
     return {tonemap_settings_.exposure, std::max(tonemap_settings_.white_point, 0.01f), 0.0f, 0.0f};
 }
 
-auto renderer::get_block_light_settings() -> block_light_settings& {
-    return block_light_settings_;
+auto renderer::get_lamp_light_settings() -> lamp_light_settings& {
+    return lamp_light_settings_;
 }
 
 auto renderer::get_gbuffer_extent() const -> vec2<uint32> {
@@ -748,7 +748,7 @@ auto renderer::render(
         point_light_set_->update(world, camera.get_frustum(), camera.get_position());
         const vec3f light_base{occupancy_->centre_chunk() * occupancy_clipmap_layout::chunk_voxels};
         model_ray_lights_.clear();
-        for (const gpu_point_light& light : point_light_set_->mirror()) {
+        for (const point_light_record& light : point_light_set_->records()) {
             model_ray_lights_.push_back({
                 .centre = light.position - light_base,
                 .radius =
@@ -2136,16 +2136,16 @@ auto renderer::render_deferred_(
         cmd.endRendering();
     });
 
-    constexpr uint32 points_denoised = 1U << 0U;
-    constexpr uint32 points_shown    = 1U << 1U;
-    const bool points_live           = light_surfaces_(world, camera.get_position());
-    const uint32 traced              = trace_rays_(points_live);
-    const uint32 point_bits =
-        points_live ? points_shown | (traced != 0 ? points_denoised : 0U) : 0U;
+    constexpr uint32 surface_denoised = 1U << 0U;
+    constexpr uint32 surface_shown    = 1U << 1U;
+    const bool surface_live           = light_surfaces_(world, camera.get_position());
+    const uint32 traced               = trace_rays_(surface_live);
+    const uint32 surface_bits =
+        surface_live ? surface_shown | (traced != 0 ? surface_denoised : 0U) : 0U;
 
     const std::array lit{
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_read},
-        image_use{.image = point_light_target_, .how = accesses::compute_storage_read},
+        image_use{.image = surface_light_target_, .how = accesses::compute_storage_read},
         image_use{.image = depth_target_, .how = accesses::compute_sampled},
         image_use{.image = albedo_target_, .how = accesses::compute_sampled},
         image_use{.image = normal_target_, .how = accesses::compute_sampled},
@@ -2168,7 +2168,7 @@ auto renderer::render_deferred_(
                     render_extent_.width,
                     render_extent_.height,
                     traced,
-                    point_bits,
+                    surface_bits,
                 },
             }
         );
@@ -2184,7 +2184,7 @@ auto renderer::light_surfaces_(
         surface_light_->gather(
             world,
             catalog_->materials.emission(),
-            point_light_set_->mirror(),
+            point_light_set_->records(),
             (eye - vec3f{grid.x, grid.y, grid.z}) * grid.w,
             current_frame_
         );
@@ -2196,7 +2196,7 @@ auto renderer::light_surfaces_(
         image_use{.image = depth_target_, .how = accesses::compute_sampled},
         image_use{.image = normal_target_, .how = accesses::compute_sampled},
         image_use{
-            .image = point_light_target_, .how = accesses::compute_storage_write, .discards = true
+            .image = surface_light_target_, .how = accesses::compute_storage_write, .discards = true
         },
     };
     auto cmd = command_buffers_[current_frame_];
@@ -2259,7 +2259,7 @@ auto renderer::trace_rays_(
 
     constexpr uint32 light_sun_rays = 1U << 0U;
     if (points) {
-        push.extent.w |= ray_flags::points;
+        push.extent.w |= ray_flags::surface;
     }
 
     rays_->advance();
@@ -2291,7 +2291,7 @@ auto renderer::trace_rays_(
         image_use{.image = ray_history_targets_[written], .how = accesses::compute_storage_write},
         image_use{.image = ray_depth_targets_[written], .how = accesses::compute_storage_write},
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_write},
-        image_use{.image = point_light_target_, .how = accesses::compute_storage_read},
+        image_use{.image = surface_light_target_, .how = accesses::compute_storage_read},
     };
     const std::array settled{
         image_use{.image = depth_target_, .how = accesses::compute_sampled},
@@ -2303,7 +2303,7 @@ auto renderer::trace_rays_(
         image_use{.image = ray_history_targets_[written], .how = accesses::compute_storage_read},
         image_use{.image = ray_depth_targets_[written], .how = accesses::compute_storage_read},
         image_use{.image = ray_light_target_, .how = accesses::compute_storage_write},
-        image_use{.image = point_light_target_, .how = accesses::compute_storage_read},
+        image_use{.image = surface_light_target_, .how = accesses::compute_storage_read},
     };
 
     graph_.run(cmd, frame_pass{.name = "ray_accumulate", .images = gathered}, [&] {
@@ -2497,7 +2497,7 @@ auto renderer::track_frame_resources_() -> void {
     }
     ray_light_target_ = graph_.add_image(rays_->light().image, vk::ImageAspectFlagBits::eColor);
     if (surface_light_ != nullptr) {
-        point_light_target_ =
+        surface_light_target_ =
             graph_.add_image(surface_light_->light().image, vk::ImageAspectFlagBits::eColor);
     }
     for (uint32 slot = 0; slot < temporal_aa::history_count; ++slot) {
@@ -2728,10 +2728,10 @@ auto renderer::update_uniform_buffer(
         ambient_settings_.cave_reach
     };
 
-    const vec3f lamp = block_light_settings_.color * block_light_settings_.intensity;
+    const vec3f lamp = lamp_light_settings_.color * lamp_light_settings_.intensity;
     ubo.lamp_params  = vec4f{lamp.x, lamp.y, lamp.z, 0.0f};
 
-    ubo.glow_params = vec4f{block_light_settings_.glow, 0.0f, 0.0f, 0.0f};
+    ubo.glow_params = vec4f{lamp_light_settings_.glow, 0.0f, 0.0f, 0.0f};
 
     ubo.tonemap_params = tonemap_push_();
 
@@ -2760,7 +2760,7 @@ auto renderer::update_uniform_buffer(
         0.0f,
     };
 
-    ubo.light_grid         = voxel_grid;
+    ubo.voxel_grid         = voxel_grid;
     const vec3i sky_window = light_map_->window_origin();
     ubo.sky_window         = vec4<int32>{sky_window.x, sky_window.y, sky_window.z, 0};
     ubo.fog.near_distance  = fog_settings_.near_distance;

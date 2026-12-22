@@ -1,4 +1,4 @@
-export module vw.world:light.seeds;
+export module vw.world:light.placed_lights;
 
 import std;
 
@@ -7,16 +7,16 @@ import :ecs.entity;
 
 export namespace vw::ecs {
 
-struct light_seed {
+struct placed_light {
     vec3i at{};
     uint8 level = 0;
 };
 
-class light_seeds {
+class placed_lights {
 public:
-    auto place(entity owner, std::optional<light_seed> seed) -> void;
+    auto place(entity owner, std::optional<placed_light> light) -> void;
 
-    auto collect(vec2i column, std::vector<light_seed>& out) const -> void;
+    auto collect(vec2i column, std::vector<placed_light>& out) const -> void;
 
     [[nodiscard]] auto size() const -> uint32 {
         return static_cast<uint32>(by_owner_.size());
@@ -25,7 +25,7 @@ public:
 private:
     struct entry {
         entity owner;
-        light_seed seed;
+        placed_light light;
     };
 
     struct owner_hash {
@@ -36,12 +36,12 @@ private:
         }
     };
 
-    auto drop_(entity owner, const light_seed& seed) -> void;
+    auto drop_(entity owner, const placed_light& light) -> void;
 
-    std::unordered_map<entity, light_seed, owner_hash> by_owner_;
+    std::unordered_map<entity, placed_light, owner_hash> by_owner_;
     std::unordered_map<vec2i, std::vector<entry>> by_column_;
 };
 
-[[nodiscard]] auto light_seed_column(vec3i voxel) -> vec2i;
+[[nodiscard]] auto placed_light_column(vec3i voxel) -> vec2i;
 
 }  // namespace vw::ecs

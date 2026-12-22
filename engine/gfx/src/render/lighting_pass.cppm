@@ -41,7 +41,7 @@ struct lighting_inputs {
     vk::ImageView depth;
     vk::ImageView lit;
     vk::ImageView rays;
-    vk::ImageView point;
+    vk::ImageView surface;
 };
 
 class lighting_pass final {

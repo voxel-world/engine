@@ -203,7 +203,7 @@ public:
     auto gather(
         ecs::world& world,
         const material_levels& emission,
-        std::span<const gpu_point_light> carried,
+        std::span<const point_light_record> carried,
         vec3f eye_voxels,
         uint32 frame_slot
     ) -> void;
@@ -257,7 +257,7 @@ private:
     std::unordered_map<vec3i, uint64> around_;
     std::vector<gpu_surface_emitter*> joined_;
     std::vector<::vw::content::emitting_voxel> found_;
-    std::vector<ecs::light_seed> seeds_;
+    std::vector<ecs::placed_light> placed_;
     std::vector<gpu_surface_emitter> gathered_;
     std::vector<gpu_surface_emitter> before_;
     surface_light_change changed_;

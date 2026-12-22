@@ -673,7 +673,7 @@ auto surface_light::bind_inputs(
 auto surface_light::gather(
     ecs::world& world,
     const material_levels& emission,
-    std::span<const gpu_point_light> carried,
+    std::span<const point_light_record> carried,
     vec3f eye_voxels,
     uint32 frame_slot
 ) -> void {
@@ -688,12 +688,12 @@ auto surface_light::gather(
         const vec3i centre   = math::floor_to_int(eye_voxels / static_cast<float32>(side));
         for (int32 z = -chunks_across; z <= chunks_across; ++z) {
             for (int32 x = -chunks_across; x <= chunks_across; ++x) {
-                seeds_.clear();
-                system.get_light_seeds().collect({centre.x + x, centre.z + z}, seeds_);
-                for (const ecs::light_seed& seed : seeds_) {
+                placed_.clear();
+                system.get_placed_lights().collect({centre.x + x, centre.z + z}, placed_);
+                for (const ecs::placed_light& light : placed_) {
                     gathered_.push_back({
-                        .position  = vec3f{seed.at} + vec3f{0.5F},
-                        .range     = static_cast<float32>(seed.level),
+                        .position  = vec3f{light.at} + vec3f{0.5F},
+                        .range     = static_cast<float32>(light.level),
                         .half_size = vec3f{0.5F},
                         .kind      = surface_emitter_kind::placed,
                     });

@@ -28,7 +28,7 @@ VoxelRay voxelRayFrom(vec3 voxels, vec3 normal, float eyeDistance, uint rayFlags
     vec3 at     = voxels;
     bool sways  = (rayFlags & RAY_SWAYS) != 0u;
     if (sways) {
-        at -= leafSwayInGrid(voxels, ubo.light_grid.xyz, ubo.light_grid.w, ubo.wind);
+        at -= leafSwayInGrid(voxels, ubo.voxel_grid.xyz, ubo.voxel_grid.w, ubo.wind);
     }
     if ((rayFlags & RAY_OFF_GRID) == 0u && abs(normal[axis]) > VOXEL_RAY_AXIAL) {
         float plane = round(at[axis]);
@@ -89,7 +89,7 @@ OccupancyHit marchSwayingOccupancy(ivec3 baseChunk, vec3 origin, vec3 direction,
                 if (cell != swayCell) {
                     swayCell     = cell;
                     vec3 centre  = vec3((cell << VOXEL_RAY_SWAY_CELL) - baseVoxel) + 2.0;
-                    shift        = leafSwayNear(centre, ubo.light_grid.xyz, ubo.light_grid.w, ubo.wind);
+                    shift        = leafSwayNear(centre, ubo.voxel_grid.xyz, ubo.voxel_grid.w, ubo.wind);
                 }
                 start      = at - shift;
                 ivec3 rest = baseVoxel + ivec3(floor(start));

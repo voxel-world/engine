@@ -134,8 +134,8 @@ namespace {
 
 auto voxel_lights(
     std::span<const gfx::point_light_candidate> lights, float32 voxel_units
-) -> std::vector<gfx::gpu_point_light> {
-    std::vector<gfx::gpu_point_light> shaped;
+) -> std::vector<gfx::point_light_record> {
+    std::vector<gfx::point_light_record> shaped;
     for (const auto& light : lights) {
         shaped.push_back({
             .position  = light.position / voxel_units,
@@ -158,7 +158,7 @@ TEST_CASE(
         light_at(3, {1.5F, 1.5F, 1.5F}, 6.0F, 2.0F, true),
         light_at(4, {2.5F, 0.5F, 0.5F}, 8.0F, 1.0F),
     };
-    std::vector<gfx::gpu_point_light> shaped = voxel_lights(lights, 1.0F);
+    std::vector<gfx::point_light_record> shaped = voxel_lights(lights, 1.0F);
     std::unordered_map<vec3i, uint32> cells;
 
     CHECK(gfx::merge_point_lights(lights, shaped, 2.0F, 1.0F, cells) == 2);
@@ -189,7 +189,7 @@ TEST_CASE(
         light_at(1, {0.5F, 0.5F, 0.5F}, 8.0F),
         light_at(2, {1.5F, 0.5F, 0.5F}, 8.0F),
     };
-    std::vector<gfx::gpu_point_light> shaped = voxel_lights(lights, 0.5F);
+    std::vector<gfx::point_light_record> shaped = voxel_lights(lights, 0.5F);
     std::unordered_map<vec3i, uint32> cells;
     CHECK(gfx::merge_point_lights(lights, shaped, 4.0F, 0.5F, cells) == 1);
     CHECK(lights.size() == 1);

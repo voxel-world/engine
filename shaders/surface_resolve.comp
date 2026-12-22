@@ -99,12 +99,12 @@ float shade(ivec2 pixel, RaySurface surface, bool traces) {
     if (traces && whole > 0.0) {
         float seen = 1.0;
         if (count > 0u) {
-            VoxelRay ray = voxelRayFrom(surface.voxels, surface.normal, surface.viewDepth * ubo.light_grid.w,
+            VoxelRay ray = voxelRayFrom(surface.voxels, surface.normal, surface.viewDepth * ubo.voxel_grid.w,
                                         surface.rayFlags);
             float shown  = 0.0;
             float held   = (direct * around.y) + steady;
             float close  = 1.0 - smoothstep(push.tune.w * SURFACE_EXACT_NEAR, push.tune.w,
-                                             surface.viewDepth * ubo.light_grid.w);
+                                             surface.viewDepth * ubo.voxel_grid.w);
             uint done    = 0u;
             for (uint each = 0u; each < count; ++each) {
                 if (((done >> each) & 1u) != 0u) {

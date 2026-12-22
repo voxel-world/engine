@@ -240,7 +240,7 @@ struct shading_parts {
     }
 };
 
-struct block_light_settings {
+struct lamp_light_settings {
     vec3f color{1.0f, 0.86f, 0.62f};
     float32 intensity{1.0f};
 

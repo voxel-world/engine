@@ -28,12 +28,12 @@ const float POINT_UNDECIDED     = 0.02;
 const float FILTER_LEAST        = 0.5;
 const float POINT_RADIUS        = 1.5;
 
-const int SUN_TILE_BORDER = 2;
-const int SUN_TILE_SPAN   = (8 + (2 * SUN_TILE_BORDER)) / 2;
+const int RAY_TILE_BORDER = 2;
+const int RAY_TILE_SPAN   = (8 + (2 * RAY_TILE_BORDER)) / 2;
 const vec3 SUN_OUTSIDE  = vec3(1.0, RAY_SUN_SKIPPED, 0.0);
 
-shared vec3 sunTile[SUN_TILE_SPAN * SUN_TILE_SPAN];
-shared float pointTile[SUN_TILE_SPAN * SUN_TILE_SPAN];
+shared vec3 sunTile[RAY_TILE_SPAN * RAY_TILE_SPAN];
+shared float surfaceTile[RAY_TILE_SPAN * RAY_TILE_SPAN];
 
 bool flagged(uint flag) {
     return (rayFlagsSet() & flag) != 0u;
@@ -53,40 +53,40 @@ void loadTiles() {
     uint index  = gl_LocalInvocationIndex;
     uint count  = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
     bool sun    = flagged(RAYS_SUN) && !flagged(RAYS_SUN_IDLE);
-    bool points = flagged(RAYS_POINTS);
-    for (uint slot = index; slot < uint(SUN_TILE_SPAN * SUN_TILE_SPAN); slot += count) {
-        ivec2 quad  = ivec2(int(slot) % SUN_TILE_SPAN, int(slot) / SUN_TILE_SPAN);
-        ivec2 tap   = groupOrigin() - SUN_TILE_BORDER + (quad * 2) + rayQuadTurn(rayFrame());
+    bool points = flagged(RAYS_SURFACE);
+    for (uint slot = index; slot < uint(RAY_TILE_SPAN * RAY_TILE_SPAN); slot += count) {
+        ivec2 quad  = ivec2(int(slot) % RAY_TILE_SPAN, int(slot) / RAY_TILE_SPAN);
+        ivec2 tap   = groupOrigin() - RAY_TILE_BORDER + (quad * 2) + rayQuadTurn(rayFrame());
         bool inside = all(greaterThanEqual(tap, ivec2(0))) && all(lessThan(uvec2(tap), push.extent.xy));
         if (sun) {
             sunTile[slot] = sunFetched(tap);
         }
         if (points) {
-            pointTile[slot] = inside ? texelFetch(pointTraced, tap, 0).g : -1.0;
+            surfaceTile[slot] = inside ? texelFetch(surfaceTraced, tap, 0).g : -1.0;
         }
     }
     barrier();
 }
 
-ivec2 sunQuadBelow(ivec2 pixel) {
-    return (pixel - groupOrigin() + SUN_TILE_BORDER - rayQuadTurn(rayFrame())) >> 1;
+ivec2 rayQuadBelow(ivec2 pixel) {
+    return (pixel - groupOrigin() + RAY_TILE_BORDER - rayQuadTurn(rayFrame())) >> 1;
 }
 
-ivec2 sunQuadPixel(ivec2 quad) {
-    return groupOrigin() - SUN_TILE_BORDER + (quad * 2) + rayQuadTurn(rayFrame());
+ivec2 rayQuadPixel(ivec2 quad) {
+    return groupOrigin() - RAY_TILE_BORDER + (quad * 2) + rayQuadTurn(rayFrame());
 }
 
 vec3 sunQuad(ivec2 quad) {
-    return sunTile[(quad.y * SUN_TILE_SPAN) + quad.x];
+    return sunTile[(quad.y * RAY_TILE_SPAN) + quad.x];
 }
 
-float pointQuad(ivec2 quad) {
-    return pointTile[(quad.y * SUN_TILE_SPAN) + quad.x];
+float surfaceQuad(ivec2 quad) {
+    return surfaceTile[(quad.y * RAY_TILE_SPAN) + quad.x];
 }
 
-ivec2 sunQuadFirst(ivec2 pixel, int reach) {
+ivec2 rayQuadFirst(ivec2 pixel, int reach) {
     ivec2 odd = (pixel - rayQuadTurn(rayFrame())) & 1;
-    return sunQuadBelow(pixel) - (reach - 1) + (odd * (reach - 1));
+    return rayQuadBelow(pixel) - (reach - 1) + (odd * (reach - 1));
 }
 
 struct PixelReads {
@@ -103,7 +103,7 @@ PixelReads pixelReads(ivec2 pixel) {
 
 vec4 reprojected(ivec2 pixel, RaySurface centre, PixelReads reads, out bool seen) {
     vec2 motion = reads.motion;
-    vec3 world  = (centre.voxels / ubo.light_grid.w) + ubo.light_grid.xyz;
+    vec3 world  = (centre.voxels / ubo.voxel_grid.w) + ubo.voxel_grid.xyz;
     float expects = ubo.proj[3][3] > 0.5 ? centre.viewDepth
                                          : (ubo.previous_view_projection * vec4(world, 1.0)).w;
     float marked  = markedDepth(centre);
@@ -141,8 +141,8 @@ vec2 sunAround(ivec2 pixel, float before) {
     float sum   = 0.0;
     int count   = 0;
     int agree   = 0;
-    ivec2 first = sunQuadFirst(pixel, 2);
-    ivec2 last  = sunQuadBelow(pixel) + 1;
+    ivec2 first = rayQuadFirst(pixel, 2);
+    ivec2 last  = rayQuadBelow(pixel) + 1;
     for (int index = 0; index < 9; ++index) {
         ivec2 quad = first + ivec2(index % 3, index / 3);
         if (any(greaterThan(quad, last))) {
@@ -162,8 +162,8 @@ vec2 sunAround(ivec2 pixel, float before) {
 
 vec4 sunNearby(ivec2 pixel) {
     vec4 near   = vec4(1.0, 0.0, 0.0, 0.0);
-    ivec2 first = sunQuadFirst(pixel, 2);
-    ivec2 last  = sunQuadBelow(pixel) + 1;
+    ivec2 first = rayQuadFirst(pixel, 2);
+    ivec2 last  = rayQuadBelow(pixel) + 1;
     for (int index = 0; index < 9; ++index) {
         ivec2 quad = first + ivec2(index % 3, index / 3);
         if (any(greaterThan(quad, last))) {
@@ -180,7 +180,7 @@ vec4 sunNearby(ivec2 pixel) {
 
 vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
     ivec2 odd   = (pixel - rayQuadTurn(rayFrame())) & 1;
-    ivec2 below = sunQuadBelow(pixel);
+    ivec2 below = rayQuadBelow(pixel);
     ivec2 span  = odd + 1;
     ivec2 taps[4];
     vec2 taken[4];
@@ -190,7 +190,7 @@ vec2 sunFilled(ivec2 pixel, Plane plane, vec3 normal) {
     float high   = 0.0;
     for (int index = 0; index < 4; ++index) {
         ivec2 step   = ivec2(index & 1, index >> 1);
-        taps[index]  = sunQuadPixel(below + step);
+        taps[index]  = rayQuadPixel(below + step);
         bool used    = all(lessThan(step, span));
         taken[index] = used ? sunQuad(below + step).rg : SUN_OUTSIDE.xy;
         if (taken[index].y != RAY_SUN_SKIPPED) {
@@ -240,14 +240,14 @@ struct PointNear {
 PointNear pointNear(ivec2 pixel, uint face) {
     PointNear near = PointNear(1.0, 0.0, 0.0, 0.0);
     ivec2 odd      = (pixel - rayQuadTurn(rayFrame())) & 1;
-    ivec2 first    = sunQuadBelow(pixel);
+    ivec2 first    = rayQuadBelow(pixel);
     ivec2 span     = (odd * 2) + 1;
     for (int index = 0; index < 4; ++index) {
         ivec2 step = ivec2(index & 1, index >> 1);
         if (any(greaterThanEqual(step, span))) {
             continue;
         }
-        float ratio = pointUnpacked(pointQuad(first + step), face);
+        float ratio = pointUnpacked(surfaceQuad(first + step), face);
         if (ratio < 0.0) {
             continue;
         }
@@ -271,7 +271,7 @@ bool settles(float frames, float point) {
     if (flagged(RAYS_RAW)) {
         return false;
     }
-    return (flagged(RAYS_POINTS) && pointUndecided(point) > 0.0) ||
+    return (flagged(RAYS_SURFACE) && pointUndecided(point) > 0.0) ||
            (flagged(RAYS_SUN) && unsettledFor(frames) >= FILTER_LEAST);
 }
 
@@ -319,10 +319,10 @@ bool accumulate(ivec2 pixel, RaySurface centre, PixelReads reads) {
     float sun      = seen ? (sunKept ? history.r : mix(sunBefore, sunTaken, sunShare)) : sunNow.x;
 
     float point = 1.0;
-    if (flagged(RAYS_POINTS)) {
+    if (flagged(RAYS_SURFACE)) {
         uint face        = pointFaceOf(centre.normal, centre.rayFlags);
         bool tracedHere  = all(equal((pixel - rayQuadTurn(rayFrame())) & 1, ivec2(0)));
-        float pointNow   = tracedHere ? pointUnpacked(pointQuad(sunQuadBelow(pixel)), face) : -1.0;
+        float pointNow   = tracedHere ? pointUnpacked(surfaceQuad(rayQuadBelow(pixel)), face) : -1.0;
         PointNear near   = pointNear(pixel, face);
         float pointFill  = near.count > 0.0 ? near.sum / near.count : -1.0;
         float pointTaken = pointNow >= 0.0 ? pointNow : pointFill;
@@ -391,7 +391,7 @@ void settle(ivec2 pixel) {
                                        (0.6180339887 * float(rayFrame() & 255u)));
 
     float sun   = flagged(RAYS_SUN) ? filtered(pixel, plane, own.r, unsettled, turn, 0) : 1.0;
-    float point = flagged(RAYS_POINTS)
+    float point = flagged(RAYS_SURFACE)
                       ? filtered(pixel, plane, own.g, (POINT_RADIUS + unsettled) * pointUndecided(own.g), turn, 1)
                       : own.g;
     imageStore(denoisedOut, pixel, vec4(sun, point, 0.0, 0.0));
