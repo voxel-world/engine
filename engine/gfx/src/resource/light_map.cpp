@@ -123,7 +123,7 @@ auto sky_level_around(
         if (held.valid() && !held.voxel_at(local).is_empty()) {
             return std::nullopt;
         }
-        const auto* field = volume->light(::vw::content::light_channel::sky);
+        const auto* field = volume->light();
         return field != nullptr ? field->level_at(local) : light_field::max_level;
     });
 }
@@ -133,11 +133,9 @@ light_map::light_map(
 )
     : context_{&context}, descriptor_pool_{descriptor_pool} {
     slots_.resize(static_cast<std::size_t>(slot_count));
-    for (images& held : images_of_) {
-        held.free_pages.reserve(atlas_pages);
-        for (uint32 page = atlas_pages; page > 0; --page) {
-            held.free_pages.push_back(static_cast<uint16>(page - 1));
-        }
+    images_.free_pages.reserve(atlas_pages);
+    for (uint32 page = atlas_pages; page > 0; --page) {
+        images_.free_pages.push_back(static_cast<uint16>(page - 1));
     }
 
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
@@ -150,7 +148,7 @@ light_map::light_map(
         staged_[frame] = static_cast<std::byte*>(staging_[frame]->map());
     }
 
-    stats_.page_limit = atlas_pages * static_cast<uint32>(channels);
+    stats_.page_limit = atlas_pages;
 
     create_images_();
     create_set_();
@@ -164,20 +162,12 @@ light_map::~light_map() {
     device.destroySampler(blend_sampler_);
     device.destroySampler(sampler_);
 
-    for (images& held : images_of_) {
-        device.destroyImageView(held.atlas_view);
-        device.destroyImage(held.atlas);
-        device.freeMemory(held.atlas_memory);
-        device.destroyImageView(held.table_view);
-        device.destroyImage(held.table);
-        device.freeMemory(held.table_memory);
-    }
-}
-
-auto light_map::open_level(
-    channel lit
-) -> uint8 {
-    return lit == channel::sky ? ::vw::content::light_field::max_level : uint8{0};
+    device.destroyImageView(images_.atlas_view);
+    device.destroyImage(images_.atlas);
+    device.freeMemory(images_.atlas_memory);
+    device.destroyImageView(images_.table_view);
+    device.destroyImage(images_.table);
+    device.freeMemory(images_.table_memory);
 }
 
 auto light_map::create_images_() -> void {
@@ -227,26 +217,24 @@ auto light_map::create_images_() -> void {
         };
 
     const auto side = static_cast<uint32>(table_side);
-    for (images& held : images_of_) {
-        make(
-            vk::Extent3D{side, side, side},
-            vk::Format::eR16Uint,
-            held.table,
-            held.table_memory,
-            held.table_view
-        );
-        make(
-            vk::Extent3D{
-                atlas_pages_x * static_cast<uint32>(page),
-                atlas_pages_y * static_cast<uint32>(page),
-                atlas_pages_z * static_cast<uint32>(page)
-            },
-            vk::Format::eR8Unorm,
-            held.atlas,
-            held.atlas_memory,
-            held.atlas_view
-        );
-    }
+    make(
+        vk::Extent3D{side, side, side},
+        vk::Format::eR16Uint,
+        images_.table,
+        images_.table_memory,
+        images_.table_view
+    );
+    make(
+        vk::Extent3D{
+            atlas_pages_x * static_cast<uint32>(page),
+            atlas_pages_y * static_cast<uint32>(page),
+            atlas_pages_z * static_cast<uint32>(page)
+        },
+        vk::Format::eR8Unorm,
+        images_.atlas,
+        images_.atlas_memory,
+        images_.atlas_view
+    );
 }
 
 auto light_map::create_set_() -> void {
@@ -291,20 +279,11 @@ auto light_map::create_set_() -> void {
         "allocate light map set"
     )[0];
 
-    std::array<vk::DescriptorImageInfo, sampled_bindings> views{};
-    for (std::size_t lit = 0; lit < channels; ++lit) {
-        const images& held = images_of_[lit];
-        views[2 * lit]     = vk::DescriptorImageInfo{
-                .sampler     = sampler_,
-                .imageView   = held.table_view,
-                .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
-        };
-        views[(2 * lit) + 1] = vk::DescriptorImageInfo{
-            .sampler     = blend_sampler_,
-            .imageView   = held.atlas_view,
-            .imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal
-        };
-    }
+    constexpr auto read_only = vk::ImageLayout::eShaderReadOnlyOptimal;
+    const std::array<vk::DescriptorImageInfo, sampled_bindings> views{{
+        {sampler_, images_.table_view, read_only},
+        {blend_sampler_, images_.atlas_view, read_only},
+    }};
 
     std::array<vk::WriteDescriptorSet, sampled_bindings> writes{};
     for (uint32 binding = 0; binding < writes.size(); ++binding) {
@@ -358,16 +337,14 @@ auto light_map::refresh_(
     slot& held        = slots_[static_cast<std::size_t>(index)];
     const vec3i chunk = chunk_at(index, origin_);
 
-    held_kind kind = held_kind::unknown;
-    std::array<const light_field*, channels> fields{};
+    held_kind kind           = held_kind::unknown;
+    const light_field* field = nullptr;
     if (grid != nullptr) {
         if (const auto* placed = grid->find_chunk(chunk); placed != nullptr) {
             const auto& volume = placed->get_volume();
             if (volume != nullptr && volume->is_lit()) {
-                for (std::size_t lit = 0; lit < channels; ++lit) {
-                    fields[lit] = volume->light(static_cast<channel>(lit));
-                }
-                kind = held_kind::field;
+                field = volume->light();
+                kind  = held_kind::field;
             }
         } else if (const auto levels = grid->column_levels({chunk.x, chunk.z});
                    !levels.empty() && chunk.y > levels.back()) {
@@ -375,53 +352,31 @@ auto light_map::refresh_(
         }
     }
 
-    std::array<uint64, channels> revisions{};
-    for (std::size_t lit = 0; lit < channels; ++lit) {
-        revisions[lit] = fields[lit] != nullptr ? fields[lit]->revision() : 0;
-    }
-
-    const bool moved  = held.chunk != chunk || held.kind != kind;
-    std::size_t bytes = 0;
-    for (std::size_t lit = 0; lit < channels; ++lit) {
-        if (!moved && held.lit[lit].revision == revisions[lit]) {
-            continue;
-        }
-        const std::size_t mixed =
-            fields[lit] != nullptr ? static_cast<std::size_t>(fields[lit]->mixed_pages()) : 0;
-        bytes += table_bytes + (mixed * atlas_page_bytes);
-    }
-    if (bytes == 0) {
+    const uint64 revision = field != nullptr ? field->revision() : 0;
+    if (held.chunk == chunk && held.kind == kind && held.revision == revision) {
         return true;
     }
+    const std::size_t mixed = field != nullptr ? static_cast<std::size_t>(field->mixed_pages()) : 0;
+    const std::size_t bytes = table_bytes + (mixed * atlas_page_bytes);
     if (staged_used_ + bytes > staged_size ||
         (staged_used_ > 0 && staged_used_ + bytes > upload_budget)) {
         return false;
     }
 
-    held.chunk = chunk;
-    held.kind  = kind;
-    for (std::size_t lit = 0; lit < channels; ++lit) {
-        if (!moved && held.lit[lit].revision == revisions[lit]) {
-            continue;
-        }
-        held.lit[lit].revision = revisions[lit];
-        upload_channel_(static_cast<channel>(lit), kind, fields[lit], chunk, held.lit[lit]);
-    }
+    held.chunk    = chunk;
+    held.kind     = kind;
+    held.revision = revision;
+    upload_(held, field);
     ++stats_.uploaded;
     return true;
 }
 
-auto light_map::upload_channel_(
-    channel lit,
-    held_kind kind,
-    const ::vw::content::light_field* field,
-    vec3i chunk,
-    held_channel& held
+auto light_map::upload_(
+    slot& held, const ::vw::content::light_field* field
 ) -> void {
     using ::vw::content::light_field;
 
-    images& target = images_(lit);
-    target.free_pages.insert(target.free_pages.end(), held.pages.begin(), held.pages.end());
+    images_.free_pages.insert(images_.free_pages.end(), held.pages.begin(), held.pages.end());
     held.pages.clear();
 
     const auto table_at = *stage_(table_bytes);
@@ -431,10 +386,10 @@ auto light_map::upload_channel_(
 
     const auto uniform = [&](uint16 entry) { std::fill_n(table, light_field::page_count, entry); };
 
-    if (kind == held_kind::unknown) {
+    if (held.kind == held_kind::unknown) {
         uniform(unknown_entry);
-    } else if (kind == held_kind::open) {
-        uniform(open_level(lit));
+    } else if (held.kind == held_kind::open) {
+        uniform(light_field::max_level);
     } else {
         for (int32 page_index = 0; page_index < light_field::page_count; ++page_index) {
             const uint16 entry = field->page_entry(page_index);
@@ -442,31 +397,31 @@ auto light_map::upload_channel_(
                 table[page_index] = static_cast<uint16>(entry >> 1);
                 continue;
             }
-            if (target.free_pages.empty()) {
+            if (images_.free_pages.empty()) {
                 table[page_index] = unknown_entry;
                 ++stats_.overflowed;
                 continue;
             }
 
-            const uint16 atlas_page = target.free_pages.back();
-            target.free_pages.pop_back();
+            const uint16 atlas_page = images_.free_pages.back();
+            images_.free_pages.pop_back();
             held.pages.push_back(atlas_page);
             table[page_index] = static_cast<uint16>(first_page + atlas_page);
 
             const auto at = *stage_(atlas_page_bytes);
             pack_page(pending_target_ + at, field->mixed_page(entry));
-            target.atlas_copies.push_back({.offset = at, .at = atlas_corner(atlas_page)});
+            images_.atlas_copies.push_back({.offset = at, .at = atlas_corner(atlas_page)});
         }
     }
 
     std::memcpy(pending_target_ + table_at, table, table_bytes);
     constexpr int32 mask = window_chunks - 1;
-    target.table_copies.push_back({
+    images_.table_copies.push_back({
         .offset = table_at,
         .at     = vec3i{
-            (chunk.x & mask) * chunk_pages,
-            (chunk.y & mask) * chunk_pages,
-            (chunk.z & mask) * chunk_pages
+            (held.chunk.x & mask) * chunk_pages,
+            (held.chunk.y & mask) * chunk_pages,
+            (held.chunk.z & mask) * chunk_pages
         },
     });
 }
@@ -476,10 +431,8 @@ auto light_map::update(
 ) -> void {
     staged_used_    = 0;
     pending_target_ = staged_[frame];
-    for (images& held : images_of_) {
-        held.table_copies.clear();
-        held.atlas_copies.clear();
-    }
+    images_.table_copies.clear();
+    images_.atlas_copies.clear();
     stats_.uploaded = 0;
 
     const vec3i previous = origin_;
@@ -515,10 +468,7 @@ auto light_map::update(
     }
     stats_.chunks     = static_cast<uint32>(slot_count);
     stats_.lit_chunks = lit;
-    stats_.pages      = 0;
-    for (const images& held : images_of_) {
-        stats_.pages += atlas_pages - static_cast<uint32>(held.free_pages.size());
-    }
+    stats_.pages      = atlas_pages - static_cast<uint32>(images_.free_pages.size());
     stats_.uploaded_all += stats_.uploaded;
 }
 
@@ -547,18 +497,10 @@ auto light_map::record_uploads(
         };
 
     const auto each_image = [&](auto&& make) {
-        std::vector<vk::ImageMemoryBarrier> barriers;
-        barriers.reserve(2 * channels);
-        for (const images& held : images_of_) {
-            barriers.push_back(make(held.table));
-            barriers.push_back(make(held.atlas));
-        }
-        return barriers;
+        return std::array{make(images_.table), make(images_.atlas)};
     };
 
-    const bool any_copies = std::ranges::any_of(images_of_, [](const images& held) -> bool {
-        return !held.table_copies.empty();
-    });
+    const bool any_copies = !images_.table_copies.empty();
 
     if (!cleared_) {
         cleared_            = true;
@@ -581,17 +523,15 @@ auto light_map::record_uploads(
         );
         vk::ClearColorValue unknown{};
         unknown.uint32[0] = unknown_entry;
-        for (const images& held : images_of_) {
-            cmd.clearColorImage(
-                held.table, vk::ImageLayout::eTransferDstOptimal, unknown, whole_image()
-            );
-            cmd.clearColorImage(
-                held.atlas,
-                vk::ImageLayout::eTransferDstOptimal,
-                vk::ClearColorValue{std::array<float32, 4>{0.0F, 0.0F, 0.0F, 0.0F}},
-                whole_image()
-            );
-        }
+        cmd.clearColorImage(
+            images_.table, vk::ImageLayout::eTransferDstOptimal, unknown, whole_image()
+        );
+        cmd.clearColorImage(
+            images_.atlas,
+            vk::ImageLayout::eTransferDstOptimal,
+            vk::ClearColorValue{std::array<float32, 4>{0.0F, 0.0F, 0.0F, 0.0F}},
+            whole_image()
+        );
         cmd.pipelineBarrier(
             vk::PipelineStageFlagBits::eTransfer,
             vk::PipelineStageFlagBits::eTransfer,
@@ -645,10 +585,8 @@ auto light_map::record_uploads(
             staging_[frame]->get_buffer(), image, vk::ImageLayout::eTransferDstOptimal, copies
         );
     };
-    for (const images& held : images_of_) {
-        copy_into(held.table, held.table_copies);
-        copy_into(held.atlas, held.atlas_copies);
-    }
+    copy_into(images_.table, images_.table_copies);
+    copy_into(images_.atlas, images_.atlas_copies);
 
     const auto to_read = each_image([&](vk::Image image) {
         return barrier(

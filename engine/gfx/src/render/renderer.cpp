@@ -2887,7 +2887,7 @@ auto renderer::update_uniform_buffer(
     };
 
     const vec3f lamp = block_light_settings_.color * block_light_settings_.intensity;
-    ubo.lamp_params  = vec4f{lamp.x, lamp.y, lamp.z, block_light_settings_.curve};
+    ubo.lamp_params  = vec4f{lamp.x, lamp.y, lamp.z, 0.0f};
 
     ubo.glow_params = vec4f{block_light_settings_.glow, 0.0f, 0.0f, 0.0f};
 

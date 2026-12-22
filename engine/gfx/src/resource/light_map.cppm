@@ -31,15 +31,12 @@ struct light_map_stats {
 
 class light_map {
 public:
-    using channel = ::vw::content::light_channel;
-
-    static constexpr std::size_t channels = ::vw::content::light_channel_count;
-    static constexpr int32 window_chunks  = 16;
-    static constexpr int32 chunk_voxels   = 64;
-    static constexpr int32 page           = ::vw::content::light_field::page;
-    static constexpr int32 chunk_pages    = chunk_voxels / page;
-    static constexpr int32 table_side     = window_chunks * chunk_pages;
-    static constexpr int32 slot_count     = window_chunks * window_chunks * window_chunks;
+    static constexpr int32 window_chunks = 16;
+    static constexpr int32 chunk_voxels  = 64;
+    static constexpr int32 page          = ::vw::content::light_field::page;
+    static constexpr int32 chunk_pages   = chunk_voxels / page;
+    static constexpr int32 table_side    = window_chunks * chunk_pages;
+    static constexpr int32 slot_count    = window_chunks * window_chunks * window_chunks;
 
     static constexpr uint32 atlas_pages_x = 64;
     static constexpr uint32 atlas_pages_y = 32;
@@ -49,7 +46,7 @@ public:
     static constexpr uint16 unknown_entry = 256;
     static constexpr uint16 first_page    = 512;
 
-    static constexpr uint32 sampled_bindings      = 2 * channels;
+    static constexpr uint32 sampled_bindings      = 2;
     static constexpr uint32 checks_per_frame      = 512;
     static constexpr vk::DeviceSize staged_size   = vk::DeviceSize{1} << 20U;
     static constexpr vk::DeviceSize upload_budget = vk::DeviceSize{256} << 10U;
@@ -85,20 +82,15 @@ public:
 
     [[nodiscard]] static auto slot_of(vec3i chunk) -> int32;
     [[nodiscard]] static auto chunk_at(int32 slot, vec3i origin) -> vec3i;
-    [[nodiscard]] static auto open_level(channel lit) -> uint8;
 
 private:
     enum class held_kind : uint8 { none, unknown, open, field };
 
-    struct held_channel {
-        uint64 revision = 0;
-        std::vector<uint16> pages;
-    };
-
     struct slot {
         vec3i chunk{std::numeric_limits<int32>::min()};
-        held_kind kind = held_kind::none;
-        std::array<held_channel, channels> lit;
+        held_kind kind  = held_kind::none;
+        uint64 revision = 0;
+        std::vector<uint16> pages;
     };
 
     struct pending_copy {
@@ -121,25 +113,13 @@ private:
     auto create_images_() -> void;
     auto create_set_() -> void;
     auto refresh_(const ecs::world_grid* grid, int32 index) -> bool;
-    auto upload_channel_(
-        channel lit,
-        held_kind kind,
-        const ::vw::content::light_field* field,
-        vec3i chunk,
-        held_channel& held
-    ) -> void;
+    auto upload_(slot& held, const ::vw::content::light_field* field) -> void;
     [[nodiscard]] auto stage_(std::size_t bytes) -> std::optional<vk::DeviceSize>;
-
-    [[nodiscard]] auto images_(
-        channel lit
-    ) -> images& {
-        return images_of_[static_cast<std::size_t>(lit)];
-    }
 
     vulkan_context* context_;
     vk::DescriptorPool descriptor_pool_;
 
-    std::array<images, channels> images_of_;
+    images images_;
 
     vk::Sampler sampler_            = nullptr;
     vk::Sampler blend_sampler_      = nullptr;

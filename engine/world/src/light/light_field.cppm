@@ -6,10 +6,6 @@ import vw.core;
 
 export namespace vw::content {
 
-enum class light_channel : uint8 { sky, block };
-
-inline constexpr std::size_t light_channel_count = 2;
-
 class light_field {
 public:
     static constexpr int32 side        = voxel_occupancy::side;
@@ -142,7 +138,5 @@ private:
     std::vector<uint16> touched_;
     uint64 revision_ = next_revision_();
 };
-
-using light_fields = std::array<light_field, light_channel_count>;
 
 }  // namespace vw::content

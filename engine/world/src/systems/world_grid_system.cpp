@@ -81,10 +81,8 @@ auto world_grid_system::set_loader(
     columns_.loader   = std::move(loader);
     columns_.reseeded = true;
     if (columns_.loader) {
-        columns_.baker = std::make_unique<light_baker>(
-            columns_.loader->executor(), world_->catalog().materials.emission()
-        );
-        columns_.relight = light_relight{world_->catalog().materials.emission()};
+        columns_.baker   = std::make_unique<light_baker>(columns_.loader->executor());
+        columns_.relight = {};
     }
 }
 
@@ -814,7 +812,7 @@ auto world_grid_system::light_world_(
     follow_light_edits_(layer);
     apply_light_bakes_(layer);
     request_light_bakes_(layer);
-    stats_.light_relit = layer.relight.run(*layer.grid, light_seeds_, light_settings_);
+    stats_.light_relit = layer.relight.run(*layer.grid, light_settings_);
 }
 
 auto world_grid_system::follow_light_edits_(
@@ -842,15 +840,6 @@ auto world_grid_system::follow_light_edits_(
             }
         });
         return;
-    }
-
-    seed_changes_.clear();
-    light_seeds_.take_changes(seed_changes_);
-    for (const vec3i at : seed_changes_) {
-        const vec2i coord = light_seed_column(at);
-        if (!layer.unlit_columns.contains(coord)) {
-            layer.relight.note_cell(at);
-        }
     }
 
     for (const occupancy_change& change : *changes) {
@@ -899,8 +888,6 @@ auto world_grid_system::apply_light_bakes_(
             }
         }
 
-        stale = stale || result->seeds_serial != seeds_serial_(result->coord);
-
         for (const auto& near : result->neighbours) {
             if (stale) {
                 break;
@@ -939,18 +926,6 @@ auto world_grid_system::levels_at_(
 
     const auto levels = layer.grid->column_levels(coord);
     return {levels.begin(), levels.end()};
-}
-
-auto world_grid_system::seeds_serial_(
-    vec2i coord
-) const -> uint64 {
-    uint64 serial = 0;
-    for (int32 dz = -1; dz <= 1; ++dz) {
-        for (int32 dx = -1; dx <= 1; ++dx) {
-            serial += light_seeds_.serial({coord.x + dx, coord.y + dz});
-        }
-    }
-    return serial;
 }
 
 auto world_grid_system::volume_at_(
@@ -1038,16 +1013,6 @@ auto world_grid_system::light_request_(
             job.held.push_back(std::move(taken));
         }
     }
-
-    const vec3i origin{
-        coord.x * light_column::side, bottom * light_column::side, coord.y * light_column::side
-    };
-    for (int32 dz = -1; dz <= 1; ++dz) {
-        for (int32 dx = -1; dx <= 1; ++dx) {
-            light_seeds_.collect({coord.x + dx, coord.y + dz}, origin, job.seeds);
-        }
-    }
-    job.seeds_serial = seeds_serial_(coord);
 
     const auto& middle = job.stacks[4];
     job.revisions.resize(middle.size(), 0);

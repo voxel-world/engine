@@ -8,14 +8,12 @@ import vw.world;
 
 using namespace vw;
 using namespace vw::ecs;
-using vw::content::light_channel;
 
 namespace {
 
-constexpr int32 side  = vw::content::voxel_occupancy::side;
-constexpr uint8 full  = light_column::max_level;
-constexpr uint8 sky   = light_column::sky_falloff;
-constexpr uint8 torch = light_column::max_level;
+constexpr int32 side = vw::content::voxel_occupancy::side;
+constexpr uint8 full = light_column::max_level;
+constexpr uint8 sky  = light_column::sky_falloff;
 
 class world_fixture {
 public:
@@ -53,13 +51,6 @@ public:
         fill_solid(0, 0, 0, wide - 1, y, wide - 1);
     }
 
-    auto emit(
-        int32 x, int32 y, int32 z, uint8 level
-    ) -> void {
-        set_solid(x, y, z);
-        emitters_.push_back({.at = {x, y, z}, .level = level});
-    }
-
     [[nodiscard]] auto height() const -> int32 {
         return chunks_ * side;
     }
@@ -83,36 +74,22 @@ public:
             around[static_cast<std::size_t>(i)] = held[static_cast<std::size_t>(i)];
         }
 
-        std::vector<light_seed> seeds;
-        for (const auto& seed : emitters_) {
-            seeds.push_back({.at = seed.at - vec3i{side, 0, side}, .level = seed.level});
-        }
-        return light_column{around, seeds, {}};
+        return light_column{around, {}};
     }
 
-    [[nodiscard]] auto reference(
-        light_channel channel
-    ) const -> std::vector<uint8> {
+    [[nodiscard]] auto reference() const -> std::vector<uint8> {
         const int32 h = height();
         std::vector<uint8> level(
             static_cast<std::size_t>(wide) * wide * static_cast<std::size_t>(h), 0
         );
         std::array<std::vector<std::size_t>, 256> buckets;
 
-        if (channel == light_channel::sky) {
-            for (int32 x = 0; x < wide; ++x) {
-                for (int32 z = 0; z < wide; ++z) {
-                    for (int32 y = h - 1; y >= 0 && !solid_at(x, y, z); --y) {
-                        level[flat(x, y, z)] = full;
-                        buckets[full].push_back(flat(x, y, z));
-                    }
+        for (int32 x = 0; x < wide; ++x) {
+            for (int32 z = 0; z < wide; ++z) {
+                for (int32 y = h - 1; y >= 0 && !solid_at(x, y, z); --y) {
+                    level[flat(x, y, z)] = full;
+                    buckets[full].push_back(flat(x, y, z));
                 }
-            }
-        } else {
-            for (const auto& seed : emitters_) {
-                const auto at = flat(seed.at.x, seed.at.y, seed.at.z);
-                level[at]     = std::max(level[at], seed.level);
-                buckets[seed.level].push_back(at);
             }
         }
 
@@ -144,7 +121,7 @@ public:
                         continue;
                     }
                     const uint8 child =
-                        light_column::carried(channel, static_cast<uint8>(value), step[1] < 0);
+                        light_column::carried(static_cast<uint8>(value), step[1] < 0);
                     const auto to = flat(nx, ny, nz);
                     if (child == 0 || level[to] >= child) {
                         continue;
@@ -174,19 +151,18 @@ private:
     int32 chunks_;
     std::array<int32, 9> heights_{};
     std::vector<vw::content::voxel_occupancy> occupancy_;
-    std::vector<light_seed> emitters_;
 };
 
 auto middle_mismatches(
-    const light_column& light, const world_fixture& fixture, light_channel channel
+    const light_column& light, const world_fixture& fixture
 ) -> int32 {
-    const auto reference = fixture.reference(channel);
+    const auto reference = fixture.reference();
     int32 mismatches     = 0;
     for (int32 y = 0; y < fixture.height(); ++y) {
         for (int32 z = 0; z < side; ++z) {
             for (int32 x = 0; x < side; ++x) {
                 const uint8 want = reference[world_fixture::flat(x + side, y, z + side)];
-                const uint8 got  = light.level_at(channel, x, y, z);
+                const uint8 got  = light.level_at(x, y, z);
                 if (got == want) {
                     continue;
                 }
@@ -214,10 +190,9 @@ TEST_CASE(
     const auto light = fixture.light();
 
     REQUIRE(light.height() == 128);
-    CHECK(light.level_at(light_channel::sky, 32, 41, 32) == full);
-    CHECK(light.level_at(light_channel::sky, 32, 127, 32) == full);
-    CHECK(light.level_at(light_channel::sky, 32, 40, 32) == 0);
-    CHECK(light.level_at(light_channel::block, 32, 41, 32) == 0);
+    CHECK(light.level_at(32, 41, 32) == full);
+    CHECK(light.level_at(32, 127, 32) == full);
+    CHECK(light.level_at(32, 40, 32) == 0);
 }
 
 TEST_CASE(
@@ -228,10 +203,10 @@ TEST_CASE(
     fixture.fill_solid(0, 60, 0, side + 31, 60, world_fixture::wide - 1);
 
     const auto light = fixture.light();
-    CHECK(light.level_at(light_channel::sky, 40, 59, 32) == full);
-    CHECK(light.level_at(light_channel::sky, 31, 59, 32) == full - sky);
-    CHECK(light.level_at(light_channel::sky, 30, 59, 32) == full - (2 * sky));
-    CHECK(middle_mismatches(light, fixture, light_channel::sky) == 0);
+    CHECK(light.level_at(40, 59, 32) == full);
+    CHECK(light.level_at(31, 59, 32) == full - sky);
+    CHECK(light.level_at(30, 59, 32) == full - (2 * sky));
+    CHECK(middle_mismatches(light, fixture) == 0);
 }
 
 TEST_CASE(
@@ -245,200 +220,31 @@ TEST_CASE(
     holed.fill_solid(60, 50, 56, world_fixture::wide - 1, 50, 59);
 
     const auto light = holed.light();
-    CHECK(middle_mismatches(light, holed, light_channel::sky) == 0);
-    CHECK(light.level_at(light_channel::sky, 0, 45, 0) > 0);
+    CHECK(middle_mismatches(light, holed) == 0);
+    CHECK(light.level_at(0, 45, 0) > 0);
 }
 
 TEST_CASE(
-    "a torch lights its room by levels and the voxel keeps its own level", "[light_column]"
-) {
-    world_fixture room{1};
-    room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
-    room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
-    room.emit(side + 20, 15, side + 20, torch);
-
-    const auto light = room.light();
-    CHECK(light.level_at(light_channel::block, 20, 15, 20) == torch);
-    CHECK(light.level_at(light_channel::block, 21, 15, 20) == torch - light_column::block_falloff);
-    CHECK(
-        light.level_at(light_channel::block, 25, 15, 20) ==
-        torch - (5 * light_column::block_falloff)
-    );
-    CHECK(middle_mismatches(light, room, light_channel::block) == 0);
-    CHECK(middle_mismatches(light, room, light_channel::sky) == 0);
-}
-
-TEST_CASE(
-    "a wall keeps torch light out and a door lets it round the corner", "[light_column]"
-) {
-    world_fixture room{1};
-    room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
-    room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
-    room.emit(side + 27, 15, side + 20, torch);
-
-    SECTION("a solid wall") {
-        room.fill_solid(side + 30, 10, 0, side + 30, 20, world_fixture::wide - 1);
-        const auto light = room.light();
-        CHECK(light.level_at(light_channel::block, 29, 15, 20) > 0);
-        CHECK(light.level_at(light_channel::block, 31, 15, 20) == 0);
-        CHECK(middle_mismatches(light, room, light_channel::block) == 0);
-    }
-
-    SECTION("a door along the wall") {
-        room.fill_solid(side + 30, 10, 0, side + 30, 20, side + 20);
-        room.fill_solid(side + 30, 10, side + 22, side + 30, 20, world_fixture::wide - 1);
-        const auto light = room.light();
-        CHECK(light.level_at(light_channel::block, 31, 15, 20) > 0);
-        CHECK(
-            light.level_at(light_channel::block, 31, 15, 20) <
-            light.level_at(light_channel::block, 29, 15, 20)
-        );
-        CHECK(middle_mismatches(light, room, light_channel::block) == 0);
-    }
-}
-
-TEST_CASE(
-    "light from emitters in the neighbour columns crosses into the middle", "[light_column]"
-) {
-    world_fixture room{1};
-    room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
-    room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
-    room.emit(side - 5, 15, side + 10, torch);
-    room.emit(side + side + 30, 15, side + side + 30, 12);
-    room.emit(5, 12, 5, torch);
-
-    const auto light = room.light();
-    CHECK(
-        light.level_at(light_channel::block, 0, 15, 10) == torch - (5 * light_column::block_falloff)
-    );
-    CHECK(middle_mismatches(light, room, light_channel::block) == 0);
-}
-
-TEST_CASE(
-    "neighbour emitters at the edge of their reach still light the middle", "[light_column]"
-) {
-    world_fixture room{1};
-    room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
-    room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
-    room.emit(side - 15, 15, side + 30, torch);
-    room.emit(side - 8, 12, side - 7, torch);
-    room.emit(side + side + 15, 15, side + 50, torch);
-
-    const auto light = room.light();
-    CHECK(light.level_at(light_channel::block, 0, 15, 30) == 1);
-    CHECK(light.level_at(light_channel::block, 0, 12, 0) == 1);
-    CHECK(light.level_at(light_channel::block, side - 1, 15, 50) == 0);
-    CHECK(middle_mismatches(light, room, light_channel::block) == 0);
-}
-
-TEST_CASE(
-    "the shadow of a pillar two voxels wide is never more than two steps deep", "[light_column]"
-) {
-    world_fixture room{1};
-    room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
-    room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
-    room.emit(side + 20, 12, side + 15, torch);
-    room.fill_solid(side + 20, 10, side + 20, side + 21, 20, side + 21);
-
-    const auto light = room.light();
-    const auto at    = [&](int32 x, int32 z) -> int32 {
-        return light.level_at(light_channel::block, x, 10, z);
-    };
-    for (int32 z = 22; z < 26; ++z) {
-        CHECK(at(20, z) == at(19, z) - 1);
-        CHECK(at(21, z) == at(19, z) - 2);
-        CHECK(at(22, z) == at(19, z) - 1);
-    }
-    CHECK(middle_mismatches(light, room, light_channel::block) == 0);
-}
-
-TEST_CASE(
-    "the shadow of a pillar one voxel wide is one step deep", "[light_column]"
-) {
-    world_fixture room{1};
-    room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
-    room.fill_solid(0, 21, 0, world_fixture::wide - 1, side - 1, world_fixture::wide - 1);
-    room.emit(side + 20, 12, side + 15, torch);
-    room.fill_solid(side + 20, 10, side + 20, side + 20, 20, side + 20);
-
-    const auto light = room.light();
-    CHECK(
-        light.level_at(light_channel::block, 20, 10, 22) ==
-        light.level_at(light_channel::block, 21, 10, 22) - 1
-    );
-    CHECK(middle_mismatches(light, room, light_channel::block) == 0);
-}
-
-TEST_CASE(
-    "the air between two emitters one voxel apart is one step below them", "[light_column]"
-) {
-    world_fixture field{1};
-    field.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
-    field.emit(side + 20, 12, side + 20, torch);
-    field.emit(side + 22, 12, side + 20, torch);
-
-    const auto light = field.light();
-    const auto at    = [&](int32 x, int32 y) -> int32 {
-        return light.level_at(light_channel::block, x, y, 20);
-    };
-    CHECK(at(21, 12) == torch - 1);
-    CHECK(at(20, 13) == torch - 1);
-    CHECK(at(21, 13) == torch - 2);
-    CHECK(at(22, 13) == torch - 1);
-    CHECK(middle_mismatches(light, field, light_channel::block) == 0);
-}
-
-TEST_CASE(
-    "a checkerboard of lava never brightens past one emitter", "[light_column]"
-) {
-    world_fixture field{1};
-    field.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
-    for (int32 z = side; z < side + 16; ++z) {
-        for (int32 x = side; x < side + 16; ++x) {
-            if (((x + z) % 2) == 0) {
-                field.emit(x, 10, z, 13);
-            }
-        }
-    }
-
-    const auto light = field.light();
-    uint8 brightest  = 0;
-    for (int32 z = 0; z < 16; ++z) {
-        for (int32 x = 0; x < 16; ++x) {
-            if (((x + z) % 2) != 0) {
-                brightest = std::max(brightest, light.level_at(light_channel::block, x, 10, z));
-            }
-        }
-    }
-    CHECK(brightest == 13 - light_column::block_falloff);
-    CHECK(middle_mismatches(light, field, light_channel::block) == 0);
-}
-
-TEST_CASE(
-    "a baked field agrees with the flood for both channels", "[light_column]"
+    "a baked field agrees with the flood", "[light_column]"
 ) {
     world_fixture room{2};
     room.floor_at(40);
     room.fill_solid(0, 60, 0, world_fixture::wide - 1, 60, side + 40);
-    room.emit(side + 10, 41, side + 10, torch);
 
     const auto light = room.light();
-    for (const light_channel channel : {light_channel::sky, light_channel::block}) {
-        for (int32 chunk = 0; chunk < 2; ++chunk) {
-            const auto field = light.bake(channel, chunk * side);
-            int32 mismatches = 0;
-            for (int32 y = 0; y < side; ++y) {
-                for (int32 z = 0; z < side; ++z) {
-                    for (int32 x = 0; x < side; ++x) {
-                        if (field.level_at(x, y, z) !=
-                            light.level_at(channel, x, (chunk * side) + y, z)) {
-                            ++mismatches;
-                        }
+    for (int32 chunk = 0; chunk < 2; ++chunk) {
+        const auto field = light.bake(chunk * side);
+        int32 mismatches = 0;
+        for (int32 y = 0; y < side; ++y) {
+            for (int32 z = 0; z < side; ++z) {
+                for (int32 x = 0; x < side; ++x) {
+                    if (field.level_at(x, y, z) != light.level_at(x, (chunk * side) + y, z)) {
+                        ++mismatches;
                     }
                 }
             }
-            CHECK(mismatches == 0);
         }
+        CHECK(mismatches == 0);
     }
 }
 
@@ -545,7 +351,7 @@ TEST_CASE(
 
             const auto time_fresh = [&] -> void {
                 const auto from = std::chrono::steady_clock::now();
-                const ecs::light_column fresh{around, {}, {}};
+                const ecs::light_column fresh{around, {}};
                 fresh_ns += static_cast<uint64>(
                     std::chrono::duration_cast<std::chrono::nanoseconds>(
                         std::chrono::steady_clock::now() - from
@@ -559,7 +365,7 @@ TEST_CASE(
             }
 
             const auto held_from = std::chrono::steady_clock::now();
-            ecs::light_column light{around, {}, std::move(scratch)};
+            ecs::light_column light{around, std::move(scratch)};
             const auto flooded = std::chrono::steady_clock::now();
 
             if (scratch_first) {
@@ -573,8 +379,7 @@ TEST_CASE(
 
             for (int32 y_base = 0; y_base < light.height(); y_base +=
                  vw::content::light_field::side) {
-                const vw::content::light_field field =
-                    light.bake(vw::content::light_channel::sky, y_base);
+                const vw::content::light_field field = light.bake(y_base);
 
                 field_bytes += field.bytes();
                 mixed_pages += field.mixed_pages();

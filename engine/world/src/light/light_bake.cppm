@@ -5,7 +5,6 @@ import std;
 import vw.core;
 import vw.world.content;
 import :light.column;
-import :light.seeds;
 import :grid;
 
 export namespace vw::ecs {
@@ -22,17 +21,14 @@ struct light_bake_request {
     std::vector<::vw::content::model_revision> revisions;
     std::vector<light_bake_source> neighbours;
     std::vector<::vw::content::model_snapshot> held;
-    std::vector<light_seed> seeds;
-    uint64 seeds_serial = 0;
 };
 
 struct light_bake_result {
     vec2i coord{};
     int32 bottom = 0;
-    std::vector<::vw::content::light_fields> fields;
+    std::vector<::vw::content::light_field> fields;
     std::vector<::vw::content::model_revision> revisions;
     std::vector<light_bake_source> neighbours;
-    uint64 seeds_serial = 0;
 };
 
 struct light_settings {
@@ -44,7 +40,7 @@ class light_baker {
 public:
     static constexpr uint32 concurrent_bakes = 4;
 
-    light_baker(task_executor& jobs, const material_levels& emission);
+    explicit light_baker(task_executor& jobs);
     ~light_baker();
 
     light_baker(const light_baker&)                    = delete;
@@ -66,8 +62,6 @@ private:
         std::array<std::vector<::vw::content::voxel_occupancy>, 9> held;
         std::array<std::vector<const ::vw::content::voxel_occupancy*>, 9> pointers;
         light_column_scratch flood;
-        std::vector<light_seed> emitters;
-        std::vector<::vw::content::emitting_voxel> found;
     };
 
     struct bake_job {
@@ -76,8 +70,6 @@ private:
         std::array<std::vector<::vw::content::model_view>, 9> stacks;
         std::vector<::vw::content::model_revision> revisions;
         std::vector<light_bake_source> neighbours;
-        std::vector<light_seed> seeds;
-        uint64 seeds_serial = 0;
     };
 
     auto bake_(bake_job& job) -> void;
@@ -92,24 +84,18 @@ private:
     std::unordered_map<vec2i, std::vector<::vw::content::model_snapshot>> held_;
     mutable std::mutex stats_mutex_;
     latency_histogram latency_;
-    material_levels emission_{};
     task_group<bake_job> jobs_;
 };
 
 class light_relight {
 public:
-    light_relight() = default;
-    explicit light_relight(const material_levels& emission);
-
     auto note_cell(vec3i voxel) -> void;
-    auto run(world_grid& grid, const light_seeds& seeds, const light_settings& settings) -> uint32;
+    auto run(world_grid& grid, const light_settings& settings) -> uint32;
     auto clear() -> void;
 
     [[nodiscard]] auto backlog() const -> uint32;
 
 private:
-    using channel = ::vw::content::light_channel;
-
     struct dimming {
         vec3i at{};
         uint8 level = 0;
@@ -121,39 +107,26 @@ private:
         vec3i cursor{};
     };
 
-    struct wave {
-        std::deque<dimming> dimming;
-        std::deque<vec3i> brightening;
-    };
-
     struct place {
         vec3i chunk{std::numeric_limits<int32>::min()};
         ::vw::content::model_view voxels;
-        std::array<::vw::content::light_field*, ::vw::content::light_channel_count> fields{};
-        bool loaded    = false;
-        bool above_top = false;
+        ::vw::content::light_field* field = nullptr;
+        bool loaded                       = false;
+        bool above_top                    = false;
     };
 
     [[nodiscard]] auto place_of_(world_grid& grid, vec3i voxel) -> const place&;
-    [[nodiscard]] auto level_(world_grid& grid, channel lit, vec3i voxel) -> std::optional<uint8>;
+    [[nodiscard]] auto level_(world_grid& grid, vec3i voxel) -> std::optional<uint8>;
     [[nodiscard]] auto voxel_(world_grid& grid, vec3i at) -> voxel;
-    [[nodiscard]] auto seed_(channel lit, vec3i at) const -> uint8;
-    auto put_(world_grid& grid, channel lit, vec3i voxel, uint8 level) -> void;
-    auto check_(world_grid& grid, channel lit, vec3i voxel) -> void;
-    auto dim_(world_grid& grid, channel lit, uint32& consumed, uint32 budget) -> void;
-    auto brighten_(world_grid& grid, channel lit, uint32& consumed, uint32 budget) -> void;
+    auto put_(world_grid& grid, vec3i voxel, uint8 level) -> void;
+    auto check_(world_grid& grid, vec3i voxel) -> void;
+    auto dim_(world_grid& grid, uint32& consumed, uint32 budget) -> void;
+    auto brighten_(world_grid& grid, uint32& consumed, uint32 budget) -> void;
     auto settle_touched_() -> void;
 
-    [[nodiscard]] auto wave_(
-        channel lit
-    ) -> wave& {
-        return waves_[static_cast<std::size_t>(lit)];
-    }
-
-    material_levels emission_{};
-    const light_seeds* seeds_ = nullptr;
     std::deque<scan> scans_;
-    std::array<wave, ::vw::content::light_channel_count> waves_;
+    std::deque<dimming> dimming_;
+    std::deque<vec3i> brightening_;
     std::vector<::vw::content::light_field*> touched_;
     place cached_;
 };

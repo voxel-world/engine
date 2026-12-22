@@ -20,7 +20,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 bool sunUnderRock(RaySurface surface) {
     vec3 face = surface.voxels + (surface.normal * 0.5) + vec3(ubo.occupancy_base.xyz * 64);
-    return lightLevelsAt(ivec3(floor(face))).x <= 0.0;
+    return lightLevelAt(ivec3(floor(face))) <= 0.0;
 }
 
 bool sunTracesAll() {

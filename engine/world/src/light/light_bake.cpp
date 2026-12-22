@@ -42,18 +42,17 @@ auto local_of(
 }
 
 auto carried(
-    ::vw::content::light_channel channel, uint8 level, int32 step
+    uint8 level, int32 step
 ) -> uint8 {
-    return light_column::carried(channel, level, step == step_down);
+    return light_column::carried(level, step == step_down);
 }
 
 }  // namespace
 
 light_baker::light_baker(
-    task_executor& jobs, const material_levels& emission
+    task_executor& jobs
 )
-    : emission_{emission}
-    , jobs_(jobs, [this](uint32, bake_job& job) { bake_(job); }, concurrent_bakes) {
+    : jobs_(jobs, [this](uint32, bake_job& job) { bake_(job); }, concurrent_bakes) {
     idle_scratch_.reserve(concurrent_bakes);
 }
 
@@ -84,13 +83,11 @@ auto light_baker::request(
     std::vector<::vw::content::model_snapshot> held = std::move(job.held);
     if (!jobs_.submit(
             bake_job{
-                .coord        = coord,
-                .bottom       = job.bottom,
-                .stacks       = std::move(job.stacks),
-                .revisions    = std::move(job.revisions),
-                .neighbours   = std::move(job.neighbours),
-                .seeds        = std::move(job.seeds),
-                .seeds_serial = job.seeds_serial,
+                .coord      = coord,
+                .bottom     = job.bottom,
+                .stacks     = std::move(job.stacks),
+                .revisions  = std::move(job.revisions),
+                .neighbours = std::move(job.neighbours),
             }
         )) {
         std::scoped_lock lock(completed_mutex_);
@@ -184,51 +181,20 @@ auto light_baker::bake_(
         }
     }
 
-    space.emitters.clear();
-    for (int32 dz = -1; dz <= 1; ++dz) {
-        for (int32 dx = -1; dx <= 1; ++dx) {
-            const auto& from = job.stacks[static_cast<std::size_t>(((dz + 1) * 3) + (dx + 1))];
-            for (std::size_t i = 0; i < from.size(); ++i) {
-                if (!from[i].valid()) {
-                    continue;
-                }
-                space.found.clear();
-                ::vw::content::collect_emitters(from[i], emission_, space.found);
-                for (const auto& emitter : space.found) {
-                    space.emitters.push_back({
-                        .at =
-                            {(dx * side) + emitter.x,
-                             (static_cast<int32>(i) * side) + emitter.y,
-                             (dz * side) + emitter.z},
-                        .level = emitter.level,
-                    });
-                }
-            }
-        }
-    }
-
-    space.emitters.insert(space.emitters.end(), job.seeds.begin(), job.seeds.end());
-
-    light_column light{around, space.emitters, std::move(space.flood)};
+    light_column light{around, std::move(space.flood)};
 
     light_bake_result result;
-    result.coord        = job.coord;
-    result.bottom       = job.bottom;
-    result.revisions    = std::move(job.revisions);
-    result.neighbours   = std::move(job.neighbours);
-    result.seeds_serial = job.seeds_serial;
+    result.coord      = job.coord;
+    result.bottom     = job.bottom;
+    result.revisions  = std::move(job.revisions);
+    result.neighbours = std::move(job.neighbours);
 
     const auto& middle = job.stacks[4];
     result.fields.reserve(middle.size());
     for (std::size_t i = 0; i < middle.size(); ++i) {
         const int32 y_base = static_cast<int32>(i) * side;
         result.fields.push_back(
-            middle[i].valid() ?
-                ::vw::content::light_fields{
-                    light.bake(::vw::content::light_channel::sky, y_base),
-                    light.bake(::vw::content::light_channel::block, y_base),
-                } :
-                ::vw::content::light_fields{}
+            middle[i].valid() ? light.bake(y_base) : ::vw::content::light_field{}
         );
     }
 
@@ -251,11 +217,6 @@ auto light_baker::bake_(
     completed_.push(std::move(result));
 }
 
-light_relight::light_relight(
-    const material_levels& emission
-)
-    : emission_{emission} {}
-
 auto light_relight::note_cell(
     vec3i voxel
 ) -> void {
@@ -268,20 +229,14 @@ auto light_relight::note_cell(
 
 auto light_relight::clear() -> void {
     scans_.clear();
-    for (wave& each : waves_) {
-        each.dimming.clear();
-        each.brightening.clear();
-    }
+    dimming_.clear();
+    brightening_.clear();
     touched_.clear();
     cached_ = {};
 }
 
 auto light_relight::backlog() const -> uint32 {
-    std::size_t queued = scans_.size();
-    for (const wave& each : waves_) {
-        queued += each.dimming.size() + each.brightening.size();
-    }
-    return static_cast<uint32>(queued);
+    return static_cast<uint32>(scans_.size() + dimming_.size() + brightening_.size());
 }
 
 auto light_relight::place_of_(
@@ -298,9 +253,8 @@ auto light_relight::place_of_(
         const auto& volume = held->get_volume();
         cached_.loaded     = true;
         if (volume) {
-            cached_.voxels    = volume->read_voxels();
-            cached_.fields[0] = volume->light(channel::sky);
-            cached_.fields[1] = volume->light(channel::block);
+            cached_.voxels = volume->read_voxels();
+            cached_.field  = volume->light();
         }
     } else if (const auto levels = grid.column_levels({chunk.x, chunk.z}); !levels.empty()) {
         cached_.loaded    = true;
@@ -310,20 +264,16 @@ auto light_relight::place_of_(
 }
 
 auto light_relight::level_(
-    world_grid& grid, channel lit, vec3i voxel
+    world_grid& grid, vec3i voxel
 ) -> std::optional<uint8> {
     const place& at = place_of_(grid, voxel);
     if (!at.loaded) {
         return std::nullopt;
     }
-    const auto* field = at.fields[static_cast<std::size_t>(lit)];
-    if (field == nullptr) {
-        if (!at.above_top) {
-            return std::nullopt;
-        }
-        return lit == channel::sky ? open_sky : uint8{0};
+    if (at.field == nullptr) {
+        return at.above_top ? std::optional{open_sky} : std::nullopt;
     }
-    return field->level_at(local_of(voxel));
+    return at.field->level_at(local_of(voxel));
 }
 
 auto light_relight::voxel_(
@@ -333,17 +283,10 @@ auto light_relight::voxel_(
     return found.voxels.valid() ? found.voxels.voxel_at(local_of(at)) : voxel{};
 }
 
-auto light_relight::seed_(
-    channel lit, vec3i at
-) const -> uint8 {
-    return lit == channel::block && seeds_ != nullptr ? seeds_->level_at(at) : uint8{0};
-}
-
 auto light_relight::put_(
-    world_grid& grid, channel lit, vec3i voxel, uint8 level
+    world_grid& grid, vec3i voxel, uint8 level
 ) -> void {
-    const place& at = place_of_(grid, voxel);
-    auto* field     = at.fields[static_cast<std::size_t>(lit)];
+    auto* field = place_of_(grid, voxel).field;
     if (field == nullptr) {
         return;
     }
@@ -354,117 +297,99 @@ auto light_relight::put_(
 }
 
 auto light_relight::check_(
-    world_grid& grid, channel lit, vec3i at
+    world_grid& grid, vec3i at
 ) -> void {
-    const auto stored = level_(grid, lit, at);
+    const auto stored = level_(grid, at);
     if (!stored) {
         return;
     }
 
-    wave& queue        = wave_(lit);
-    const voxel inside = voxel_(grid, at);
-    if (!inside.is_empty()) {
-        const uint8 own = lit == channel::block ? emission_[inside.material.value] : uint8{0};
-        if (*stored > own) {
-            put_(grid, lit, at, 0);
-            queue.dimming.push_back({.at = at, .level = *stored});
-        }
-        if (own > 0 && own != level_(grid, lit, at).value_or(0)) {
-            put_(grid, lit, at, own);
-            queue.brightening.push_back(at);
+    if (!voxel_(grid, at).is_empty()) {
+        if (*stored > 0) {
+            put_(grid, at, 0);
+            dimming_.push_back({.at = at, .level = *stored});
         }
         return;
     }
 
-    uint8 wanted = seed_(lit, at);
+    uint8 wanted = 0;
     for (int32 step = 0; step < 6; ++step) {
         const vec3i from = at - steps[static_cast<std::size_t>(step)];
-        if (const auto there = level_(grid, lit, from)) {
-            wanted = std::max(wanted, carried(lit, *there, step));
+        if (const auto there = level_(grid, from)) {
+            wanted = std::max(wanted, carried(*there, step));
         }
     }
 
     if (wanted > *stored) {
-        put_(grid, lit, at, wanted);
-        queue.brightening.push_back(at);
+        put_(grid, at, wanted);
+        brightening_.push_back(at);
     } else if (wanted < *stored) {
-        const uint8 own = seed_(lit, at);
-        put_(grid, lit, at, own);
-        queue.dimming.push_back({.at = at, .level = *stored});
-        if (own > 0) {
-            queue.brightening.push_back(at);
-        }
+        put_(grid, at, 0);
+        dimming_.push_back({.at = at, .level = *stored});
     }
 }
 
 auto light_relight::dim_(
-    world_grid& grid, channel lit, uint32& consumed, uint32 budget
+    world_grid& grid, uint32& consumed, uint32 budget
 ) -> void {
-    wave& queue = wave_(lit);
-    while (!queue.dimming.empty() && consumed < budget) {
+    while (!dimming_.empty() && consumed < budget) {
         ++consumed;
-        const dimming gone = queue.dimming.front();
-        queue.dimming.pop_front();
+        const dimming gone = dimming_.front();
+        dimming_.pop_front();
 
         for (int32 step = 0; step < 6; ++step) {
             const vec3i next  = gone.at + steps[static_cast<std::size_t>(step)];
-            const auto stored = level_(grid, lit, next);
+            const auto stored = level_(grid, next);
             if (!stored || *stored == 0) {
                 continue;
             }
 
             if (!voxel_(grid, next).is_empty()) {
-                queue.brightening.push_back(next);
+                brightening_.push_back(next);
                 continue;
             }
 
             const bool fed = *stored < gone.level ||
-                (lit == channel::sky && step == step_down && gone.level == open_sky &&
-                 *stored == open_sky);
+                (step == step_down && gone.level == open_sky && *stored == open_sky);
             if (fed) {
-                const uint8 own = seed_(lit, next);
-                put_(grid, lit, next, own);
-                queue.dimming.push_back({.at = next, .level = *stored});
-                if (own > 0) {
-                    queue.brightening.push_back(next);
-                }
+                put_(grid, next, 0);
+                dimming_.push_back({.at = next, .level = *stored});
             } else {
-                queue.brightening.push_back(next);
+                brightening_.push_back(next);
             }
         }
     }
 }
 
 auto light_relight::brighten_(
-    world_grid& grid, channel lit, uint32& consumed, uint32 budget
+    world_grid& grid, uint32& consumed, uint32 budget
 ) -> void {
-    wave& queue = wave_(lit);
-    if (!queue.dimming.empty()) {
+    if (!dimming_.empty()) {
         return;
     }
-    while (!queue.brightening.empty() && consumed < budget) {
+    while (!brightening_.empty() && consumed < budget) {
         ++consumed;
-        const vec3i from = queue.brightening.front();
-        queue.brightening.pop_front();
+        const vec3i from = brightening_.front();
+        brightening_.pop_front();
 
-        const auto level = level_(grid, lit, from);
+        const auto level = level_(grid, from);
         if (!level || *level == 0) {
             continue;
         }
 
         for (int32 step = 0; step < 6; ++step) {
             const vec3i next  = from + steps[static_cast<std::size_t>(step)];
-            const uint8 child = carried(lit, *level, step);
+            const uint8 child = carried(*level, step);
             if (child == 0) {
                 continue;
             }
-            const auto stored = level_(grid, lit, next);
+            const auto stored = level_(grid, next);
             if (!stored || child <= *stored || !voxel_(grid, next).is_empty()) {
                 continue;
             }
 
-            put_(grid, lit, next, child);
-            queue.brightening.push_back(next);
+            put_(grid, next, child);
+            brightening_.push_back(next);
         }
     }
 }
@@ -480,25 +405,17 @@ auto light_relight::settle_touched_() -> void {
 }
 
 auto light_relight::run(
-    world_grid& grid, const light_seeds& seeds, const light_settings& settings
+    world_grid& grid, const light_settings& settings
 ) -> uint32 {
-    seeds_              = &seeds;
     cached_             = {};
     const uint32 budget = settings.voxels_per_tick;
     uint32 consumed     = 0;
 
-    const auto waves_idle = [&] -> bool {
-        return std::ranges::all_of(waves_, [](const wave& each) -> bool {
-            return each.dimming.empty() && each.brightening.empty();
-        });
-    };
-
-    while (!scans_.empty() && waves_idle() && consumed < budget) {
+    while (!scans_.empty() && dimming_.empty() && brightening_.empty() && consumed < budget) {
         scan& current = scans_.front();
         while (consumed < budget) {
             ++consumed;
-            check_(grid, channel::sky, current.cursor);
-            check_(grid, channel::block, current.cursor);
+            check_(grid, current.cursor);
 
             ++current.cursor.x;
             if (current.cursor.x > current.high.x) {
@@ -518,10 +435,8 @@ auto light_relight::run(
         }
     }
 
-    for (const channel lit : {channel::sky, channel::block}) {
-        dim_(grid, lit, consumed, budget);
-        brighten_(grid, lit, consumed, budget);
-    }
+    dim_(grid, consumed, budget);
+    brighten_(grid, consumed, budget);
 
     settle_touched_();
     return consumed;

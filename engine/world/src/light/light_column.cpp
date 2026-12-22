@@ -66,14 +66,12 @@ auto shift_east(
 }  // namespace
 
 light_column::light_column(
-    column_slice chunks_bottom_up, std::span<const light_seed> emitters
+    column_slice chunks_bottom_up
 )
-    : light_column{
-          neighbourhood{{{}, {}, {}, {}, chunks_bottom_up, {}, {}, {}, {}}}, emitters, {}
-      } {}
+    : light_column{neighbourhood{{{}, {}, {}, {}, chunks_bottom_up, {}, {}, {}, {}}}, {}} {}
 
 light_column::light_column(
-    const neighbourhood& around, std::span<const light_seed> emitters, light_column_scratch scratch
+    const neighbourhood& around, light_column_scratch scratch
 )
     : buffers_{std::move(scratch)} {
     int32 chunks = 0;
@@ -87,15 +85,11 @@ light_column::light_column(
     }
 
     const auto volume = static_cast<std::size_t>(height_) * span * span;
-    for (auto& levels : buffers_.levels) {
-        levels.assign(volume, 0);
-    }
+    buffers_.levels.assign(volume, 0);
 
     build_solid_(around);
     seed_sky_();
-    spread_(light_channel::sky);
-    seed_emitters_(emitters);
-    spread_(light_channel::block);
+    spread_();
 }
 
 auto light_column::is_solid_(
@@ -156,7 +150,7 @@ auto light_column::build_solid_(
 }
 
 auto light_column::seed_sky_() -> void {
-    auto& levels  = buffers_.levels[static_cast<std::size_t>(light_channel::sky)];
+    auto& levels  = buffers_.levels;
     auto& solid   = buffers_.solid;
     auto& open    = buffers_.open;
     auto& entered = buffers_.buckets[max_level];
@@ -226,31 +220,8 @@ auto light_column::seed_sky_() -> void {
     }
 }
 
-auto light_column::seed_emitters_(
-    std::span<const light_seed> emitters
-) -> void {
-    auto& levels = buffers_.levels[static_cast<std::size_t>(light_channel::block)];
-    for (const light_seed& seed : emitters) {
-        const int32 x = seed.at.x + apron;
-        const int32 z = seed.at.z + apron;
-        if (seed.level == 0 || x < 0 || x >= span || z < 0 || z >= span || seed.at.y < 0 ||
-            seed.at.y >= height_) {
-            continue;
-        }
-
-        const auto at = static_cast<std::size_t>(index_(x, seed.at.y, z));
-        if (levels[at] >= seed.level) {
-            continue;
-        }
-        levels[at] = seed.level;
-        buffers_.buckets[seed.level].push_back(static_cast<int32>(at));
-    }
-}
-
-auto light_column::spread_(
-    light_channel channel
-) -> void {
-    auto& levels  = buffers_.levels[static_cast<std::size_t>(channel)];
+auto light_column::spread_() -> void {
+    auto& levels  = buffers_.levels;
     auto& buckets = buffers_.buckets;
 
     for (int32 level = max_level; level > 0; --level) {
@@ -271,7 +242,7 @@ auto light_column::spread_(
                 if (nx < 0 || nx >= span || nz < 0 || nz >= span || ny < 0 || ny >= height_) {
                     return;
                 }
-                const uint8 child = carried(channel, from, downward);
+                const uint8 child = carried(from, downward);
                 if (child == 0 || is_solid_(nx, ny, nz)) {
                     return;
                 }
@@ -298,7 +269,7 @@ auto light_column::spread_(
 }
 
 auto light_column::bake(
-    light_channel channel, int32 y_base
+    int32 y_base
 ) const -> light_field {
     constexpr int32 pages_side = light_field::pages_side;
     constexpr int32 page_count = light_field::page_count;
@@ -316,7 +287,7 @@ auto light_column::bake(
             const int32 y = y_base + (py * page_side) + ly;
 
             for (int32 z = 0; z < s; ++z) {
-                const uint8* row = row_(channel, y, z);
+                const uint8* row = row_(y, z);
                 const int32 pz   = z / page_side;
 
                 for (int32 px = 0; px < pages_side; ++px) {
@@ -363,7 +334,7 @@ auto light_column::bake(
                 for (int32 lz = 0; lz < page_side; ++lz) {
                     for (int32 ly = 0; ly < page_side; ++ly) {
                         const uint8* row =
-                            row_(channel, y_base + (py * page_side) + ly, (pz * page_side) + lz) +
+                            row_(y_base + (py * page_side) + ly, (pz * page_side) + lz) +
                             (px * page_side);
                         const int32 at = (ly * page_side) + (lz * page_side * page_side);
                         std::memcpy(&packed[static_cast<std::size_t>(at)], row, page_side);

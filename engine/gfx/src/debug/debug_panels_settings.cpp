@@ -204,7 +204,6 @@ auto debug_window::render_local_light_panel() -> void {
     auto& lamp = renderer.get_block_light_settings();
     ImGui::ColorEdit3("colour", &lamp.color.x);
     ImGui::SliderFloat("intensity", &lamp.intensity, 0.0f, 4.0f, "%.2f");
-    ImGui::SliderFloat("curve", &lamp.curve, 0.25f, 4.0f, "%.2f");
     ImGui::SliderFloat("glow", &lamp.glow, 0.0f, 3.0f, "%.2f");
     ImGui::SliderFloat("lamp colour saturation", &lamp.tint_saturation, 0.0f, 1.0f, "%.2f");
     if (reset_button("reset##lamp")) {

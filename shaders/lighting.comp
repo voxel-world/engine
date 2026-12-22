@@ -137,11 +137,9 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(marked(surface.material, normal));
     }
 
-    vec2 field = (skips & SKIPS_SKY_LIGHT) == 0u
-                     ? lightField((fragPos - ubo.light_grid.xyz) * ubo.light_grid.w, normal)
-                     : LIGHT_OPEN;
-    float skyLevel = field.x;
-
+    float skyLevel = (skips & SKIPS_SKY_LIGHT) == 0u
+                         ? lightField((fragPos - ubo.light_grid.xyz) * ubo.light_grid.w, normal)
+                         : LIGHT_OPEN;
     float skyReach = pow(skyLevel, ubo.sky_params.x);
     float sunReach = pow(skyLevel, ubo.sky_params.y);
 
@@ -176,14 +174,8 @@ vec4 lightPixel(ivec2 pixel, float depth) {
 
     vec3 directional = calculateDirectionalLight(normal) * sunShadow;
 
-    vec3 points = vec3(0.0);
-    if ((skips & SKIPS_POINT_LIGHTS) == 0u) {
-        vec3 filled = ubo.lamp_params.rgb * pow(field.y, ubo.lamp_params.w) * aoFactor;
-        points      = filled;
-        if (push.rays.w > POINT_LIGHTS_LIVE && detail > 0.0) {
-            points = mix(points, pointsLit(pointRatio, rays.g) * aoFactor, detail);
-        }
-    }
+    bool pointsOn = (skips & SKIPS_POINT_LIGHTS) == 0u && push.rays.w > POINT_LIGHTS_LIVE;
+    vec3 points   = pointsOn ? pointsLit(pointRatio, rays.g) * (aoFactor * detail) : vec3(0.0);
 
     if (ubo.debug_view == VIEW_SOURCE_LIGHT) {
         return shown(points);
