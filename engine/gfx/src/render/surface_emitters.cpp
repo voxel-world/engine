@@ -59,6 +59,14 @@ auto revisions_around(
     return held;
 }
 
+auto tile_apart(
+    int32 tile, int32 side, float32 centre, float32 half
+) -> float32 {
+    const auto low  = static_cast<float32>(tile * side);
+    const auto high = low + static_cast<float32>(side);
+    return std::max({low - (centre + half), (centre - half) - high, 0.0F});
+}
+
 auto near_tile_of(
     vec3f voxel
 ) -> vec3i {
@@ -111,11 +119,6 @@ auto surface_lit_tiles::build(
     if (everywhere) {
         return;
     }
-    const auto apart = [](int32 tile, float32 centre, float32 half) -> float32 {
-        const auto low  = static_cast<float32>(tile * side);
-        const auto high = low + static_cast<float32>(side);
-        return std::max({low - (centre + half), (centre - half) - high, 0.0F});
-    };
     for (const gpu_surface_emitter& each : emitters) {
         const float32 reach = each.range + margin;
         const vec3f whole   = each.half_size + vec3f{reach};
@@ -124,11 +127,11 @@ auto surface_lit_tiles::build(
         for (int32 z = std::max(tile_of(from.z), low_.z);
              z <= std::min(tile_of(to.z), low_.z + across.z - 1);
              ++z) {
-            const float32 off_z = apart(z, each.position.z, each.half_size.z);
+            const float32 off_z = tile_apart(z, side, each.position.z, each.half_size.z);
             for (int32 y = std::max(tile_of(from.y), low_.y);
                  y <= std::min(tile_of(to.y), low_.y + across.y - 1);
                  ++y) {
-                const float32 off_y = apart(y, each.position.y, each.half_size.y);
+                const float32 off_y = tile_apart(y, side, each.position.y, each.half_size.y);
                 const float32 left  = (reach * reach) - (off_y * off_y) - (off_z * off_z);
                 if (left <= 0.0F) {
                     continue;
@@ -213,12 +216,7 @@ auto surface_near_lights::build(
         const vec3i high  = near_tile_of(light.position + reach) - low_;
         const float32 far = (light.range + margin) * (light.range + margin);
         const auto apart  = [](int32 tile, float32 centre, float32 half) -> float32 {
-            const auto from   = static_cast<float32>(tile * side);
-            const float32 off = std::max(
-                {from - (centre + half),
-                 (centre - half) - (from + static_cast<float32>(side)),
-                 0.0F}
-            );
+            const float32 off = tile_apart(tile, side, centre, half);
             return off * off;
         };
         for (int32 z = std::max(low.z, 0); z <= std::min(high.z, across.z - 1); ++z) {
@@ -272,12 +270,8 @@ auto surface_emitter_changes(
             out = {.low = low, .high = high};
             return;
         }
-        out.low = {
-            std::min(out.low.x, low.x), std::min(out.low.y, low.y), std::min(out.low.z, low.z)
-        };
-        out.high = {
-            std::max(out.high.x, high.x), std::max(out.high.y, high.y), std::max(out.high.z, high.z)
-        };
+        out.low  = math::min(out.low, low);
+        out.high = math::max(out.high, high);
     };
     for (std::size_t i = 0; i < std::max(before.size(), now.size()); ++i) {
         if (i < before.size() && i < now.size() && before[i] == now[i]) {
@@ -368,16 +362,8 @@ auto join_touching_emitters(
             continue;
         }
         placed& span = spans[number[i]];
-        span.low     = {
-            std::min(span.low.x, boxes[i].low.x),
-            std::min(span.low.y, boxes[i].low.y),
-            std::min(span.low.z, boxes[i].low.z),
-        };
-        span.high = {
-            std::max(span.high.x, boxes[i].high.x),
-            std::max(span.high.y, boxes[i].high.y),
-            std::max(span.high.z, boxes[i].high.z),
-        };
+        span.low     = math::min(span.low, boxes[i].low);
+        span.high    = math::max(span.high, boxes[i].high);
     }
     for (uint32 i = 0; i < emitters.size(); ++i) {
         const vec3i size   = spans[number[i]].high - spans[number[i]].low;
@@ -456,7 +442,8 @@ auto surface_emitters::update(
     if (grid != nullptr) {
         collect_world_(system, request.emission, request.eye);
     }
-    collect_carried_(request.carried, request.eye);
+    trim_world_(request.carried.size(), request.eye);
+    collect_carried_(request.carried);
     for (gpu_surface_emitter& each : records_) {
         each.power *= request.strength;
     }
@@ -529,10 +516,10 @@ auto surface_emitters::collect_world_(
     }
 }
 
-auto surface_emitters::collect_carried_(
-    std::span<const point_light_record> carried, vec3f eye
+auto surface_emitters::trim_world_(
+    std::size_t reserved, vec3f eye
 ) -> void {
-    const std::size_t room = surface_emitter_capacity - carried.size();
+    const std::size_t room = surface_emitter_capacity - reserved;
     dropped_               = static_cast<uint32>(records_.size() - std::min(records_.size(), room));
     if (dropped_ > 0) {
         std::ranges::nth_element(
@@ -542,6 +529,11 @@ auto surface_emitters::collect_carried_(
         );
         records_.resize(room);
     }
+}
+
+auto surface_emitters::collect_carried_(
+    std::span<const point_light_record> carried
+) -> void {
     for (std::size_t i = 0; i < carried.size(); ++i) {
         records_.push_back({
             .position  = carried[i].position,

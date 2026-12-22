@@ -470,8 +470,7 @@ auto light_map::update(
 auto light_map::record_uploads(
     vk::CommandBuffer cmd, uint32 frame
 ) -> void {
-    const vk::PipelineStageFlags readers =
-        vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eComputeShader;
+    const vk::PipelineStageFlags readers = vk::PipelineStageFlagBits::eComputeShader;
 
     const auto barrier =
         [&](vk::Image image,

@@ -2220,7 +2220,7 @@ auto renderer::light_surfaces_(
 }
 
 auto renderer::trace_rays_(
-    bool points
+    bool surface_live
 ) -> uint32 {
     const vec3f radiance = directional_radiance(directional_light_settings_);
     const vec3f toward   = -directional_light_settings_.direction;
@@ -2258,7 +2258,7 @@ auto renderer::trace_rays_(
     auto cmd = command_buffers_[current_frame_];
 
     constexpr uint32 light_sun_rays = 1U << 0U;
-    if (points) {
+    if (surface_live) {
         push.extent.w |= ray_flags::surface;
     }
 

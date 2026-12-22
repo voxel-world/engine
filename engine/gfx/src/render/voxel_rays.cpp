@@ -12,12 +12,6 @@ namespace {
 constexpr uint32 storage_first = voxel_rays::sampled_bindings;
 constexpr uint32 binding_count = voxel_rays::sampled_bindings + voxel_rays::storage_bindings;
 
-auto groups_of(
-    uint32 size
-) -> uint32 {
-    return (size + voxel_rays::group_size - 1) / voxel_rays::group_size;
-}
-
 }  // namespace
 
 auto voxel_rays_flags(
@@ -285,7 +279,9 @@ auto voxel_rays::run_(
     cmd.pushConstants(
         layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(voxel_rays_push), &push
     );
-    cmd.dispatch(groups_of(cover.width), groups_of(cover.height), 1);
+    cmd.dispatch(
+        compute_groups(cover.width, group_size), compute_groups(cover.height, group_size), 1
+    );
 }
 
 auto voxel_rays::trace_sun(
@@ -357,8 +353,9 @@ auto voxel_rays::create_targets_() -> void {
     }
     light_ = make_render_target(*context_, extent_, light_format, usage, color);
 
-    const uint32 tiles = groups_of(extent_.width) * groups_of(extent_.height);
-    settle_tiles_      = std::make_unique<device_storage_buffer>(
+    const uint32 tiles =
+        compute_groups(extent_.width, group_size) * compute_groups(extent_.height, group_size);
+    settle_tiles_ = std::make_unique<device_storage_buffer>(
         *context_,
         static_cast<vk::DeviceSize>(tile_header + tiles) * sizeof(uint32),
         vk::BufferUsageFlagBits::eIndirectBuffer

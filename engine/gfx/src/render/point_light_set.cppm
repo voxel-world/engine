@@ -94,10 +94,6 @@ public:
         return settings_;
     }
 
-    [[nodiscard]] auto get_settings() const -> const point_light_settings& {
-        return settings_;
-    }
-
     [[nodiscard]] auto get_stats() const -> const point_light_stats& {
         return stats_;
     }

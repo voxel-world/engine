@@ -180,7 +180,8 @@ private:
 
     auto collect_world_(ecs::world_grid_system& system, const material_levels& emission, vec3f eye)
         -> void;
-    auto collect_carried_(std::span<const point_light_record> carried, vec3f eye) -> void;
+    auto trim_world_(std::size_t reserved, vec3f eye) -> void;
+    auto collect_carried_(std::span<const point_light_record> carried) -> void;
     auto seal_(const ecs::world_grid& grid) -> void;
     auto list_areas_(vec3f eye, bool everywhere) -> void;
 

@@ -187,6 +187,18 @@ inline auto max(
     return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
 }
 
+inline auto min(
+    const vec3i& a, const vec3i& b
+) -> vec3i {
+    return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)};
+}
+
+inline auto max(
+    const vec3i& a, const vec3i& b
+) -> vec3i {
+    return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
+}
+
 inline auto abs(
     const vec3f& v
 ) -> vec3f {

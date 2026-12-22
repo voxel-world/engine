@@ -10,10 +10,14 @@ const float SURFACE_AIM_AHEAD   = 0.5;
 const float SURFACE_KNEE        = 1.0;
 const float SURFACE_FILL_BEHIND = 0.6;
 
+float emitterApart(SurfaceEmitter emitter, vec3 point) {
+    vec3 outside = max(abs(emitter.position - point) - emitter.halfSize, vec3(0.0));
+    return dot(outside, outside);
+}
+
 float emitterReaches(SurfaceEmitter emitter, vec3 point, vec3 normal) {
     vec3 toward  = emitter.position - point;
-    vec3 outside = max(abs(toward) - emitter.halfSize, vec3(0.0));
-    float apart  = dot(outside, outside);
+    float apart  = emitterApart(emitter, point);
     float range  = emitter.range * emitter.range;
     if (apart >= range) {
         return 0.0;
@@ -49,11 +53,6 @@ float emitterWidth(SurfaceEmitter emitter) {
 
 uint emitterBody(SurfaceEmitter emitter) {
     return emitter.body & 0xFFFFu;
-}
-
-float emitterApart(SurfaceEmitter emitter, vec3 point) {
-    vec3 outside = max(abs(emitter.position - point) - emitter.halfSize, vec3(0.0));
-    return dot(outside, outside);
 }
 
 bool emitterFacePoint(SurfaceEmitter emitter, vec3 point, vec3 normal, out vec3 target) {

@@ -272,7 +272,7 @@ private:
     auto render_overlay_(bool onto_scene) -> void;
     auto bind_lighting_inputs_() -> void;
     auto resolve_taa_(bool active) -> void;
-    [[nodiscard]] auto trace_rays_(bool points) -> uint32;
+    [[nodiscard]] auto trace_rays_(bool surface_live) -> uint32;
     [[nodiscard]] auto light_surfaces_(ecs::world& world, vec3f eye) -> bool;
     [[nodiscard]] auto showcase_extent_() const -> vk::Extent2D;
     auto settle_showcase_() -> void;

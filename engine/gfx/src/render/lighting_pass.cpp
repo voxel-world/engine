@@ -172,8 +172,8 @@ auto lighting_pass::dispatch(
     );
     cmd.pushConstants(layout_, vk::ShaderStageFlagBits::eCompute, 0, sizeof(lighting_push), &push);
 
-    const uint32 groups_x = (push.extent.x + group_size - 1) / group_size;
-    const uint32 groups_y = (push.extent.y + group_size - 1) / group_size;
+    const uint32 groups_x = compute_groups(push.extent.x, group_size);
+    const uint32 groups_y = compute_groups(push.extent.y, group_size);
     cmd.dispatch(groups_x, groups_y, 1);
 }
 

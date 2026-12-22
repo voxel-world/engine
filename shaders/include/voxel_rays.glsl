@@ -94,7 +94,7 @@ OccupancyHit marchSwayingOccupancy(ivec3 baseChunk, vec3 origin, vec3 direction,
                 start      = at - shift;
                 ivec3 rest = baseVoxel + ivec3(floor(start));
                 if (((occupancyBrickAt(rest, 0) >> occupancyBrickBit(rest)) & 1u) != 0u) {
-                    return OccupancyHit(true, rest, 0, entryAxis, travelled, taken);
+                    return OccupancyHit(true, rest, 0, entryAxis, travelled);
                 }
                 box = 1.0;
             } else {
@@ -108,7 +108,7 @@ OccupancyHit marchSwayingOccupancy(ivec3 baseChunk, vec3 origin, vec3 direction,
                     if (brick == 0u) {
                         box = float(2 << finest);
                     } else if (((brick >> occupancyBrickBit(fined)) & 1u) != 0u) {
-                        return OccupancyHit(true, voxel, finest, entryAxis, travelled, taken);
+                        return OccupancyHit(true, voxel, finest, entryAxis, travelled);
                     } else {
                         box = float(1 << finest);
                     }
@@ -132,7 +132,7 @@ OccupancyHit marchSwayingOccupancy(ivec3 baseChunk, vec3 origin, vec3 direction,
         }
     }
 
-    return OccupancyHit(false, ivec3(0), 0, -1, maxDistance, taken);
+    return OccupancyHit(false, ivec3(0), 0, -1, maxDistance);
 }
 
 const int VOXEL_HIT_MODEL = -2;

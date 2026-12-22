@@ -58,7 +58,6 @@ struct OccupancyHit {
     int level;
     int entryAxis;
     float distance;
-    int steps;
 };
 
 int occupancyFirstValidBit(int level) {
@@ -263,7 +262,7 @@ OccupancyHit marchOccupancy(
                 if (brick == 0u) {
                     box = float(2 << finest);
                 } else if (((brick >> occupancyBrickBit(cell)) & 1u) != 0u) {
-                    return OccupancyHit(true, voxel, finest, entryAxis, travelled, taken);
+                    return OccupancyHit(true, voxel, finest, entryAxis, travelled);
                 } else {
                     box = float(1 << finest);
                 }
@@ -283,5 +282,5 @@ OccupancyHit marchOccupancy(
         }
     }
 
-    return OccupancyHit(false, ivec3(0), 0, -1, maxDistance, taken);
+    return OccupancyHit(false, ivec3(0), 0, -1, maxDistance);
 }

@@ -12,6 +12,12 @@ using namespace ::vw::plat;
 
 export namespace vw::gfx {
 
+[[nodiscard]] constexpr auto compute_groups(
+    uint32 size, uint32 group
+) -> uint32 {
+    return (size + group - 1) / group;
+}
+
 class memory_blocks;
 
 struct queue_family_indices {

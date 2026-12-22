@@ -12,7 +12,6 @@ layout(local_size_x = 64) in;
 #define MODEL_RAYS_LIGHTS
 #include "model_rays.glsl"
 
-#define VOXEL_RAYS_MODELS
 #include "voxel_rays.glsl"
 
 #define SURFACE_LIGHT_CLAIMS

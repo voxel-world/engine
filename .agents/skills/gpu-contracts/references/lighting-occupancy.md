@@ -92,7 +92,8 @@
   `shaders/include/voxel_ray_zone.glsl` (`voxelsFromWorld`, `voxelRayZone`,
   `VOXEL_RAY_REACH`, `VOXEL_RAY_FADE`). Включающий `voxel_rays.glsl` до него включает
   `frame_uniform.glsl`, `gbuffer.glsl` и `occupancy.glsl`; `voxel_ray_zone.glsl` нужен
-  только uniform. Их включают `sun_rays.comp`, `ray_denoise.comp` и `lighting.comp`.
+  только uniform. `voxel_rays.glsl` включают `sun_rays.comp`, `ray_denoise.comp`, `surface_update.comp`
+  и `surface_resolve.comp`; одну зону — ещё `lighting.comp` и другие проходы света.
 - **Менять вместе:**
   - старт луча: подъём `0,02 + 2·10⁻⁴ · расстояние до глаза` вокселя вдоль нормали;
     у поверхности на сетке (`RAY_OFF_GRID` не стоит) и почти осевой нормали
@@ -115,7 +116,7 @@
     неизвестный чанк пуст (правило обхода), за последним уровнем — свет.
 - **Модели:** с `VOXEL_RAYS_MODELS` (`sun_rays.comp`) `traceVoxelRay` после марша по
   миру ищет модели до точки попадания в мир (`traceModelRays`, раздел «Модели в
-  лучах»); попадание в модель даёт `level` 0.
+  лучах»); попадание в модель даёт `level` = `VOXEL_HIT_MODEL` (−2).
 - **Сторож:** тесты `[rays]` (`tests/gfx/voxel_rays.test.cpp`) — acne на ровной
   земле и ступенях, стены, потолок пещеры, переход на грубые уровни, неизвестный
   чанк, качание, прижим к сетке, выборки, зона. Только C++: GLSL сверяет вид
@@ -185,7 +186,7 @@
   (16³ чанков, равно окну занятости уровня 0, `static_assert`); поле неба:
   таблица страниц `table_side`³ (`R16_UINT`, тексель — страница 8³ вокселей) и атлас
   `atlas_pages_x/y/z` страниц (`R8_UNORM`); коды `unknown_entry` (256) и `first_page`
-  (512); кадровый uniform `sky_window` (480, xyz — угол окна в чанках), пишет
+  (512); кадровый uniform `sky_window` (416, xyz — угол окна в чанках), пишет
   `update_uniform_buffer` из `window_origin()`. Источник — `light_field` на
   `chunk_volume` (`world.md`, «Свет мира»), ревизия поля глобально уникальна.
 - **GLSL:** `shaders/include/light_field.glsl` — `skyTable`, `skyAtlas`
@@ -238,9 +239,9 @@
   иначе сдвиг окна отдаёт сразу тысячи копий и кадр проседает. Не хватило места —
   обход продолжается со следующего кадра. `record_uploads` переводит образы в
   `eTransferDstOptimal` и обратно в `eShaderReadOnlyOptimal` барьерами против
-  фрагментного и вычислительного чтения; первый кадр очищает таблицы кодом 256.
-- **Сторож:** `static_assert` на смещения 272 (`lamp_params`), 464, 480, 496 и размер
-  736 кадрового uniform; `[light_column]`, `[light_field]` и тесты стриминга проверяют
+  вычислительного чтения; первый кадр очищает таблицы кодом 256.
+- **Сторож:** `static_assert` на смещения 272 (`lamp_params`), 400, 416, 432 и размер
+  672 кадрового uniform; `[light_column]`, `[light_field]` и тесты стриминга проверяют
   поле на CPU. Шейдер сверяет только глаз: вид `sky light` (белое под открытым небом,
   чёрное в закрытом подземелье, мягкие переходы у входов).
 - **Если разошлись:** свет повторяется плиткой или сдвинут на чанк (адрес таблицы или
@@ -250,8 +251,8 @@
 
 ## Углы из занятости
 
-- **C++:** `uniform_buffer_object::occupancy_eye` (432: xyz — глаз в вокселях от
-  угла чанка камеры, w свободна) и `occupancy_base` (448: чанк камеры);
+- **C++:** `uniform_buffer_object::occupancy_eye` (368: xyz — глаз в вокселях от
+  угла чанка камеры, w свободна) и `occupancy_base` (384: чанк камеры);
   `world_push_constant_data::grid` (16: xyz — тот же угол в мировых единицах,
   w — единица на размер вокселя), пишет `renderer::grid_push_`;
   `instance_corners` (`resource/model_occupancy.cppm`) и `normal_matrix_of` в
@@ -294,7 +295,7 @@
   - затенение углов гаснет на границе зоны лучей `VOXEL_RAY_REACH` (`voxel_ray_zone.glsl`);
     она обязана не превышать гарантированную половину окна уровня 0
     (`occupancy_window_origin`): 480 по каждой оси; сейчас это `(416, 480, 416)`, по горизонтали он ещё и не заходит за начало LOD.
-- **Сторож:** `static_assert` на смещения 432 и 448 и размер 736 у кадрового
+- **Сторож:** `static_assert` на смещения 368 и 384 и размер 672 у кадрового
   uniform, 16 и размер 48 у `world_push_constant_data`; раскладку объёма модели
   держит тест `bit rows of a model of any size say which voxels are there`. Ядро
   во фрагменте не сверяет ничто: запечённых углов, с которыми его сравнивали,

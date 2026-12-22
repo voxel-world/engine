@@ -344,17 +344,17 @@ auto surface_light::record(
         cmd.dispatch(x, y, 1);
         compute_barrier(cmd);
     };
-    const auto groups = [](uint32 pixels, uint32 step) -> uint32 {
-        const uint32 span = step * group_pixels;
-        return (pixels + span - 1) / span;
-    };
-    run(0, groups(extent.x, mark_step), groups(extent.y, mark_step));
+    run(0,
+        compute_groups(extent.x, mark_step * group_pixels),
+        compute_groups(extent.y, mark_step * group_pixels));
     run(1, pick_row / group_cells, surface_cell_slots / pick_row);
     compute_barrier(cmd, compute, compute | vk::PipelineStageFlagBits::eDrawIndirect);
     start(2);
     cmd.dispatchIndirect(work_->get_buffer(), 0);
     compute_barrier(cmd);
-    run(3, groups(extent.x, resolve_step), groups(extent.y, resolve_step));
+    run(3,
+        compute_groups(extent.x, resolve_step * group_pixels),
+        compute_groups(extent.y, resolve_step * group_pixels));
 
     compute_barrier(cmd, compute, transfer);
     cmd.copyBuffer(

@@ -28,17 +28,9 @@ private:
         placed_light light;
     };
 
-    struct owner_hash {
-        [[nodiscard]] auto operator()(
-            entity owner
-        ) const noexcept -> std::size_t {
-            return std::hash<uint64>{}((uint64{owner.generation} << 32U) | owner.index);
-        }
-    };
-
     auto drop_(entity owner, const placed_light& light) -> void;
 
-    std::unordered_map<entity, placed_light, owner_hash> by_owner_;
+    std::unordered_map<entity, placed_light> by_owner_;
     std::unordered_map<vec2i, std::vector<entry>> by_column_;
 };
 

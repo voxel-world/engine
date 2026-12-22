@@ -30,10 +30,10 @@ layout(push_constant) uniform LightingPush {
 const uint LIGHT_SUN_RAYS = 1u << 0u;
 
 const uint SURFACE_DENOISED = 1u << 0u;
-const uint SURFACE_LIVE     = 1u << 1u;
+const uint SURFACE_SHOWN     = 1u << 1u;
 
-bool surfaceLive() {
-    return (push.extent.w & SURFACE_LIVE) != 0u;
+bool surfaceShown() {
+    return (push.extent.w & SURFACE_SHOWN) != 0u;
 }
 
 vec3 pointsLit(vec2 point, float denoised) {
@@ -81,17 +81,16 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     vec3 normal       = surface.normal;
     vec3 color        = surface.albedo;
 
-    vec2 centre    = vec2(pixel) + 0.5;
     vec3 eyeTo     = eyeOffsetOf(pixel, depth, push.extent.xy);
     vec3 fragPos   = ubo.viewPos + (mat3(ubo.inverse_view) * eyeTo);
     float viewDepth = -eyeTo.z;
 
     if (ubo.debug_view == VIEW_POINT_LIGHT) {
-        vec3 point = surfaceLive() ? ubo.lamp_params.rgb * pointRatio.x : vec3(0.0);
+        vec3 point = surfaceShown() ? ubo.lamp_params.rgb * pointRatio.x : vec3(0.0);
         return shown(vec3(1.0) - exp(-point * 4.0));
     }
     if (ubo.debug_view == VIEW_POINT_SHADOW) {
-        vec2 point = surfaceLive() ? pointRatio : vec2(0.0);
+        vec2 point = surfaceShown() ? pointRatio : vec2(0.0);
         float seen = (push.extent.w & SURFACE_DENOISED) != 0u ? rays.g
                                                              : (point.y < 0.0 ? 1.0 : point.y);
         return shown(point.x > 0.0 ? vec3(seen) : vec3(1.0, 0.0, 1.0));
@@ -108,7 +107,8 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     }
 
     float detail   = detailFade(viewDepth);
-    float rayZone  = voxelRayZone(voxelsFromWorld(fragPos)) * detail;
+    vec3 voxels    = voxelsFromWorld(fragPos);
+    float rayZone  = voxelRayZone(voxels) * detail;
     bool sunRays   = (push.extent.z & LIGHT_SUN_RAYS) != 0u;
     float traced   = rays.r;
 
@@ -130,7 +130,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     }
 
     float skyLevel = (skips & SKIPS_SKY_LIGHT) == 0u
-                         ? lightField((fragPos - ubo.voxel_grid.xyz) * ubo.voxel_grid.w, normal)
+                         ? lightField(voxels, normal)
                          : LIGHT_OPEN;
     float skyReach = pow(skyLevel, ubo.sky_params.x);
     float sunReach = pow(skyLevel, ubo.sky_params.y);
@@ -155,7 +155,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
 
     vec3 directional = calculateDirectionalLight(normal) * sunShadow;
 
-    bool pointsOn = (skips & SKIPS_POINT_LIGHTS) == 0u && surfaceLive();
+    bool pointsOn = (skips & SKIPS_POINT_LIGHTS) == 0u && surfaceShown();
     vec3 points   = pointsOn ? pointsLit(pointRatio, rays.g) * (aoFactor * detail) : vec3(0.0);
 
     if (ubo.debug_view == VIEW_SOURCE_LIGHT) {
