@@ -59,12 +59,13 @@ auto revisions_around(
     return held;
 }
 
+template <int32 Side>
 auto tile_apart(
-    int32 tile, int32 side, float32 centre, float32 half
+    int32 tile, float32 centre, float32 half
 ) -> float32 {
-    const auto low  = static_cast<float32>(tile * side);
-    const auto high = low + static_cast<float32>(side);
-    return std::max({low - (centre + half), (centre - half) - high, 0.0F});
+    const auto low  = static_cast<float32>(tile * Side);
+    const auto high = low + static_cast<float32>(Side);
+    return std::max(std::max(low - (centre + half), (centre - half) - high), 0.0F);
 }
 
 auto near_tile_of(
@@ -127,11 +128,11 @@ auto surface_lit_tiles::build(
         for (int32 z = std::max(tile_of(from.z), low_.z);
              z <= std::min(tile_of(to.z), low_.z + across.z - 1);
              ++z) {
-            const float32 off_z = tile_apart(z, side, each.position.z, each.half_size.z);
+            const float32 off_z = tile_apart<side>(z, each.position.z, each.half_size.z);
             for (int32 y = std::max(tile_of(from.y), low_.y);
                  y <= std::min(tile_of(to.y), low_.y + across.y - 1);
                  ++y) {
-                const float32 off_y = tile_apart(y, side, each.position.y, each.half_size.y);
+                const float32 off_y = tile_apart<side>(y, each.position.y, each.half_size.y);
                 const float32 left  = (reach * reach) - (off_y * off_y) - (off_z * off_z);
                 if (left <= 0.0F) {
                     continue;
@@ -216,7 +217,7 @@ auto surface_near_lights::build(
         const vec3i high  = near_tile_of(light.position + reach) - low_;
         const float32 far = (light.range + margin) * (light.range + margin);
         const auto apart  = [](int32 tile, float32 centre, float32 half) -> float32 {
-            const float32 off = tile_apart(tile, side, centre, half);
+            const float32 off = tile_apart<side>(tile, centre, half);
             return off * off;
         };
         for (int32 z = std::max(low.z, 0); z <= std::min(high.z, across.z - 1); ++z) {
