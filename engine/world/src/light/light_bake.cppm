@@ -138,7 +138,6 @@ private:
     [[nodiscard]] auto level_(world_grid& grid, channel lit, vec3i voxel) -> std::optional<uint8>;
     [[nodiscard]] auto voxel_(world_grid& grid, vec3i at) -> voxel;
     [[nodiscard]] auto seed_(channel lit, vec3i at) const -> uint8;
-    [[nodiscard]] auto bridged_(world_grid& grid, vec3i at, vec3i along) -> uint8;
     auto put_(world_grid& grid, channel lit, vec3i voxel, uint8 level) -> void;
     auto check_(world_grid& grid, channel lit, vec3i voxel) -> void;
     auto dim_(world_grid& grid, channel lit, uint32& consumed, uint32 budget) -> void;

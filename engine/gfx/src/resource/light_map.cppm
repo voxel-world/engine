@@ -24,6 +24,11 @@ struct light_map_stats {
     uint64 uploaded_all = 0;
 };
 
+[[nodiscard]] auto air_level_around(
+    vec3f voxels, const std::function<std::optional<uint8>(vec3i)>& level_in_air
+) -> float32;
+[[nodiscard]] auto sky_level_around(const ecs::world_grid* grid, vec3f voxels) -> float32;
+
 class light_map {
 public:
     using channel = ::vw::content::light_channel;

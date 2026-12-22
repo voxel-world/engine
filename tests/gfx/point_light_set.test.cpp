@@ -1,3 +1,4 @@
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 import std;
@@ -31,7 +32,8 @@ auto light_at(
 TEST_CASE(
     "a point light record matches the shader layout", "[lights][points]"
 ) {
-    STATIC_REQUIRE(sizeof(gfx::gpu_point_light) == 32);
+    STATIC_REQUIRE(sizeof(gfx::gpu_point_light) == 48);
+    CHECK(gfx::gpu_point_light{}.weight == 1.0F);
     CHECK(gfx::point_light_mask_words(256) == 8);
     CHECK(gfx::point_light_mask_words(64) == 2);
     CHECK(gfx::point_light_mask_words(1000) == 8);
@@ -139,20 +141,18 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "tiles cover the frame and the push carries words, lights and limits", "[lights][tiles]"
+    "tiles cover the frame and the push carries words and lights", "[lights][tiles]"
 ) {
     CHECK(gfx::light_tiles_of({2560, 1440}) == vec2<uint32>{160, 90});
     CHECK(gfx::light_tiles_of({1281, 721}) == vec2<uint32>{81, 46});
 
-    const auto push = gfx::light_tiles_push_of({2560, 1440}, 8, 200, 16, 0.01F);
+    const auto push = gfx::light_tiles_push_of({2560, 1440}, 8, 200, 0.01F);
     CHECK(push.extent == vec4<uint32>{2560, 1440, 160, 8});
-    CHECK(push.lights == vec4<uint32>{200, 16, 0, 0});
+    CHECK(push.lights == vec4<uint32>{200, 0, 0, 0});
     CHECK(push.tune.x == 0.01F);
 
-    const auto wide = gfx::light_tiles_push_of({64, 64}, 99, 1, 999, 0.0F);
+    const auto wide = gfx::light_tiles_push_of({64, 64}, 99, 1, 0.0F);
     CHECK(wide.extent.w == gfx::light_tile_most_words);
-    CHECK(wide.lights.y == gfx::light_tile_keep_most);
-    CHECK(gfx::light_tiles_push_of({64, 64}, 1, 1, 0, 0.0F).lights.y == 0);
 }
 
 TEST_CASE(
@@ -210,7 +210,8 @@ auto voxel_lights(
 }  // namespace
 
 TEST_CASE(
-    "point lights in one grid cell merge into a box around them", "[lights][points]"
+    "point lights in one grid cell merge into a box that carries their summed power",
+    "[lights][points]"
 ) {
     std::vector<gfx::point_light_candidate> lights{
         light_at(5, {0.5F, 0.5F, 0.5F}, 8.0F, 4.0F),
@@ -227,15 +228,17 @@ TEST_CASE(
     CHECK(lights[0].key == 2);
     CHECK(lights[0].position == vec3f{1.0F, 1.0F, 1.0F});
     CHECK(lights[0].range == 12.0F);
-    CHECK(lights[0].strength == 6.0F);
+    CHECK(lights[0].strength == 12.0F);
     CHECK(lights[0].reserved);
     CHECK(lights[0].extent == gfx::point_light_reach_gain(vec3f{1.0F, 1.0F, 1.0F}));
     CHECK(lights[0].extent > 0.8F);
-    CHECK(gfx::point_light_reach_gain(vec3f{0.5F, 0.5F, 0.5F}) == 0.0F);
+    CHECK(gfx::point_light_reach_gain(vec3f{0.5F, 0.5F, 0.5F}) == gfx::point_light_field_lift);
     CHECK(shaped[0].position == vec3f{1.0F, 1.0F, 1.0F});
     CHECK(shaped[0].half_size == vec3f{1.0F, 1.0F, 1.0F});
     CHECK(shaped[0].range == 12.0F);
+    CHECK(shaped[0].weight == Catch::Approx((64.0F + 144.0F + 36.0F) / 144.0F));
     CHECK(lights[1].key == 4);
+    CHECK(shaped[1].weight == 1.0F);
     CHECK(shaped[1].position == vec3f{2.5F, 0.5F, 0.5F});
     CHECK(shaped[1].half_size == vec3f{0.5F, 0.5F, 0.5F});
 }
@@ -253,6 +256,8 @@ TEST_CASE(
     CHECK(lights.size() == 1);
     CHECK(lights[0].position == vec3f{1.0F, 0.5F, 0.5F});
     CHECK(shaped[0].half_size == vec3f{1.5F, 0.5F, 0.5F});
+    CHECK(shaped[0].weight == 2.0F);
+    CHECK(lights[0].strength == 2.0F);
 
     lights = {
         light_at(1, {0.5F, 0.5F, 0.5F}, 8.0F),
@@ -263,6 +268,8 @@ TEST_CASE(
     REQUIRE(lights.size() == 2);
     CHECK(shaped[0].half_size == vec3f{0.5F, 0.5F, 0.5F});
     CHECK(shaped[1].position == vec3f{5.0F, 1.0F, 1.0F});
+    CHECK(shaped[0].weight == 1.0F);
+    CHECK(shaped[1].weight == 1.0F);
 
     CHECK(gfx::merge_point_lights(lights, shaped, 0.0F, 0.5F, cells) == 0);
 }

@@ -51,10 +51,13 @@ class occupancy_clipmap {
 public:
     using layout = gfx::occupancy_clipmap_layout;
 
+    static constexpr int32 sampled_images = layout::level_count + 1;
+
     occupancy_clipmap(
         vulkan_context& context,
         vk::DescriptorPool descriptor_pool,
-        const model_occupancy_buffer& model_volumes
+        const model_occupancy_buffer& model_volumes,
+        const material_set& swaying
     );
     ~occupancy_clipmap();
 
@@ -109,12 +112,16 @@ private:
         bool touched  = false;
     };
 
-    struct level_state {
+    struct image_state {
         vk::Image image         = nullptr;
         vk::DeviceMemory memory = nullptr;
         vk::ImageView view      = nullptr;
         bool readable           = false;
+    };
 
+    static constexpr int32 sway_level = layout::level_count - 1;
+
+    struct level_state : image_state {
         vec3i origin{};
         std::vector<slot> slots;
         std::vector<int32> queue;
@@ -127,9 +134,17 @@ private:
         std::unique_ptr<uniform_buffer> params;
         bool params_written = false;
         std::array<std::vector<vk::BufferImageCopy>, layout::level_count> copies;
+        std::vector<vk::BufferImageCopy> sway_copies;
     };
 
+    auto create_image_(image_state& state, vec3i extent) -> void;
     auto create_images_() -> void;
+    auto record_upload_(
+        vk::CommandBuffer cmd,
+        image_state& state,
+        std::span<const vk::BufferImageCopy> copies,
+        vk::Buffer staging
+    ) -> void;
     auto create_sets_(const model_occupancy_buffer& model_volumes) -> void;
 
     auto forget_everything_() -> void;
@@ -142,6 +157,7 @@ private:
         -> ::vw::content::model_fill;
     auto stage_(frame_state& frame, int32 level, slot& held, ::vw::content::model_fill fill)
         -> bool;
+    auto stage_sway_(frame_state& frame, const slot& held, ::vw::content::model_fill fill) -> void;
     auto report_packed_(const packed_change& change) -> void;
     [[nodiscard]] auto known_below_(vec3i chunk, int32 level) const -> uint8;
     [[nodiscard]] auto has_room_for_(int32 level) const -> bool;
@@ -156,6 +172,8 @@ private:
     std::array<vk::DescriptorSet, frames_in_flight> sets_{};
 
     std::array<level_state, layout::level_count> levels_;
+    image_state sway_;
+    const material_set* swaying_;
     std::array<frame_state, frames_in_flight> frames_;
 
     const ecs::world_grid* grid_ = nullptr;
@@ -174,6 +192,8 @@ private:
     auto mark_(level_state& state, int32 level, std::size_t index, bool known, bool hollow) -> void;
 
     std::unique_ptr<::vw::content::voxel_occupancy> scratch_;
+    std::unique_ptr<::vw::content::voxel_occupancy> sway_scratch_;
+    bool sways_ = false;
     occupancy_stats stats_;
 };
 

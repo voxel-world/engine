@@ -213,7 +213,6 @@ auto debug_window::render_local_light_panel() -> void {
 
     ImGui::SeparatorText("point lights");
     auto& points = renderer.get_point_light_settings();
-    ImGui::SliderFloat("sum most", &points.sum_most, 1.0f, 4.0f, "%.2f");
     ImGui::SliderFloat("bounce", &points.bounce, 0.0f, 0.5f, "%.2f");
     int capacity = static_cast<int>(points.capacity);
     if (ImGui::SliderInt("capacity", &capacity, 1, static_cast<int>(point_light_capacity))) {

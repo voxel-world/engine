@@ -154,6 +154,7 @@ private:
     [[nodiscard]] auto pick_voxel_() const -> std::optional<voxel_pick>;
     auto update_hovered_() -> void;
     auto draw_hover_() -> void;
+    auto mark_lights_() -> void;
     auto apply_tool_() -> void;
 
     auto render_ui() -> void;
@@ -195,6 +196,7 @@ private:
     bool world_ready_         = false;
     bool benching_            = false;
     bool skips_fog_           = false;
+    bool shows_lights_        = false;
 
     float32 fly_speed_             = 10000.0f;
     float32 ring_radius_chunks_    = 4.0f;

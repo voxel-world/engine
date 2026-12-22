@@ -39,7 +39,7 @@ auto point_light_reach_gain(
     vec3f half_size
 ) -> float32 {
     const vec3f single{point_light_half_voxel, point_light_half_voxel, point_light_half_voxel};
-    return math::length(math::max(half_size - single, vec3f{}));
+    return math::length(math::max(half_size - single, vec3f{})) + point_light_field_lift;
 }
 
 auto point_light_capacity_of(
@@ -79,10 +79,12 @@ auto merge_point_lights(
     std::vector<gpu_point_light> kept_shaped;
     std::vector<vec3f> lows;
     std::vector<vec3f> highs;
+    std::vector<float32> powers;
     kept.reserve(candidates.size());
     kept_shaped.reserve(candidates.size());
     lows.reserve(candidates.size());
     highs.reserve(candidates.size());
+    powers.reserve(candidates.size());
     for (uint32 index = 0; index < candidates.size(); ++index) {
         const point_light_candidate& light = candidates[index];
         const gpu_point_light& drawn       = shaped[index];
@@ -99,17 +101,19 @@ auto merge_point_lights(
             kept_shaped.push_back(drawn);
             lows.push_back(low);
             highs.push_back(high);
+            powers.push_back(drawn.weight * drawn.range * drawn.range);
             continue;
         }
         const uint32 into           = at->second;
         point_light_candidate& held = kept[into];
         held.key                    = std::min(held.key, light.key);
         held.range                  = std::max(held.range, light.range);
-        held.strength               = std::max(held.strength, light.strength);
+        held.strength               = held.strength + light.strength;
         held.reserved               = held.reserved || light.reserved;
         kept_shaped[into].range     = std::max(kept_shaped[into].range, drawn.range);
         lows[into]                  = math::min(lows[into], low);
         highs[into]                 = math::max(highs[into], high);
+        powers[into] += drawn.weight * drawn.range * drawn.range;
     }
 
     const auto merged = static_cast<uint32>(candidates.size() - kept.size());
@@ -120,8 +124,10 @@ auto merge_point_lights(
         gpu_point_light& drawn = kept_shaped[index];
         drawn.position         = (lows[index] + highs[index]) * 0.5F;
         drawn.half_size        = (highs[index] - lows[index]) * 0.5F;
-        kept[index].position   = drawn.position * voxel_units;
-        kept[index].extent     = point_light_reach_gain(drawn.half_size) * voxel_units;
+        drawn.weight =
+            drawn.range > 0.0F ? powers[index] / (drawn.range * drawn.range) : drawn.weight;
+        kept[index].position = drawn.position * voxel_units;
+        kept[index].extent   = point_light_reach_gain(drawn.half_size) * voxel_units;
     }
     candidates = std::move(kept);
     shaped     = std::move(kept_shaped);

@@ -125,7 +125,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     float detail   = detailFade(viewDepth);
     float rayZone  = voxelRayZone(voxelsFromWorld(fragPos)) * detail;
     bool sunRays   = (push.extent.z & LIGHT_SUN_RAYS) != 0u;
-    float traced   = rays.r * sunTerminator(normal);
+    float traced   = rays.r;
 
     float corners      = surface.occlusion * ubo.corner_shading.ao_strength;
     float aoFactor     = 1.0 - corners;
@@ -152,7 +152,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     float skyReach = pow(skyLevel, ubo.sky_params.x);
     float sunReach = pow(skyLevel, ubo.sky_params.y);
 
-    float sunShadow = sunRays ? mix(sunReach, traced, rayZone) : sunReach;
+    float sunShadow = (sunRays ? mix(sunReach, traced, rayZone) : sunReach) * sunTerminator(normal);
 
     if (ubo.debug_view == VIEW_SUN_LIGHT) {
         return shown(vec3(sunReach));
@@ -197,7 +197,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(points);
     }
 
-    vec3 lighting = (ambient + directional + points) * convexFactor * blob;
+    vec3 lighting = (ambient + lightsJoined(directional, points)) * convexFactor * blob;
     vec3 result   = lighting * color;
 
     vec3 glow = color * surface.glow * ubo.glow_params.x;
@@ -209,7 +209,9 @@ vec4 lightPixel(ivec2 pixel, float depth) {
             (ubo.fog.far_distance - viewDepth) / (ubo.fog.far_distance - ubo.fog.near_distance),
             0.0, 1.0
         );
-        result = mix(ubo.fog.color, result, fogFactor);
+        float open = max(skyReach, pow(ubo.sky_params.z, ubo.sky_params.x));
+        vec3 haze  = mix(ubo.cave_ambient.rgb, ubo.fog.color, open);
+        result     = mix(haze, result, fogFactor);
         glow *= fogFactor;
     }
 

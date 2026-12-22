@@ -1185,7 +1185,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a pillar put beside a lamp leaves one shadow band and the lamp taken away leaves no light",
+    "a pillar put beside a lamp leaves a shadow and the lamp taken away leaves no light",
     "[world][grid][sky_light]"
 ) {
     task_executor jobs;
@@ -1215,11 +1215,11 @@ TEST_CASE(
         CHECK(light_at(grid, block, row + vec3i{21, 0, 0}) > 0);
         CHECK(
             light_at(grid, block, row + vec3i{21, 0, 0}) ==
-            light_at(grid, block, row + vec3i{20, 0, 0})
+            light_at(grid, block, row + vec3i{20, 0, 0}) - 1
         );
         CHECK(
             light_at(grid, block, row + vec3i{21, 0, 0}) ==
-            light_at(grid, block, row + vec3i{22, 0, 0})
+            light_at(grid, block, row + vec3i{22, 0, 0}) - 1
         );
     }
 
@@ -1310,9 +1310,11 @@ TEST_CASE(
     const entity near = place_brazier(w, first, range);
     place_brazier(w, other, range);
     settle_sky(w);
-    REQUIRE(light_at(grid, block, first + vec3i{2, 0, 0}) == level - light_column::block_falloff);
     REQUIRE(
-        light_at(grid, block, first + vec3i{2, 0, 1}) == level - (2 * light_column::block_falloff)
+        light_at(grid, block, first + vec3i{2, 0, 0}) == level - (2 * light_column::block_falloff)
+    );
+    REQUIRE(
+        light_at(grid, block, first + vec3i{2, 0, 1}) == level - (3 * light_column::block_falloff)
     );
 
     w.destroy(near);

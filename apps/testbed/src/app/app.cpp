@@ -94,7 +94,8 @@ testbed_app::testbed_app(
             );
         }
     }
-    skips_fog_ = skips("fog");
+    skips_fog_    = skips("fog");
+    shows_lights_ = args.flag("--show-lights");
 
     auto& parts        = renderer.get_shading_parts();
     parts.corners      = !skips("corners");
@@ -143,12 +144,6 @@ testbed_app::testbed_app(
     }
     if (args.text("--light-bounce")) {
         renderer.get_point_light_settings().bounce = args.real("--light-bounce", 0.0F);
-    }
-    if (args.text("--light-sum-most")) {
-        renderer.get_point_light_settings().sum_most = args.real("--light-sum-most", 2.0F);
-    }
-    if (args.text("--tile-lights")) {
-        renderer.get_point_light_settings().tile_keep = args.count("--tile-lights", 16);
     }
     if (args.text("--light-capacity")) {
         renderer.get_point_light_settings().capacity =
@@ -342,6 +337,7 @@ auto testbed_app::render(
 
     update_hovered_();
     draw_hover_();
+    mark_lights_();
 
     render_ui();
     tick_shot_();
@@ -377,7 +373,7 @@ auto testbed_app::tick_shot_() -> void {
         return;
     }
     if (!shot_requested_) {
-        shot_requested_ = renderer.request_capture({});
+        shot_requested_ = renderer.request_capture({.with_overlays = shows_lights_});
         if (shot_requested_) {
             shot_requested_frame_ = shot_frames_;
         }

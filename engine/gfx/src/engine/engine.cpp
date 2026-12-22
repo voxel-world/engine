@@ -715,7 +715,6 @@ auto engine::write_bench_report_(
     lights.value("capacity", static_cast<uint64>(renderer_->get_point_light_settings().capacity))
         .value("placed", static_cast<uint64>(points.considered + points.merged))
         .value("merged", static_cast<uint64>(points.merged))
-        .value("tile_keep", static_cast<uint64>(renderer_->get_point_light_settings().tile_keep))
         .value("in_view", static_cast<uint64>(points.visible))
         .value("chosen", static_cast<uint64>(points.selected))
         .value("overflow", static_cast<uint64>(points.overflow))

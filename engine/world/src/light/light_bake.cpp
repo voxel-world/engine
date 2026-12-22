@@ -383,11 +383,6 @@ auto light_relight::check_(
             wanted = std::max(wanted, carried(lit, *there, step));
         }
     }
-    if (lit == channel::block) {
-        for (int32 step = 0; step < 6; step += 2) {
-            wanted = std::max(wanted, bridged_(grid, at, steps[static_cast<std::size_t>(step)]));
-        }
-    }
 
     if (wanted > *stored) {
         put_(grid, lit, at, wanted);
@@ -424,7 +419,6 @@ auto light_relight::dim_(
             }
 
             const bool fed = *stored < gone.level ||
-                (lit == channel::block && *stored == gone.level) ||
                 (lit == channel::sky && step == step_down && gone.level == open_sky &&
                  *stored == open_sky);
             if (fed) {
@@ -472,34 +466,7 @@ auto light_relight::brighten_(
             put_(grid, lit, next, child);
             queue.brightening.push_back(next);
         }
-
-        if (lit != channel::block || !voxel_(grid, from).is_empty()) {
-            continue;
-        }
-        for (const vec3i& step : steps) {
-            const vec3i next  = from + step;
-            const uint8 child = bridged_(grid, next, step);
-            const auto stored = level_(grid, lit, next);
-            if (!stored || child <= *stored || !voxel_(grid, next).is_empty()) {
-                continue;
-            }
-            put_(grid, lit, next, child);
-            queue.brightening.push_back(next);
-        }
     }
-}
-
-auto light_relight::bridged_(
-    world_grid& grid, vec3i at, vec3i along
-) -> uint8 {
-    const vec3i ahead  = at + along;
-    const vec3i behind = at - along;
-    if (!voxel_(grid, ahead).is_empty() || !voxel_(grid, behind).is_empty()) {
-        return 0;
-    }
-    const auto front = level_(grid, channel::block, ahead);
-    const auto back  = level_(grid, channel::block, behind);
-    return front && back ? std::min(*front, *back) : uint8{0};
 }
 
 auto light_relight::settle_touched_() -> void {

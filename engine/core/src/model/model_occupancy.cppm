@@ -84,4 +84,7 @@ struct voxel_occupancy {
 
 auto pack_occupancy_bricks(const voxel_occupancy& solid, int32 level, std::span<uint8> out) -> void;
 
+auto pack_grown_occupancy_bricks(const voxel_occupancy& solid, int32 level, std::span<uint8> out)
+    -> void;
+
 }  // namespace vw::content

@@ -43,6 +43,7 @@ public:
     static constexpr int32 street_columns = 8;
     static constexpr int32 crowd_radius   = 10;
     static constexpr float32 torch_range  = 16.0F;
+    static constexpr float32 lava_range   = 12.0F;
 
 private:
     struct walker {
@@ -60,6 +61,7 @@ private:
     auto place_bare_torch_(vec3i foot) -> ecs::entity;
     auto drift_flank_() -> void;
     auto build_flank_() -> bool;
+    [[nodiscard]] auto flank_foot_(uint32 index) const -> vec3i;
     [[nodiscard]] auto build_sides_() -> bool;
     auto drift_sides_() -> void;
     [[nodiscard]] auto sides_pose_() const -> camera_hint;
@@ -113,8 +115,11 @@ private:
         float32 phase = 0.0F;
     };
     std::vector<stander> standers_;
-    int32 station_       = -1;
-    bool pillars_        = false;
+    int32 station_ = -1;
+    bool pillars_  = false;
+    std::string lit_floor_;
+    bool torch_blocks_   = false;
+    uint32 fire_blocks_  = 0;
     float32 drift_       = 0.0F;
     uint32 drift_frames_ = 0;
     vec3i door_low_{};

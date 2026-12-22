@@ -103,12 +103,13 @@
   `occupancy_window_origin`, `occupancy_slot_of`, `occupancy_slot_index`,
   `occupancy_brick_bit`, обход — `march_occupancy`
   (`engine/gfx/src/resource/occupancy_layout.cppm`); упаковка блока —
-  `asset::pack_occupancy_bricks`; `occupancy_params` и запись текстур —
+  `asset::pack_occupancy_bricks`, маска качания — `asset::pack_grown_occupancy_bricks`;
+  `occupancy_params` и запись текстур —
   `resource/occupancy_clipmap.cppm/.cpp`; `occupancy_view_push` —
   `render/occupancy_view.cppm`.
 - **GLSL:** `shaders/include/occupancy.glsl` — `OccupancyParams`,
-  `occupancyBricks[3]`, `occupancyKnows`, `occupancyAt`, `occupancyBrickBit`,
-  `marchOccupancy`; `OccupancyViewPush` в `occupancy_view.frag`. Включающий файл
+  `occupancyBricks[3]`, `occupancySway`, `occupancyKnows`, `occupancyAt`,
+  `occupancyBrickBit`, `occupancySwayAt`, `marchOccupancy`; `OccupancyViewPush` в `occupancy_view.frag`. Включающий файл
   обязан до `#include` задать `OCCUPANCY_SET`.
 - **Менять вместе:**
   - числа раскладки: окна 16³ чанков на всех трёх уровнях
@@ -130,15 +131,22 @@
     (`finestLevel`), сдвиг `1e-3`, предел в 192 шага и правило «неизвестный чанк
     пуст». `marchOccupancy` — построчный перевод
     `march_occupancy`; при расхождении прав C++;
+  - маска качания `occupancySway` (привязка 3, `R8_UINT`, раскладка уровня 2: тексель на 8³
+    вокселей, бит на клетку 4³ в порядке блока): бит стоит, если в клетке или в соседней
+    по 26 направлениям внутри того же чанка есть вокселы качающихся материалов
+    (`material_catalog::swaying`). Пишется вместе с уровнем 0 тем же слотом и верна там, где
+    чанк известен на уровне 0; у сплошного и пустого чанка она нулевая;
   - `occupancy_view_push` (112 байт): `eye` — точка в вокселях от угла
     `base_chunk`, `w` — дальность; `corners` — направления в углы кадра в порядке
     верх-лево, верх-право, низ-право, низ-лево; `tonemap`; `base_chunk`.
 - **Наборы:** у вида занятости `set = 0`: 0 — `OccupancyParams`, 1 — три
-  `usampler3D`. Набор на кадр в полёте: параметры у каждого кадра свои, текстуры
+  `usampler3D`, 2 — `ModelOccupancy`, 3 — `occupancySway`; пул дескрипторов считает
+  `occupancy_clipmap::sampled_images` (4) на кадр. Набор на кадр в полёте: параметры у каждого кадра свои, текстуры
   общие.
 - **Сторож:** `static_assert` на `occupancy_params` (`valid` 48, размер 1584) и на
   `occupancy_view_push` (16, 80, 96, размер 112); тесты `[occupancy]` в
-  `tests/gfx/occupancy_march.test.cpp` и `tests/core/model/occupancy_bricks.test.cpp`
+  `tests/gfx/occupancy_march.test.cpp`, `tests/gfx/occupancy_bricks.test.cpp` (в том числе
+  расширенная маска) и `tests/core/model/occupancy_bricks.test.cpp`
   — только C++. Шейдер не сверяет ничто, кроме глаза: `--debug-view=occupancy`
   обязан дать те же силуэты, что обычный кадр.
 - **Если разошлись:** в виде занятости мир зеркален или собран из перемешанных
@@ -162,8 +170,18 @@
   - старт луча: подъём `0,02 + 2·10⁻⁴ · расстояние до глаза` вокселя вдоль нормали;
     у поверхности на сетке (`RAY_OFF_GRID` не стоит) и почти осевой нормали
     (`> 0,999`) координата по оси нормали прижимается к ближайшей плоскости
-    сетки, если она ближе `0,04`; качающаяся поверхность (`RAY_SWAYS`) пропускает
-    первые `1,5` вокселя пути — без этого лист затеняет сам себя;
+    сетки, если она ближе `0,04`; у качающейся поверхности (`RAY_SWAYS`) начало сначала
+    возвращается в положение покоя: из точки вычитается `leafSwayInGrid` — `leafSway`
+    `voxel.vert` с решёткой в вокселях сетки (`light_grid`) и ветром кадра `ubo.wind`;
+    решётка 8 вокселей совпадает с решёткой меша, пока чанки выровнены по 8 вокселей;
+    такой луч идёт по неподвижной занятости (`VoxelRay.still` бесконечно);
+  - луч от неподвижной поверхности идёт `marchSwayingOccupancy`: после `VOXEL_RAY_STILL`
+    (1,5 вокселя) в клетке 4³ с битом маски качания он проверяет занятость уровня 0 в точке,
+    сдвинутой на `−leafSwayNear` центра клетки (`windAt · wind.z` — то же смещение, что
+    `leafSway`, без решётки), и шагает по вокселю; в клетке без бита с ненулевым текселем
+    маски шаг не длиннее клетки, пустой грубый блок 8³ маску не читает. Тень качающейся
+    листвы на земле и стенах поэтому идёт вместе с листвой. Эталона на C++ у этого обхода нет;
+  - `pointVisibility` (`point_shadow.glsl`) идёт тем же обходом;
   - зона лучей `(416, 480, 416)` с краем `(32, 16, 32)` вокселей от глаза — та же
     граница, что `CORNER_REACH`: дальше начинается LOD, грань которого не лежит на
     тонкой занятости. Вне зоны тень берётся из кеша (`sunReach`);
@@ -227,19 +245,23 @@
 
 - **Менять вместе:** `light_tiles_push` ↔ `LightTilesPush` (`light_tiles_push_of`):
   `extent` (размер кадра, плиток по x, слов маски), `lights.x` — число огней,
-  `lights.y` — предел огней на плитку `tile_keep` (0 — без предела), зажатый
-  `light_tile_keep_most` ↔ `LIGHT_TILE_KEEP_MOST` (32: размер `groupPicked`), `tune.x` —
-  порог вклада, `tune.y` и `tune.z` не заняты (0), `tune.w` — предел сложения `sum_most` (до `POINT_SUM_KNEE` = 1 свет как есть, выше плавно к пределу, `pointSumSoft`), `shadow.z` — доля отражённого света `bounce` в тысячных (`POINT_BOUNCE_STEP`); `light_tile_most_words` ↔ `LIGHT_TILE_MOST_WORDS`
+  `lights.y`, `lights.z` и `lights.w` не заняты (0), `tune.x` —
+  порог вклада (ниже него огонь светит, но без луча и с общей видимостью), `tune.y`, `tune.z` и `tune.w` не заняты (0), `shadow.z` — доля света `bounce` за моделью (за рельефом 0) в тысячных (`POINT_BOUNCE_STEP`); `light_tile_most_words` ↔ `LIGHT_TILE_MOST_WORDS`
   задаёт и общие массивы плитки (`groupLights` хранит `vec4` положение и дальность,
+  `groupWeight` — вес огня,
   `groupLightIndex` — индекс огня в младших 8 битах и полуразмер коробки по осям в трёх
   старших байтах шагом 1/64 вокселя, `tileLightPacked` / `tileLightIndexOf` /
   `tileLightHalfOf`; индекс меньше 256 = `light_tile_most_words` · 32). Тест `[lights][tiles]`.
-- **Менять вместе:** `gpu_point_light` ↔ `PointLight` (32 байта std430): `position` 0,
+- **Менять вместе:** `gpu_point_light` ↔ `PointLight` (48 байт std430): `position` 0,
   `range` 12, `half_size` 16 (полуразмер коробки в вокселях, у одиночного огня
   `point_light_half_voxel` ↔ `POINT_LIGHT_HALF_VOXEL` = 0,5), `skip_model` 28 (читает только
-  CPU для деревьев моделей); цвет огня — общий `lamp_params`, своего у записи нет;
-  `point_light_reach_gain` ↔ `pointLightReachGain` — на сколько слитый огонь достаёт дальше
-  одиночного, этим запасом растут сфера отбора, сфера плитки и радиус дерева моделей.
+  CPU для деревьев моделей), `weight` 32 (множитель света `pointLightGeometry`: 1 у одиночного огня,
+  у слитого — сумма весов огней на квадрат отношения их дальности к общей; хвост до 48 —
+  выравнивание `vec3`); цвет огня — общий `lamp_params`, своего у записи нет;
+  `point_light_reach_gain` ↔ `pointLightReachGain` — запас к дальности при отборе по сфере
+  от точки грани: длина `pointLightInner` плюс подъём к воздушной клетке
+  `point_light_field_lift` ↔ `POINT_FIELD_LIFT` (0,5); этим запасом растут сфера отбора,
+  сфера плитки и радиус дерева моделей.
   Тест `[lights][points]`.
 - **Сторож:** `[model_rays]` (`tests/gfx/model_ray_set.test.cpp`): упаковка объёма,
   сдвиг, масштаб, поворот и база сетки, старт внутри коробки, дерево против перебора
@@ -290,9 +312,9 @@
     гранью. Аппаратную выборку атласа он берёт, только когда все воксели с ненулевым
     весом — воздух по `lightFieldSolid`; иначе связность проверяет ручной путь. Уровень
     твёрдого вокселя в атласе поэтому ни на что не влияет, и страница выгружается как
-    есть. На грани сетки (`lightOnGridFace`) поле — квадратичный B-сплайн по слою 3×3
-    перед гранью: записи таблицы берутся для не больше чем 2×2 страниц слоя, девять
-    вокселей читаются `texelFetch` без аппаратной фильтрации, веса сплайна умножаются на
+    есть. На грани сетки (`lightOnGridFace`) поле — ядро `lightKernel` (`light_kernel.glsl`, общее с `pointFieldAt`) по слою 4×4
+    перед гранью, занятость слоя — `occupancyWindow`: записи таблицы берутся для не больше чем 2×2 страниц слоя, шестнадцать
+    вокселей читаются `texelFetch` без аппаратной фильтрации, веса ядра умножаются на
     маску связного воздуха и нормируются. Массивы с индексом во время выполнения в этом
     пути не используются: они уходят в локальную память и заметно удорожают освещение.
     `lighting.comp` определяет `lightFieldSolid` по кирпичам занятости
@@ -310,7 +332,7 @@
   `eTransferDstOptimal` и обратно в `eShaderReadOnlyOptimal` барьерами против
   фрагментного и вычислительного чтения; первый кадр очищает таблицы кодом 256.
 - **Сторож:** `static_assert` на смещения 272 (`lamp_params`), 464, 480, 496 и размер
-  720 кадрового uniform; `[light_column]`, `[light_field]` и тесты стриминга проверяют
+  736 кадрового uniform; `[light_column]`, `[light_field]` и тесты стриминга проверяют
   поле на CPU. Шейдер сверяет только глаз: вид `sky light` (белое под открытым небом,
   чёрное в закрытом подземелье, мягкие переходы у входов) и `source light` (тёплое
   пятно вокруг излучателей без тёмной кромки у самого излучателя).

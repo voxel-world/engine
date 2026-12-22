@@ -28,6 +28,7 @@ constexpr int32 flank_post_gap      = 5;
 constexpr int32 flank_post_tall     = 4;
 constexpr int32 flank_rock          = 4;
 constexpr int32 flank_height        = 18;
+constexpr int32 lit_floor_height    = 10;
 constexpr float32 flank_circle      = 1.5F;
 constexpr float32 flank_turn_spread = 0.7F;
 constexpr float32 flank_side_pace   = 0.5F;
@@ -102,7 +103,9 @@ torch_scene::torch_scene(
     , slope_turn_{args.real("--slope-turn", 0.1F)}
     , drift_{std::max(args.real("--torch-drift", 0.0F), 0.0F)}
     , station_{args.integer("--sides-station", -1)}
-    , pillars_{args.text("--sides-object").value_or("body") == "pillar"} {
+    , pillars_{args.text("--sides-object").value_or("body") == "pillar"}
+    , lit_floor_{args.text("--torch-floor").value_or("")}
+    , torch_blocks_{args.flag("--torch-blocks")} {
     if (view_ != "room" && view_ != "door" && view_ != "brazier" && view_ != "slope" &&
         view_ != "pillar" && view_ != "flank" && view_ != "carpet" && view_ != "sides") {
         throw std::runtime_error(
@@ -111,6 +114,19 @@ torch_scene::torch_scene(
                 "carpet, sides",
                 view_
             )
+        );
+    }
+    if (!lit_floor_.empty() && lit_floor_ != "torches" && lit_floor_ != "lava") {
+        throw std::runtime_error(
+            std::format("unknown --torch-floor '{}'; known: torches, lava", lit_floor_)
+        );
+    }
+    if (torch_blocks_ &&
+        (layout_ != torch_layout::room || (view_ != "flank" && view_ != "carpet") ||
+         !lit_floor_.empty())) {
+        throw std::runtime_error(
+            "--torch-blocks works with torch-room --torch-view=flank or carpet, without "
+            "--torch-floor"
         );
     }
 }
@@ -235,6 +251,24 @@ auto torch_scene::drift_flank_() -> void {
     }
 }
 
+auto torch_scene::flank_foot_(
+    uint32 index
+) const -> vec3i {
+    const int32 spacing = field_spacing_ > 0 ?
+        field_spacing_ :
+        lit_floor_.empty() ?
+        flank_spacing :
+        1;
+    const auto side     = static_cast<int32>(
+        std::ceil(std::sqrt(static_cast<float32>(std::max(torches_wanted_, 1U))))
+    );
+    const auto row    = static_cast<int32>(index) / side;
+    const auto column = static_cast<int32>(index) % side;
+    return {
+        -flank_cluster - (column * spacing), floor_, (row * spacing) - (((side - 1) * spacing) / 2)
+    };
+}
+
 auto torch_scene::build_flank_() -> bool {
     auto& grid   = stand().grid();
     int32 lowest = std::numeric_limits<int32>::max();
@@ -248,7 +282,7 @@ auto torch_scene::build_flank_() -> bool {
         }
     }
     const int32 ceiling = lowest - flank_rock;
-    floor_              = ceiling - flank_height;
+    floor_              = ceiling - (lit_floor_.empty() ? flank_height : lit_floor_height);
     {
         auto edit = grid.begin_edit();
         if (!edit) {
@@ -281,23 +315,60 @@ auto torch_scene::build_flank_() -> bool {
                 return false;
             }
         }
+        const voxel lava{color_ids::red[8], material_ids::lava};
+        for (uint32 i = 0; lit_floor_ == "lava" && i < torches_wanted_; ++i) {
+            const vec3i foot = flank_foot_(i);
+            if (!count(edit->fill_voxels(foot, foot, lava))) {
+                return false;
+            }
+        }
+        const voxel fire{color_ids::amber[9], material_ids::fire};
+        for (uint32 i = 0; torch_blocks_ && i <= torches_wanted_; ++i) {
+            const vec3i foot  = i < torches_wanted_ ? flank_foot_(i) : vec3i{flank_side, floor_, 0};
+            const vec3f flame = bare_flame_at(foot);
+            const vec3i cell{
+                static_cast<int32>(std::floor(flame.x)),
+                static_cast<int32>(std::floor(flame.y)),
+                static_cast<int32>(std::floor(flame.z))
+            };
+            if (!count(edit->fill_voxels(cell, cell, fire))) {
+                return false;
+            }
+            ++fire_blocks_;
+        }
         if (!edit->commit()) {
             return false;
         }
     }
+    if (lit_floor_ == "lava") {
+        return true;
+    }
+    if (lit_floor_ == "torches") {
+        auto& world = stand().world();
+        for (uint32 i = 0; i < torches_wanted_; ++i) {
+            const vec3i foot = flank_foot_(i);
+            const vec3f at{
+                static_cast<float32>(foot.x) + 0.5F,
+                static_cast<float32>(foot.y) + 0.5F,
+                static_cast<float32>(foot.z) + 0.5F
+            };
+            const auto light =
+                world.create()
+                    .with<ecs::transform_component>()
+                    .with<ecs::light_component>()
+                    .get_entity();
+            world.edit<ecs::transform_component>(light).set_position(world_at_(at));
+            world.edit<ecs::light_component>(light) = {.range = lava_range};
+            ++torches_;
+        }
+        return true;
+    }
+    if (torch_blocks_) {
+        return true;
+    }
 
-    const int32 spacing = field_spacing_ > 0 ? field_spacing_ : flank_spacing;
-    const auto side     = static_cast<int32>(
-        std::ceil(std::sqrt(static_cast<float32>(std::max(torches_wanted_, 1U))))
-    );
     for (uint32 i = 0; i < torches_wanted_; ++i) {
-        const auto row    = static_cast<int32>(i) / side;
-        const auto column = static_cast<int32>(i) % side;
-        const vec3i foot{
-            -flank_cluster - (column * spacing),
-            floor_,
-            (row * spacing) - (((side - 1) * spacing) / 2)
-        };
+        const vec3i foot = flank_foot_(i);
         drifters_.push_back({place_bare_torch_(foot), bare_flame_at(foot), false});
     }
     const vec3i side_foot{flank_side, floor_, 0};
@@ -724,6 +795,10 @@ auto torch_scene::on_world_ready() -> void {
                 eye   = {5.0F, static_cast<float32>(floor_ + 9), 10.0F};
                 pitch = -80.0F;
                 yaw   = 180.0F;
+            } else if (!lit_floor_.empty()) {
+                eye   = {-7.5F, static_cast<float32>(floor_ + 5), 9.0F};
+                pitch = 0.0F;
+                yaw   = 180.0F;
             } else if (view_ == "carpet") {
                 eye   = {1.5F, static_cast<float32>(floor_ + 9), 0.5F};
                 pitch = -50.0F;
@@ -790,6 +865,8 @@ auto torch_scene::collect_report(
         .value("view", view_)
         .value("torches", static_cast<uint64>(torches_))
         .value("bare", bare_)
+        .value("lit_floor", lit_floor_)
+        .value("fire_blocks", static_cast<uint64>(fire_blocks_))
         .value("field_spacing", static_cast<int64>(field_spacing_))
         .value("lanterns", static_cast<uint64>(lanterns_))
         .value("braziers", static_cast<uint64>(braziers_))

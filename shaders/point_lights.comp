@@ -37,79 +37,125 @@ struct PointShade {
     uint rays;
 };
 
-const uint POINT_SORTED_MOST = 4u;
-const uint POINT_NONE        = 0xFFFFFFFFu;
-const float POINT_SUM_KNEE   = 1.0;
+const uint POINT_TRACED_MOST  = 4u;
+const uint POINT_NONE         = 0xFFFFFFFFu;
+const float POINT_TRUST_GAP   = 4.0;
+const float POINT_GUESS_PRIOR = 0.25;
+const float POINT_FAINT_LEAST = 1.0e-6;
+const float POINT_BOUNCE_STEP = 0.001;
 
-float pointSumSoft(float sum) {
-    float room = pointSumMost() - POINT_SUM_KNEE;
-    float over = sum - POINT_SUM_KNEE;
-    if (over <= 0.0 || room <= 0.0) {
-        return min(sum, POINT_SUM_KNEE);
+struct PointStrongest {
+    vec4 reach;
+    uvec4 slots;
+    float next;
+};
+
+void swapStronger(inout float heldReach, inout uint heldSlot, inout float reach, inout uint slot) {
+    if (reach > heldReach) {
+        float lowerReach = heldReach;
+        uint lowerSlot   = heldSlot;
+        heldReach        = reach;
+        heldSlot         = slot;
+        reach            = lowerReach;
+        slot             = lowerSlot;
     }
-    return POINT_SUM_KNEE + (room * (1.0 - exp(-over / room)));
+}
+
+void keepStrongest(inout PointStrongest strongest, float reach, uint slot) {
+    if (reach <= strongest.next) {
+        return;
+    }
+    swapStronger(strongest.reach.x, strongest.slots.x, reach, slot);
+    swapStronger(strongest.reach.y, strongest.slots.y, reach, slot);
+    swapStronger(strongest.reach.z, strongest.slots.z, reach, slot);
+    swapStronger(strongest.reach.w, strongest.slots.w, reach, slot);
+    strongest.next = max(strongest.next, reach);
+}
+
+struct PointTraced {
+    vec4 seen;
+    vec4 trust;
+    vec3 towardA;
+    vec3 towardB;
+    vec3 towardC;
+    vec3 towardD;
+};
+
+vec3 traceStrongest(RaySurface surface, vec3 point, float reach, uint slot, float next,
+                    inout PointShade shade, inout float seen, inout float trust) {
+    if (slot == POINT_NONE) {
+        return vec3(0.0);
+    }
+    ++shade.rays;
+    vec3 source = groupLightAt(slot).position;
+    seen        = pointVisibility(surface, source, tileLightIndexOf(groupLightIndex[slot]),
+                                  float(push.shadow.z) * POINT_BOUNCE_STEP);
+    trust       = clamp(((reach - next) / reach) * POINT_TRUST_GAP, 0.0, 1.0);
+    return normalize(source - point);
+}
+
+float pointAlike(vec3 a, vec3 b) {
+    float near = max(dot(a, b), 0.0);
+    near *= near;
+    near *= near;
+    return near * near;
 }
 
 PointShade shadeOrdered(RaySurface surface, vec3 point, bool traces) {
-    uint triedA   = POINT_NONE;
-    uint triedB   = POINT_NONE;
-    uint triedC   = POINT_NONE;
-
-    PointShade shade = PointShade(0.0, 0.0, 0u);
-    float lampLuma   = dot(ubo.lamp_params.rgb, POINT_LIGHT_LUMA);
-    uint count       = groupLightCount;
-    float unseen     = 0.0;
-    for (uint attempt = 0u; attempt < POINT_SORTED_MOST; ++attempt) {
-        uint best         = POINT_NONE;
-        float bestWeight  = 0.0;
-        float bestReached = 0.0;
-        for (uint slot = 0u; slot < count; ++slot) {
-            PointLight light = groupLightAt(slot);
-            float arriving   = pointLightGeometry(light, point, surface.normal);
-            float luma       = arriving * lampLuma;
-            if (luma <= push.tune.x) {
-                continue;
-            }
-            if (attempt == 0u) {
-                shade.all += arriving;
-                if (traces && luma > bestWeight) {
-                    best        = slot;
-                    bestWeight  = luma;
-                    bestReached = arriving;
-                }
-                continue;
-            }
-            if (slot == triedA || slot == triedB || slot == triedC) {
-                continue;
-            }
-            if (luma > bestWeight) {
-                best        = slot;
-                bestWeight  = luma;
-                bestReached = arriving;
-            }
-        }
-        if (best == POINT_NONE) {
-            break;
-        }
-        ++shade.rays;
-        PointLight source = groupLightAt(best);
-        bool blocked      = pointShadowed(surface, source.position, tileLightIndexOf(groupLightIndex[best]));
-        unseen += blocked ? bestReached : 0.0;
-        if (attempt == 0u) {
-            triedA = best;
-        } else if (attempt == 1u) {
-            triedB = best;
-        } else {
-            triedC = best;
+    PointShade shade         = PointShade(0.0, 0.0, 0u);
+    PointStrongest strongest = PointStrongest(vec4(0.0), uvec4(POINT_NONE), 0.0);
+    float lampLuma           = dot(ubo.lamp_params.rgb, POINT_LIGHT_LUMA);
+    uint count               = groupLightCount;
+    float faint              = 0.0;
+    float sum                = 0.0;
+    PointFieldAt field       = pointFieldAt(point, surface.normal);
+    PointPeak peak           = PointPeak(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), 0.0);
+    for (uint slot = 0u; slot < count; ++slot) {
+        float arriving = pointLightGeometryInto(groupLightAt(slot), field, peak);
+        sum += arriving;
+        if (arriving * lampLuma <= push.tune.x) {
+            faint += arriving;
+        } else if (traces) {
+            keepStrongest(strongest, arriving, slot);
         }
     }
-    shade.lit = pointSumSoft(max(shade.all - unseen, 0.0));
-    shade.all = pointSumSoft(shade.all);
+
+    float next     = strongest.next;
+    PointTraced at = PointTraced(vec4(1.0), vec4(0.0), vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
+    at.towardA = traceStrongest(surface, point, strongest.reach.x, strongest.slots.x, next, shade, at.seen.x, at.trust.x);
+    at.towardB = traceStrongest(surface, point, strongest.reach.y, strongest.slots.y, next, shade, at.seen.y, at.trust.y);
+    at.towardC = traceStrongest(surface, point, strongest.reach.z, strongest.slots.z, next, shade, at.seen.z, at.trust.z);
+    at.towardD = traceStrongest(surface, point, strongest.reach.w, strongest.slots.w, next, shade, at.seen.w, at.trust.w);
+
+    float mean   = (POINT_GUESS_PRIOR + dot(at.trust, at.seen)) / (POINT_GUESS_PRIOR + dot(at.trust, vec4(1.0)));
+    float unseen = faint * (1.0 - mean);
+    if (next <= 0.0) {
+        vec4 sure = clamp(((strongest.reach * lampLuma) - push.tune.x) / max(push.tune.x, POINT_FAINT_LEAST), 0.0, 1.0);
+        unseen += dot(strongest.reach, vec4(1.0) - mix(vec4(mean), at.seen, sure));
+    } else {
+        for (uint slot = 0u; slot < count; ++slot) {
+            PointLight light = groupLightAt(slot);
+            float arriving   = pointLightGeometry(light, field);
+            float above      = (arriving * lampLuma) - push.tune.x;
+            if (above <= 0.0) {
+                continue;
+            }
+            vec3 along    = normalize(light.position - point);
+            vec4 votes    = vec4(pointAlike(along, at.towardA), pointAlike(along, at.towardB),
+                                 pointAlike(along, at.towardC), pointAlike(along, at.towardD)) * at.trust;
+            float visible = (POINT_GUESS_PRIOR + dot(votes, at.seen)) / (POINT_GUESS_PRIOR + dot(votes, vec4(1.0)));
+            visible       = mix(mean, visible, clamp(above / max(push.tune.x, POINT_FAINT_LEAST), 0.0, 1.0));
+            vec4 own      = vec4(equal(strongest.slots, uvec4(slot)));
+            visible       = mix(visible, dot(own, at.seen), dot(own, at.trust));
+            unseen += arriving * (1.0 - visible);
+        }
+    }
+    shade.all = sum > 0.0 ? pointPeakLevel(peak, field) : 0.0;
+    shade.lit = sum > 0.0 ? shade.all * clamp(1.0 - (unseen / sum), 0.0, 1.0) : 0.0;
     return shade;
 }
 
 const float POINT_RATIO_SKIPPED = -1.0;
-const float POINT_BOUNCE_STEP   = 0.001;
 
 uint ratioShade(ivec2 pixel, bool empty, bool traces, bool onFace) {
     if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
@@ -122,9 +168,8 @@ uint ratioShade(ivec2 pixel, bool empty, bool traces, bool onFace) {
         vec3 point = surface.voxels + vec3(ubo.occupancy_base.xyz * 64);
         shade      = shadeOrdered(surface, point, traces);
     }
-    float bounce = float(push.shadow.z) * POINT_BOUNCE_STEP;
     float ratio  = !traces || shade.all <= 0.0 ? POINT_RATIO_SKIPPED
-                                               : mix(min(shade.lit / shade.all, 1.0), 1.0, bounce);
+                                               : min(shade.lit / shade.all, 1.0);
     if (ratio >= 0.0 && onFace) {
         ratio += POINT_FACE_STRIDE * float(pointFaceOf(surface.normal, surface.rayFlags));
     }

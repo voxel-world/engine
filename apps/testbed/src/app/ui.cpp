@@ -61,6 +61,7 @@ auto testbed_app::render_ui() -> void {
         ImGui::TextUnformatted("F1 - toggle cursor");
         ImGui::TextUnformatted("LMB - use the tool, cursor captured");
         ImGui::TextUnformatted("N - pause the sun, [ ] - move it");
+        ImGui::TextUnformatted("L - mark point lights");
         ImGui::TextUnformatted("CTRL+F12 - engine debug tool");
         ImGui::TextUnformatted("ESC - exit");
     }
@@ -142,6 +143,7 @@ auto testbed_app::render_ui() -> void {
         if (ImGui::Checkbox("Carry a torch", &torch)) {
             set_torch_(torch);
         }
+        ImGui::Checkbox("Mark point lights", &shows_lights_);
 
         if (world_grid_ != nullptr) {
             if (ImGui::Button("Drop lamp")) {
@@ -171,6 +173,9 @@ auto testbed_app::handle_key_press(
         case plat::keyboard::keys::F1:
             camera_controller_->toggle_mouse_captured();
             camera_controller_->toggle_keyboard_control_enabled();
+            break;
+        case plat::keyboard::keys::L:
+            shows_lights_ = !shows_lights_;
             break;
         case plat::keyboard::keys::N:
             day_night_.set_running(!day_night_.is_running());

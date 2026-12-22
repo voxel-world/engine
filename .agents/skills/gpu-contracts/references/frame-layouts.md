@@ -15,12 +15,13 @@
   читают.
 - **Сторож:** `static_assert(offsetof(...))` на `directional_light` (144) и
   каждое поле от `corner_shading` (224) до `shading_skips` (496), включая
-  `cave_ambient` (240; w — дальность света у камеры `cave_reach`), `fog` (336;
+  `cave_ambient` (240; w — дальность света у камеры `cave_reach`), `sky_params` (256;
+  x — `sky_curve`, y — `sun_curve`, z — уровень неба у глаза 0…1, `sky_level_around`), `fog` (336;
   32 байта, `static_assert(sizeof(fog_data) == 32)`: после `enabled` — `detail_near`
   и `detail_far`, границы затухания деталей в глубине вида, `float max` — без
   затухания; `detailFade` в `frame_uniform.glsl`), `clusters` (384), `light_grid` (464) и `sky_window` (480), затем
   `inverse_projection` (512) и `inverse_view` (576), `previous_view_projection` (640),
-  `jitter` (704), `sizeof == 720` под структурой и размеры
+  `jitter` (704), `wind` (720), `sizeof == 736` под структурой и размеры
   вложенных `directional_light_data` (48), `corner_shading_data` и `cluster_data`. Шейдер они не видят: сдвинул поле в C++ — сборка встала, это и
   есть момент сдвинуть его в `frame_uniform.glsl`. Сдвиг только в шейдере не ловит ничто.
 - `inverse_projection` и `inverse_view` — обратные к `proj` и `view` этого кадра;
@@ -195,11 +196,11 @@
 | | 2 | `vacant_descriptor_sets_` — пустой набор, держит номера следующих | не объявлен |
 | | 3 | набор пятен | см. выше |
 | | 4 | `palette_buffer` | `PaletteBuffer` |
-| | 5 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]`, `ModelOccupancy` |
+| | 5 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]`, `ModelOccupancy`, `occupancySway` |
 | | 6 | `light_map::get_set` | `skyTable`, `skyAtlas`, `blockTable`, `blockAtlas` |
 | | push | `world_push_constant_data` (48 байт, вершинный шаг): ветер, сетка, ветер прошлого кадра | `WorldPush` |
 | мировой | location 2 | `quad::get_attribute_descriptions`: `eR32Uint`, по инстансу | `in uint inInstanceIndex` |
-| вид занятости | 0 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]` |
+| вид занятости | 0 | `occupancy_clipmap::get_descriptor_set` | `OccupancyParams`, `occupancyBricks[3]`, `occupancySway` |
 | | push | `occupancy_view_push` (112 байт, фрагментный шаг) | `OccupancyViewPush` |
 | травы | 0, 2, 3, 4, 5, 6 | те же наборы, что у мирового, но привязаны с раскладкой травы | `grass.vert` + общий `voxel.frag` |
 | | 1 | `grass_renderer::ensure_frame_buffers_`: 0 инстансы, 1 квады | `Instances`, `Quads` |
@@ -218,6 +219,8 @@
 
 Ветер: `wind` в `WorldPush` — `xy` направление, `z` размах
 листвы в вокселях, `w` время, умноженное на скорость; пишет `renderer::wind_push_`.
+Тот же вектор кадр кладёт в `uniform_buffer_object::wind` ↔ `ubo.wind`: лучи тени
+(`voxelRayFrom`) возвращают по нему качающуюся листву в положение покоя.
 У травы `GrassPush.wind.w` — время без скорости, скорость в `shape.w`. Формула порыва
 одна в `grass.vert` и в `leafSway` (`voxel.vert`): правишь одну —
 правь обе, иначе трава и кроны качаются врозь. `static_assert` на размер

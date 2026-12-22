@@ -46,11 +46,14 @@ constexpr vk::PipelineStageFlags reading_stages =
 occupancy_clipmap::occupancy_clipmap(
     vulkan_context& context,
     vk::DescriptorPool descriptor_pool,
-    const model_occupancy_buffer& model_volumes
+    const model_occupancy_buffer& model_volumes,
+    const material_set& swaying
 )
     : context_{&context}
     , descriptor_pool_{descriptor_pool}
-    , scratch_{std::make_unique<::vw::content::voxel_occupancy>()} {
+    , swaying_{&swaying}
+    , scratch_{std::make_unique<::vw::content::voxel_occupancy>()}
+    , sway_scratch_{std::make_unique<::vw::content::voxel_occupancy>()} {
     for (int32 level = 0; level < layout::level_count; ++level) {
         levels_[static_cast<std::size_t>(level)].slots.resize(
             static_cast<std::size_t>(layout::slot_count(level))
@@ -79,62 +82,69 @@ occupancy_clipmap::~occupancy_clipmap() {
     for (const auto set : sets_) {
         static_cast<void>(device.freeDescriptorSets(descriptor_pool_, set));
     }
-    for (auto& level : levels_) {
-        device.destroyImageView(level.view);
-        device.destroyImage(level.image);
-        device.freeMemory(level.memory);
+    const auto destroy = [&](const image_state& state) {
+        device.destroyImageView(state.view);
+        device.destroyImage(state.image);
+        device.freeMemory(state.memory);
+    };
+    for (const auto& level : levels_) {
+        destroy(level);
     }
+    destroy(sway_);
     device.destroyDescriptorSetLayout(set_layout_);
     device.destroySampler(sampler_);
+}
+
+auto occupancy_clipmap::create_image_(
+    image_state& state, vec3i extent
+) -> void {
+    const vk::Device device = context_->get_device();
+
+    vk::ImageCreateInfo image_info{};
+    image_info.imageType = vk::ImageType::e3D;
+    image_info.extent    = vk::Extent3D{
+        static_cast<uint32>(extent.x), static_cast<uint32>(extent.y), static_cast<uint32>(extent.z)
+    };
+    image_info.mipLevels     = 1;
+    image_info.arrayLayers   = 1;
+    image_info.format        = brick_format;
+    image_info.tiling        = vk::ImageTiling::eOptimal;
+    image_info.initialLayout = vk::ImageLayout::eUndefined;
+    image_info.usage   = vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled;
+    image_info.samples = vk::SampleCountFlagBits::e1;
+    image_info.sharingMode = vk::SharingMode::eExclusive;
+
+    state.image = vk_must(device.createImage(image_info), "create occupancy image");
+
+    const vk::MemoryRequirements needs = device.getImageMemoryRequirements(state.image);
+
+    vk::MemoryAllocateInfo alloc_info{};
+    alloc_info.allocationSize  = needs.size;
+    alloc_info.memoryTypeIndex = memory_type_for(
+        context_->get_physical_device(),
+        needs.memoryTypeBits,
+        vk::MemoryPropertyFlagBits::eDeviceLocal
+    );
+
+    state.memory = vk_must(device.allocateMemory(alloc_info), "allocate occupancy image");
+    vk_must(device.bindImageMemory(state.image, state.memory, 0), "bind occupancy image");
+
+    vk::ImageViewCreateInfo view_info{};
+    view_info.image            = state.image;
+    view_info.viewType         = vk::ImageViewType::e3D;
+    view_info.format           = brick_format;
+    view_info.subresourceRange = whole_image();
+
+    state.view = vk_must(device.createImageView(view_info), "create occupancy image view");
 }
 
 auto occupancy_clipmap::create_images_() -> void {
     const vk::Device device = context_->get_device();
 
     for (std::size_t index = 0; index < levels_.size(); ++index) {
-        auto& level = levels_[index];
-
-        const vec3i extent = layout::texture_extent(static_cast<int32>(index));
-
-        vk::ImageCreateInfo image_info{};
-        image_info.imageType = vk::ImageType::e3D;
-        image_info.extent    = vk::Extent3D{
-            static_cast<uint32>(extent.x),
-            static_cast<uint32>(extent.y),
-            static_cast<uint32>(extent.z)
-        };
-        image_info.mipLevels     = 1;
-        image_info.arrayLayers   = 1;
-        image_info.format        = brick_format;
-        image_info.tiling        = vk::ImageTiling::eOptimal;
-        image_info.initialLayout = vk::ImageLayout::eUndefined;
-        image_info.usage = vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled;
-        image_info.samples     = vk::SampleCountFlagBits::e1;
-        image_info.sharingMode = vk::SharingMode::eExclusive;
-
-        level.image = vk_must(device.createImage(image_info), "create occupancy image");
-
-        const vk::MemoryRequirements needs = device.getImageMemoryRequirements(level.image);
-
-        vk::MemoryAllocateInfo alloc_info{};
-        alloc_info.allocationSize  = needs.size;
-        alloc_info.memoryTypeIndex = memory_type_for(
-            context_->get_physical_device(),
-            needs.memoryTypeBits,
-            vk::MemoryPropertyFlagBits::eDeviceLocal
-        );
-
-        level.memory = vk_must(device.allocateMemory(alloc_info), "allocate occupancy image");
-        vk_must(device.bindImageMemory(level.image, level.memory, 0), "bind occupancy image");
-
-        vk::ImageViewCreateInfo view_info{};
-        view_info.image            = level.image;
-        view_info.viewType         = vk::ImageViewType::e3D;
-        view_info.format           = brick_format;
-        view_info.subresourceRange = whole_image();
-
-        level.view = vk_must(device.createImageView(view_info), "create occupancy image view");
+        create_image_(levels_[index], layout::texture_extent(static_cast<int32>(index)));
     }
+    create_image_(sway_, layout::texture_extent(sway_level));
 
     vk::SamplerCreateInfo sampler_info{};
     sampler_info.magFilter     = vk::Filter::eNearest;
@@ -156,7 +166,11 @@ auto occupancy_clipmap::create_sets_(
     constexpr vk::ShaderStageFlags readers =
         vk::ShaderStageFlagBits::eFragment | vk::ShaderStageFlagBits::eCompute;
 
-    std::array<vk::DescriptorSetLayoutBinding, 3> bindings{};
+    std::array<vk::DescriptorSetLayoutBinding, 4> bindings{};
+    bindings[3].binding         = 3;
+    bindings[3].descriptorType  = vk::DescriptorType::eCombinedImageSampler;
+    bindings[3].descriptorCount = 1;
+    bindings[3].stageFlags      = readers;
     bindings[2].binding         = 2;
     bindings[2].descriptorType  = vk::DescriptorType::eStorageBuffer;
     bindings[2].descriptorCount = 1;
@@ -210,7 +224,17 @@ auto occupancy_clipmap::create_sets_(
         volumes_info.offset = 0;
         volumes_info.range  = model_occupancy_buffer::byte_size();
 
-        std::array<vk::WriteDescriptorSet, 3> writes{};
+        vk::DescriptorImageInfo sway_info{};
+        sway_info.sampler     = sampler_;
+        sway_info.imageView   = sway_.view;
+        sway_info.imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+
+        std::array<vk::WriteDescriptorSet, 4> writes{};
+        writes[3].dstSet          = sets_[frame];
+        writes[3].dstBinding      = 3;
+        writes[3].descriptorType  = vk::DescriptorType::eCombinedImageSampler;
+        writes[3].descriptorCount = 1;
+        writes[3].pImageInfo      = &sway_info;
         writes[2].dstSet          = sets_[frame];
         writes[2].dstBinding      = 2;
         writes[2].descriptorType  = vk::DescriptorType::eStorageBuffer;
@@ -379,6 +403,7 @@ auto occupancy_clipmap::update(
     for (auto& copies : current.copies) {
         copies.clear();
     }
+    current.sway_copies.clear();
     stats_.packed_frame = 0;
     stats_.pack_ms      = 0.0F;
     packed_changes_.clear();
@@ -430,6 +455,8 @@ auto occupancy_clipmap::update(
 auto occupancy_clipmap::read_chunk_(
     const ecs::world_grid& grid, vec3i chunk
 ) -> ::vw::content::model_fill {
+    sways_ = false;
+
     const ecs::chunk* placed = grid.find_chunk(chunk);
     if (placed == nullptr) {
         return ::vw::content::model_fill::air;
@@ -440,15 +467,18 @@ auto occupancy_clipmap::read_chunk_(
         return fill;
     }
     const auto view = placed->get_model().read();
-    return view && ::vw::content::build_rows_page_by_page(*view, *scratch_) ?
-        ::vw::content::model_fill::mixed :
-        ::vw::content::model_fill::air;
+    if (!view || !::vw::content::build_rows_page_by_page(*view, *scratch_)) {
+        return ::vw::content::model_fill::air;
+    }
+    sways_ = swaying_->any() && ::vw::content::build_rows_of(*view, *sway_scratch_, *swaying_);
+    return ::vw::content::model_fill::mixed;
 }
 
 auto occupancy_clipmap::has_room_for_(
     int32 level
 ) const -> bool {
-    return staged_ + ::vw::content::occupancy_brick_count(level) <= staging_bytes;
+    const std::size_t sway = level == 0 ? ::vw::content::occupancy_brick_count(sway_level) : 0;
+    return staged_ + ::vw::content::occupancy_brick_count(level) + sway <= staging_bytes;
 }
 
 auto occupancy_clipmap::stage_(
@@ -480,6 +510,9 @@ auto occupancy_clipmap::stage_(
     frame.copies[static_cast<std::size_t>(level)].push_back(region);
 
     staged_ += bytes;
+    if (level == 0) {
+        stage_sway_(frame, held, fill);
+    }
     mark_(
         levels_[static_cast<std::size_t>(level)],
         level,
@@ -491,6 +524,33 @@ auto occupancy_clipmap::stage_(
     );
     ++stats_.packed_frame;
     return seen_before || fill != ::vw::content::model_fill::air;
+}
+
+auto occupancy_clipmap::stage_sway_(
+    frame_state& frame, const slot& held, ::vw::content::model_fill fill
+) -> void {
+    const int32 across = layout::bricks_per_chunk(sway_level);
+    const auto bytes   = ::vw::content::occupancy_brick_count(sway_level);
+
+    const std::span<uint8> bricks{frame.mapped + staged_, bytes};
+    if (fill == ::vw::content::model_fill::mixed && sways_) {
+        ::vw::content::pack_grown_occupancy_bricks(*sway_scratch_, sway_level, bricks);
+    } else {
+        std::ranges::fill(bricks, uint8{0});
+    }
+
+    const vec3i slot_at = gfx::occupancy_slot_of(held.chunk, sway_level);
+
+    vk::BufferImageCopy region{};
+    region.bufferOffset                = staged_;
+    region.imageSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
+    region.imageSubresource.layerCount = 1;
+    region.imageOffset = vk::Offset3D{slot_at.x * across, slot_at.y * across, slot_at.z * across};
+    region.imageExtent = vk::Extent3D{
+        static_cast<uint32>(across), static_cast<uint32>(across), static_cast<uint32>(across)
+    };
+    frame.sway_copies.push_back(region);
+    staged_ += bytes;
 }
 
 auto occupancy_clipmap::known_below_(
@@ -617,67 +677,69 @@ auto occupancy_clipmap::write_params_(
     frame.params_written = true;
 }
 
+auto occupancy_clipmap::record_upload_(
+    vk::CommandBuffer cmd,
+    image_state& state,
+    std::span<const vk::BufferImageCopy> copies,
+    vk::Buffer staging
+) -> void {
+    if (copies.empty() && state.readable) {
+        return;
+    }
+
+    vk::ImageMemoryBarrier to_write{};
+    to_write.srcAccessMask = state.readable ? vk::AccessFlagBits::eShaderRead : vk::AccessFlags{};
+    to_write.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+    to_write.oldLayout =
+        state.readable ? vk::ImageLayout::eShaderReadOnlyOptimal : vk::ImageLayout::eUndefined;
+    to_write.newLayout           = vk::ImageLayout::eTransferDstOptimal;
+    to_write.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
+    to_write.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
+    to_write.image               = state.image;
+    to_write.subresourceRange    = whole_image();
+
+    cmd.pipelineBarrier(
+        state.readable ?
+            reading_stages :
+            vk::PipelineStageFlags{vk::PipelineStageFlagBits::eTopOfPipe},
+        vk::PipelineStageFlagBits::eTransfer,
+        {},
+        nullptr,
+        nullptr,
+        to_write
+    );
+
+    if (!copies.empty()) {
+        cmd.copyBufferToImage(staging, state.image, vk::ImageLayout::eTransferDstOptimal, copies);
+    }
+
+    vk::ImageMemoryBarrier to_read{};
+    to_read.srcAccessMask       = vk::AccessFlagBits::eTransferWrite;
+    to_read.dstAccessMask       = vk::AccessFlagBits::eShaderRead;
+    to_read.oldLayout           = vk::ImageLayout::eTransferDstOptimal;
+    to_read.newLayout           = vk::ImageLayout::eShaderReadOnlyOptimal;
+    to_read.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
+    to_read.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
+    to_read.image               = state.image;
+    to_read.subresourceRange    = whole_image();
+
+    cmd.pipelineBarrier(
+        vk::PipelineStageFlagBits::eTransfer, reading_stages, {}, nullptr, nullptr, to_read
+    );
+
+    state.readable = true;
+}
+
 auto occupancy_clipmap::record_uploads(
     vk::CommandBuffer cmd, uint32 frame
 ) -> void {
-    auto& current = frames_[frame];
+    auto& current            = frames_[frame];
+    const vk::Buffer staging = current.staging->get_buffer();
 
     for (std::size_t level = 0; level < levels_.size(); ++level) {
-        auto& state        = levels_[level];
-        const auto& copies = current.copies[level];
-
-        if (copies.empty() && state.readable) {
-            continue;
-        }
-
-        vk::ImageMemoryBarrier to_write{};
-        to_write.srcAccessMask =
-            state.readable ? vk::AccessFlagBits::eShaderRead : vk::AccessFlags{};
-        to_write.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
-        to_write.oldLayout =
-            state.readable ? vk::ImageLayout::eShaderReadOnlyOptimal : vk::ImageLayout::eUndefined;
-        to_write.newLayout           = vk::ImageLayout::eTransferDstOptimal;
-        to_write.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
-        to_write.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
-        to_write.image               = state.image;
-        to_write.subresourceRange    = whole_image();
-
-        cmd.pipelineBarrier(
-            state.readable ?
-                reading_stages :
-                vk::PipelineStageFlags{vk::PipelineStageFlagBits::eTopOfPipe},
-            vk::PipelineStageFlagBits::eTransfer,
-            {},
-            nullptr,
-            nullptr,
-            to_write
-        );
-
-        if (!copies.empty()) {
-            cmd.copyBufferToImage(
-                current.staging->get_buffer(),
-                state.image,
-                vk::ImageLayout::eTransferDstOptimal,
-                copies
-            );
-        }
-
-        vk::ImageMemoryBarrier to_read{};
-        to_read.srcAccessMask       = vk::AccessFlagBits::eTransferWrite;
-        to_read.dstAccessMask       = vk::AccessFlagBits::eShaderRead;
-        to_read.oldLayout           = vk::ImageLayout::eTransferDstOptimal;
-        to_read.newLayout           = vk::ImageLayout::eShaderReadOnlyOptimal;
-        to_read.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
-        to_read.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
-        to_read.image               = state.image;
-        to_read.subresourceRange    = whole_image();
-
-        cmd.pipelineBarrier(
-            vk::PipelineStageFlagBits::eTransfer, reading_stages, {}, nullptr, nullptr, to_read
-        );
-
-        state.readable = true;
+        record_upload_(cmd, levels_[level], current.copies[level], staging);
     }
+    record_upload_(cmd, sway_, current.sway_copies, staging);
 }
 
 }  // namespace vw::gfx

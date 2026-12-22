@@ -28,4 +28,15 @@ vec3 leafSway(vec3 localPos, mat4 model, vec4 wind) {
     return offset * (wind.z * length(model[0].xyz));
 }
 
+vec3 leafSwayInGrid(vec3 voxels, vec3 origin, float perUnit, vec4 wind) {
+    float size = 1.0 / perUnit;
+    mat4 grid  = mat4(vec4(size, 0.0, 0.0, 0.0), vec4(0.0, size, 0.0, 0.0), vec4(0.0, 0.0, size, 0.0),
+                      vec4(origin, 1.0));
+    return leafSway(voxels, grid, wind) * perUnit;
+}
+
+vec3 leafSwayNear(vec3 voxels, vec3 origin, float perUnit, vec4 wind) {
+    return windAt(origin + (voxels / perUnit), wind) * wind.z;
+}
+
 #endif

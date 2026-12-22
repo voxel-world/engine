@@ -18,6 +18,8 @@ layout(std430, set = OCCUPANCY_SET, binding = 2) readonly buffer ModelOccupancy 
     uint words[];
 } modelOccupancy;
 
+layout(set = OCCUPANCY_SET, binding = 3) uniform usampler3D occupancySway;
+
 struct ModelVolume {
     ivec3 size;
     uint offset;
@@ -84,6 +86,10 @@ uint occupancyBrickAt(ivec3 voxel, int level) {
         return texelFetch(occupancyBricks[1], (voxel >> 2) & OCCUPANCY_TEXTURE_MASK, 0).r;
     }
     return texelFetch(occupancyBricks[2], (voxel >> 3) & OCCUPANCY_COARSE_MASK, 0).r;
+}
+
+uint occupancySwayAt(ivec3 voxel) {
+    return texelFetch(occupancySway, (voxel >> 3) & OCCUPANCY_COARSE_MASK, 0).r;
 }
 
 uint occupancyBrickBit(ivec3 cell) {
@@ -164,6 +170,32 @@ uint occupancyPatch(OccupancyBricks held, int layer, int axis) {
     uint first = (held.parityV << 2u) + held.parityU;
     return ((grid >> first) & 7u) | (((grid >> (first + 4u)) & 7u) << 3u) |
            (((grid >> (first + 8u)) & 7u) << 6u);
+}
+
+uint occupancyWindow(ivec3 first, ivec3 across, ivec3 down, int layer, int axis) {
+    ivec3 brick = first >> 1;
+    ivec3 odd   = first & 1;
+    int oddU    = int(occupancyParityAlong(odd, across));
+    int oddV    = int(occupancyParityAlong(odd, down));
+    uint window = 0u;
+    for (int j = 0; j < 2 + oddV; ++j) {
+        ivec3 row   = brick + (down * j);
+        uint packed = texelFetch(occupancyBricks[0], row & OCCUPANCY_FINE_MASK, 0).r |
+                      (texelFetch(occupancyBricks[0], (row + across) & OCCUPANCY_FINE_MASK, 0).r << 8u);
+        if (oddU != 0) {
+            packed |= texelFetch(occupancyBricks[0], (row + (across * 2)) & OCCUPANCY_FINE_MASK, 0).r << 16u;
+        }
+        uint held = occupancyLayerCells(packed, layer, axis);
+        int line  = (2 * j) - oddV;
+        for (int i = 0; i < 2 + oddU; ++i) {
+            uint cells = (held >> uint(8 * i)) & 15u;
+            uint upper = (((cells & 3u) << uint(2 * i)) >> uint(oddU)) & 15u;
+            uint lower = ((((cells >> 2u) & 3u) << uint(2 * i)) >> uint(oddU)) & 15u;
+            window |= line >= 0 ? upper << uint(4 * line) : 0u;
+            window |= line < 3 ? lower << uint(4 * (line + 1)) : 0u;
+        }
+    }
+    return window;
 }
 
 OccupancyHit marchOccupancy(

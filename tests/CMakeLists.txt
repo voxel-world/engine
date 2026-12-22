@@ -399,6 +399,7 @@ if(VW_BUILD_GFX)
         gfx/voxel_rays.test.cpp
         gfx/model_ray_set.test.cpp
         gfx/point_light_set.test.cpp
+        gfx/light_map.test.cpp
     )
 
     target_link_libraries(gfx_tests PRIVATE

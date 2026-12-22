@@ -74,6 +74,60 @@ auto atlas_corner(
 
 }  // namespace
 
+auto air_level_around(
+    vec3f voxels, const std::function<std::optional<uint8>(vec3i)>& level_in_air
+) -> float32 {
+    const vec3f at = voxels - vec3f{0.5F};
+    const vec3i low{
+        static_cast<int32>(std::floor(at.x)),
+        static_cast<int32>(std::floor(at.y)),
+        static_cast<int32>(std::floor(at.z)),
+    };
+    const vec3f part = at - vec3f{low};
+
+    float32 sum  = 0.0F;
+    float32 mass = 0.0F;
+    for (int32 corner = 0; corner < 8; ++corner) {
+        const vec3i step{corner & 1, (corner >> 1) & 1, corner >> 2};
+        const float32 weight = (step.x != 0 ? part.x : 1.0F - part.x) *
+            (step.y != 0 ? part.y : 1.0F - part.y) * (step.z != 0 ? part.z : 1.0F - part.z);
+        if (weight <= 0.0F) {
+            continue;
+        }
+        if (const auto level = level_in_air(low + step)) {
+            sum += weight * static_cast<float32>(*level);
+            mass += weight;
+        }
+    }
+    return mass > 0.0F ? sum / (mass * static_cast<float32>(light_field::max_level)) : 1.0F;
+}
+
+auto sky_level_around(
+    const ecs::world_grid* grid, vec3f voxels
+) -> float32 {
+    if (grid == nullptr) {
+        return 1.0F;
+    }
+    return air_level_around(voxels, [grid](vec3i voxel) -> std::optional<uint8> {
+        const vec3i chunk{voxel.x >> 6, voxel.y >> 6, voxel.z >> 6};
+        const auto* placed = grid->find_chunk(chunk);
+        if (placed == nullptr) {
+            return light_field::max_level;
+        }
+        const auto& volume = placed->get_volume();
+        if (volume == nullptr || !volume->is_lit()) {
+            return light_field::max_level;
+        }
+        const vec3i local{voxel.x & 63, voxel.y & 63, voxel.z & 63};
+        const auto held = volume->read_voxels();
+        if (held.valid() && !held.voxel_at(local).is_empty()) {
+            return std::nullopt;
+        }
+        const auto* field = volume->light(::vw::content::light_channel::sky);
+        return field != nullptr ? field->level_at(local) : light_field::max_level;
+    });
+}
+
 light_map::light_map(
     vulkan_context& context, vk::DescriptorPool descriptor_pool
 )

@@ -21,12 +21,14 @@ class vulkan_context;
 inline constexpr uint32 point_light_capacity    = 256;
 inline constexpr uint32 point_light_mask_bits   = 32;
 inline constexpr float32 point_light_half_voxel = 0.5F;
+inline constexpr float32 point_light_field_lift = 0.5F;
 
 struct gpu_point_light {
     alignas(16) vec3f position;
     float32 range = 0.0F;
     alignas(16) vec3f half_size;
     uint32 skip_model = 0;
+    float32 weight    = 1.0F;
 
     auto operator==(const gpu_point_light&) const -> bool = default;
 };
@@ -35,16 +37,15 @@ static_assert(offsetof(gpu_point_light, position) == 0);
 static_assert(offsetof(gpu_point_light, range) == 12);
 static_assert(offsetof(gpu_point_light, half_size) == 16);
 static_assert(offsetof(gpu_point_light, skip_model) == 28);
-static_assert(sizeof(gpu_point_light) == 32);
+static_assert(offsetof(gpu_point_light, weight) == 32);
+static_assert(sizeof(gpu_point_light) == 48);
 
 struct point_light_settings {
     uint32 capacity          = point_light_capacity;
     float32 hysteresis       = 1.25F;
-    float32 min_contribution = 0.002F;
+    float32 min_contribution = 0.0005F;
     float32 merge_voxels     = 1.0F;
-    uint32 tile_keep         = 16;
     bool enabled             = true;
-    float32 sum_most         = 2.0F;
     float32 bounce           = 0.3F;
 };
 

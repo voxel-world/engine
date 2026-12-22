@@ -1,7 +1,6 @@
+#include "light_kernel.glsl"
+
 const uint LIGHT_TILE_MOST_WORDS = 8u;
-const uint LIGHT_TILE_KEEP_MOST  = 32u;
-const float LIGHT_TILE_SIMILAR   = 0.866;
-const float LIGHT_TILE_REPEATED  = 0.02;
 
 const uint LIGHT_COUNTER_RAYS      = 0u;
 const uint LIGHT_COUNTER_LIT_TILES = 1u;
@@ -17,6 +16,7 @@ struct PointLight {
     float range;
     vec3 halfSize;
     uint skipModel;
+    float weight;
 };
 
 #ifndef LIGHT_TILES_OWN_PUSH
@@ -31,9 +31,6 @@ uint lightTileWords() {
     return push.extent.w;
 }
 
-float pointSumMost() {
-    return push.tune.w;
-}
 #endif
 
 uint lightBucketOf(uint count) {
@@ -52,33 +49,91 @@ layout(set = LIGHT_TILES_SET, binding = 1, std430) buffer LightCounters {
 
 const float POINT_FULL_RANGE = 16.0;
 const float POINT_FIELD_LIFT = 0.5;
-const float POINT_FIELD_SOFT = 0.5;
 const float POINT_LIGHT_HALF_VOXEL = 0.5;
-const float POINT_TERMINATOR       = 0.2;
 const float POINT_LIGHT_HALF_STEPS = 64.0;
+const float POINT_TERMINATOR_DEPTH = 1.0;
+const vec4 POINT_TAPS = vec4(1.0, 0.0, -1.0, -2.0);
 
 vec3 pointLightInner(vec3 halfSize) {
     return max(halfSize - POINT_LIGHT_HALF_VOXEL, vec3(0.0));
 }
 
 float pointLightReachGain(vec3 halfSize) {
-    return length(pointLightInner(halfSize));
+    return length(pointLightInner(halfSize)) + POINT_FIELD_LIFT;
 }
 
-float pointLightGeometry(PointLight light, vec3 point, vec3 normal) {
-    vec3 apart = light.position - point;
-    vec3 inner   = max(abs(apart) - pointLightInner(light.halfSize), vec3(0.0));
-    float toward = dot(normal, apart);
-    if (toward <= 0.0 || dot(inner, inner) >= light.range * light.range) {
+vec3 pointFaceAxes(vec3 value, int axis) {
+    return axis == 0 ? value.yzx : (axis == 1 ? value.zxy : value);
+}
+
+struct PointFieldAt {
+    vec3 point;
+    vec3 normal;
+    vec3 air;
+    vec3 cell;
+    int axis;
+    vec4 alongU;
+    vec4 alongV;
+};
+
+struct PointPeak {
+    vec4 first;
+    vec4 second;
+    vec4 third;
+    vec4 fourth;
+    float least;
+};
+
+PointFieldAt pointFieldAt(vec3 point, vec3 normal) {
+    vec3 air   = point + (normal * POINT_FIELD_LIFT);
+    vec3 size  = abs(normal);
+    int axis   = size.x >= max(size.y, size.z) ? 0 : (size.y >= size.z ? 1 : 2);
+    vec3 along = vec3(equal(ivec3(0, 1, 2), ivec3(axis)));
+    vec3 cell  = floor(air - (0.5 * (1.0 - along))) + 0.5;
+    vec3 shift = pointFaceAxes(air - cell, axis);
+    return PointFieldAt(point, normal, air, cell, axis, lightKernel(shift.x), lightKernel(shift.y));
+}
+
+float pointPeakLevel(PointPeak peak, PointFieldAt at) {
+    vec4 rows = vec4(dot(at.alongV, peak.first), dot(at.alongV, peak.second),
+                     dot(at.alongV, peak.third), dot(at.alongV, peak.fourth));
+    float level = dot(at.alongU, rows);
+    return level * level;
+}
+
+float pointLightGeometryInto(PointLight light, PointFieldAt at, inout PointPeak peak) {
+    vec3 inner   = pointLightInner(light.halfSize);
+    vec3 near    = max(abs(light.position - at.air) - inner, vec3(0.0));
+    float toward = dot(at.normal, light.position - at.point);
+    if (toward <= 0.0 || dot(near, near) >= light.range * light.range) {
         return 0.0;
     }
-    float terminator = smoothstep(0.0, POINT_TERMINATOR, toward * inversesqrt(dot(apart, apart)));
-    vec3 fromAir = apart - (normal * POINT_FIELD_LIFT);
-    vec3 gap     = max(abs(fromAir) - light.halfSize, vec3(0.0));
-    vec3 soft    = sqrt((gap * gap) + (POINT_FIELD_SOFT * POINT_FIELD_SOFT)) - POINT_FIELD_SOFT;
-    float reach  = soft.x + soft.y + soft.z;
-    float level  = max(light.range - reach, 0.0) / POINT_FULL_RANGE;
-    return terminator * level * level;
+    inner          = pointFaceAxes(inner, at.axis);
+    vec3 fromAir   = pointFaceAxes(light.position - at.cell, at.axis);
+    vec4 acrossU   = max(abs(fromAir.x + POINT_TAPS) - inner.x, vec4(0.0));
+    vec4 acrossV   = max(abs(fromAir.y + POINT_TAPS) - inner.y, vec4(0.0));
+    float apart    = max(abs(fromAir.z) - inner.z, 0.0);
+    float strength = light.weight * smoothstep(0.0, POINT_TERMINATOR_DEPTH, toward);
+    float nearest  = min(min(acrossU.x, acrossU.y), min(acrossU.z, acrossU.w)) +
+                     min(min(acrossV.x, acrossV.y), min(acrossV.z, acrossV.w)) + apart;
+    float scale    = sqrt(strength) / POINT_FULL_RANGE;
+    if ((light.range - nearest) * scale > peak.least) {
+        vec4 base   = vec4(light.range - apart) - acrossV;
+        peak.first  = max(peak.first, (base - acrossU.x) * scale);
+        peak.second = max(peak.second, (base - acrossU.y) * scale);
+        peak.third  = max(peak.third, (base - acrossU.z) * scale);
+        peak.fourth = max(peak.fourth, (base - acrossU.w) * scale);
+        vec4 least  = min(min(peak.first, peak.second), min(peak.third, peak.fourth));
+        peak.least  = min(min(least.x, least.y), min(least.z, least.w));
+    }
+    float reach    = dot(at.alongU, acrossU) + dot(at.alongV, acrossV) + apart;
+    float level    = max(light.range - reach, 0.0) / POINT_FULL_RANGE;
+    return strength * level * level;
+}
+
+float pointLightGeometry(PointLight light, PointFieldAt at) {
+    PointPeak unused = PointPeak(vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), 0.0);
+    return pointLightGeometryInto(light, at, unused);
 }
 
 const vec3 POINT_LIGHT_LUMA = vec3(0.2126, 0.7152, 0.0722);
@@ -87,15 +142,12 @@ const vec3 POINT_LIGHT_LUMA = vec3(0.2126, 0.7152, 0.0722);
 #ifdef LIGHT_TILES_GROUP_LIGHTS
 shared vec4 groupLights[LIGHT_TILE_MOST_WORDS * 32u];
 shared uint groupLightIndex[LIGHT_TILE_MOST_WORDS * 32u];
+shared float groupWeight[LIGHT_TILE_MOST_WORDS * 32u];
 shared uint groupLightCount;
 shared uint groupMask[LIGHT_TILE_MOST_WORDS];
 shared uint groupLow[3];
 shared uint groupHigh[3];
 shared uint groupSeen;
-shared float groupScore[LIGHT_TILE_MOST_WORDS * 32u];
-shared float groupLike[LIGHT_TILE_MOST_WORDS * 32u];
-shared uint groupBest;
-shared uint groupPicked[LIGHT_TILE_KEEP_MOST];
 
 uint orderedOf(float value) {
     uint bits = floatBitsToUint(value);
@@ -143,85 +195,7 @@ vec3 tileLightHalfOf(uint packed) {
 
 PointLight groupLightAt(uint slot) {
     vec4 place = groupLights[slot];
-    return PointLight(place.xyz, place.w, tileLightHalfOf(groupLightIndex[slot]), 0u);
-}
-
-vec3 tileLightInView(PointLight light) {
-    return mat3(ubo.view) * ((light.position / ubo.light_grid.w) - ubo.viewPos);
-}
-
-vec3 tileLightToward(PointLight light, vec3 middle) {
-    vec3 apart = tileLightInView(light) - middle;
-    return apart / max(length(apart), 1.0e-4);
-}
-
-void keepTileLights(uint slot, uint threads) {
-    uint keep  = min(push.lights.y, LIGHT_TILE_KEEP_MOST);
-    uint count = groupLightCount;
-    if (keep == 0u || count <= keep) {
-        return;
-    }
-
-    vec3 low    = vec3(floatOfOrdered(groupLow[0]), floatOfOrdered(groupLow[1]), floatOfOrdered(groupLow[2]));
-    vec3 high   = vec3(floatOfOrdered(groupHigh[0]), floatOfOrdered(groupHigh[1]), floatOfOrdered(groupHigh[2]));
-    vec3 middle = (low + high) * 0.5;
-    float voxel = 1.0 / ubo.light_grid.w;
-    for (uint index = slot; index < count; index += threads) {
-        PointLight light  = groupLightAt(index);
-        vec3 centre       = tileLightInView(light);
-        vec3 outside      = max(low - centre, vec3(0.0)) + max(centre - high, vec3(0.0));
-        float level       = max(light.range + pointLightReachGain(light.halfSize) - (length(outside) / voxel), 0.0);
-        groupScore[index] = level * level;
-        groupLike[index]  = -1.0;
-    }
-    barrier();
-
-    for (uint pick = 0u; pick < keep; ++pick) {
-        if (slot == 0u) {
-            groupBest = 0u;
-        }
-        barrier();
-        uint best = 0u;
-        for (uint index = slot; index < count; index += threads) {
-            float like = groupLike[index];
-            if (like > 1.5) {
-                continue;
-            }
-            float novelty = clamp((1.0 - like) / (1.0 - LIGHT_TILE_SIMILAR), LIGHT_TILE_REPEATED, 1.0);
-            best          = max(best, (orderedOf(groupScore[index] * novelty) & 0xFFFFFF00u) | index);
-        }
-        if (best != 0u) {
-            atomicMax(groupBest, best);
-        }
-        barrier();
-        uint chosen  = groupBest & 0xFFu;
-        vec3 towards = tileLightToward(groupLightAt(chosen), middle);
-        if (slot == 0u) {
-            groupPicked[pick] = chosen;
-        }
-        for (uint index = slot; index < count; index += threads) {
-            groupLike[index] = index == chosen
-                ? 2.0
-                : max(groupLike[index], dot(tileLightToward(groupLightAt(index), middle), towards));
-        }
-        barrier();
-    }
-
-    vec4 held      = vec4(0.0);
-    uint heldIndex = 0u;
-    if (slot < keep) {
-        held      = groupLights[groupPicked[slot]];
-        heldIndex = groupLightIndex[groupPicked[slot]];
-    }
-    barrier();
-    if (slot < keep) {
-        groupLights[slot]     = held;
-        groupLightIndex[slot] = heldIndex;
-    }
-    if (slot == 0u) {
-        groupLightCount = keep;
-    }
-    barrier();
+    return PointLight(place.xyz, place.w, tileLightHalfOf(groupLightIndex[slot]), 0u, groupWeight[slot]);
 }
 
 void gatherTileLights(uint slot, uint threads) {
@@ -258,6 +232,7 @@ void gatherTileLights(uint slot, uint threads) {
         PointLight light        = pointLights.items[bit];
         groupLights[before]     = vec4(light.position, light.range);
         groupLightIndex[before] = tileLightPacked(bit, light.halfSize);
+        groupWeight[before]     = light.weight;
     }
     if (slot == 0u) {
         uint count = 0u;
@@ -273,7 +248,6 @@ void gatherTileLights(uint slot, uint threads) {
         }
     }
     barrier();
-    keepTileLights(slot, threads);
 }
 #endif
 #endif

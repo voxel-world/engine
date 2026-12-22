@@ -152,27 +152,6 @@ public:
                     level[to] = child;
                     buckets[child].push_back(to);
                 }
-
-                if (channel != light_channel::block || solid_at(x, y, z)) {
-                    continue;
-                }
-                for (const auto& step : steps) {
-                    const int32 mx = x + step[0];
-                    const int32 my = y + step[1];
-                    const int32 mz = z + step[2];
-                    const int32 fx = mx + step[0];
-                    const int32 fy = my + step[1];
-                    const int32 fz = mz + step[2];
-                    if (solid_at(mx, my, mz) || solid_at(fx, fy, fz)) {
-                        continue;
-                    }
-                    const auto middle = flat(mx, my, mz);
-                    if (level[middle] >= value || level[flat(fx, fy, fz)] < value) {
-                        continue;
-                    }
-                    level[middle] = static_cast<uint8>(value);
-                    buckets[static_cast<std::size_t>(value)].push_back(middle);
-                }
             }
         }
         return level;
@@ -353,7 +332,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "the shadow of a pillar two voxels wide is one band without a groove", "[light_column]"
+    "the shadow of a pillar two voxels wide is never more than two steps deep", "[light_column]"
 ) {
     world_fixture room{1};
     room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
@@ -366,15 +345,15 @@ TEST_CASE(
         return light.level_at(light_channel::block, x, 10, z);
     };
     for (int32 z = 22; z < 26; ++z) {
-        CHECK(at(21, z) == at(20, z));
-        CHECK(at(21, z) == at(22, z));
-        CHECK(at(21, z) < at(19, z));
+        CHECK(at(20, z) == at(19, z) - 1);
+        CHECK(at(21, z) == at(19, z) - 2);
+        CHECK(at(22, z) == at(19, z) - 1);
     }
     CHECK(middle_mismatches(light, room, light_channel::block) == 0);
 }
 
 TEST_CASE(
-    "the shadow of a pillar one voxel wide fills behind it", "[light_column]"
+    "the shadow of a pillar one voxel wide is one step deep", "[light_column]"
 ) {
     world_fixture room{1};
     room.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
@@ -385,9 +364,28 @@ TEST_CASE(
     const auto light = room.light();
     CHECK(
         light.level_at(light_channel::block, 20, 10, 22) ==
-        light.level_at(light_channel::block, 21, 10, 22)
+        light.level_at(light_channel::block, 21, 10, 22) - 1
     );
     CHECK(middle_mismatches(light, room, light_channel::block) == 0);
+}
+
+TEST_CASE(
+    "the air between two emitters one voxel apart is one step below them", "[light_column]"
+) {
+    world_fixture field{1};
+    field.fill_solid(0, 0, 0, world_fixture::wide - 1, 9, world_fixture::wide - 1);
+    field.emit(side + 20, 12, side + 20, torch);
+    field.emit(side + 22, 12, side + 20, torch);
+
+    const auto light = field.light();
+    const auto at    = [&](int32 x, int32 y) -> int32 {
+        return light.level_at(light_channel::block, x, y, 20);
+    };
+    CHECK(at(21, 12) == torch - 1);
+    CHECK(at(20, 13) == torch - 1);
+    CHECK(at(21, 13) == torch - 2);
+    CHECK(at(22, 13) == torch - 1);
+    CHECK(middle_mismatches(light, field, light_channel::block) == 0);
 }
 
 TEST_CASE(

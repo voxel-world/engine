@@ -88,7 +88,9 @@ renderer::renderer(
         render_extent_
     );
     model_volumes_ = std::make_unique<model_occupancy_buffer>(*context_);
-    occupancy_  = std::make_unique<occupancy_clipmap>(*context_, descriptor_pool_, *model_volumes_);
+    occupancy_     = std::make_unique<occupancy_clipmap>(
+        *context_, descriptor_pool_, *model_volumes_, catalog_->materials.swaying()
+    );
     light_map_  = std::make_unique<light_map>(*context_, descriptor_pool_);
     model_rays_ = std::make_unique<model_ray_set>(*context_, deletion_queue_, descriptor_pool_);
     rays_       = std::make_unique<voxel_rays>(
@@ -1764,7 +1766,7 @@ auto renderer::create_descriptor_pool() -> void {
         vk::DescriptorPoolSize{
             vk::DescriptorType::eCombinedImageSampler,
             static_cast<uint32>(frames_in_flight) + post_process::sampled_image_count +
-                static_cast<uint32>(frames_in_flight * occupancy_clipmap::layout::level_count) +
+                static_cast<uint32>(frames_in_flight * occupancy_clipmap::sampled_images) +
                 light_map::sampled_bindings + lighting_pass::sampled_inputs +
                 lighting_pass::ray_inputs +
                 (temporal_aa::sampled_inputs * temporal_aa::history_count) +
@@ -2320,10 +2322,8 @@ auto renderer::trace_point_lights_() -> bool {
         extent_of(render_extent_),
         point_light_set_->mask_words(),
         point_light_set_->count(),
-        settings.tile_keep,
         settings.min_contribution
     );
-    push.tune.w = settings.sum_most;
     push.shadow = vec4<uint32>{
         ray_settings_.sun_shadows ?
             point_lights::point_ratio_quads :
@@ -2862,6 +2862,7 @@ auto renderer::update_uniform_buffer(
     memcpy(ubo.inverse_view, inverse_view.cptr(), sizeof(mat4f));
     memcpy(ubo.previous_view_projection, previous_view_projection_.cptr(), sizeof(mat4f));
     ubo.jitter = vec4f{jitter_.x, jitter_.y, 0.0F, 0.0F};
+    ubo.wind   = wind_push_();
 
     ubo.view_pos = camera.get_position();
 
@@ -2897,8 +2898,6 @@ auto renderer::update_uniform_buffer(
         ambient_settings_.cave.z,
         ambient_settings_.cave_reach
     };
-
-    ubo.sky_params = vec4f{ambient_settings_.sky_curve, ambient_settings_.sun_curve, 0.0f, 0.0f};
 
     const vec3f lamp = block_light_settings_.color * block_light_settings_.intensity;
     ubo.lamp_params  = vec4f{lamp.x, lamp.y, lamp.z, block_light_settings_.curve};
@@ -2937,6 +2936,15 @@ auto renderer::update_uniform_buffer(
         0.0f,
     };
     ubo.occupancy_base = vec4<int32>{base_chunk.x, base_chunk.y, base_chunk.z, 0};
+
+    const vec3f eye_voxels = vec3f{ubo.occupancy_eye.x, ubo.occupancy_eye.y, ubo.occupancy_eye.z} +
+        vec3f{base_chunk * occupancy_clipmap_layout::chunk_voxels};
+    ubo.sky_params = vec4f{
+        ambient_settings_.sky_curve,
+        ambient_settings_.sun_curve,
+        sky_level_around(world.system<ecs::world_grid_system>().grid(), eye_voxels),
+        0.0f,
+    };
 
     ubo.light_grid         = voxel_grid;
     const vec3i sky_window = light_map_->window_origin();
