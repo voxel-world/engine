@@ -16,6 +16,7 @@ constexpr uint32 sampled              = 2;
 constexpr uint32 group_pixels         = 8;
 constexpr uint32 group_cells          = 64;
 constexpr uint32 mark_step            = 4;
+constexpr uint32 resolve_step         = 2;
 constexpr uint32 update_row           = 1U << 12U;
 constexpr vk::DeviceSize counter_size = 16;
 constexpr int32 chunks_across         = 5;
@@ -729,7 +730,7 @@ auto surface_light::record(
     };
     run(0, groups(extent.x, mark_step), groups(extent.y, mark_step));
     run(1, update_row / group_cells, surface_cell_slots / update_row);
-    run(2, groups(extent.x, 1), groups(extent.y, 1));
+    run(2, groups(extent.x, resolve_step), groups(extent.y, resolve_step));
 
     compute_barrier(cmd, compute, transfer);
     cmd.copyBuffer(

@@ -21,6 +21,9 @@ const float SURFACE_SKIPPED    = -1.0;
 const float SURFACE_SLANT_LIFT = 0.06;
 const float SURFACE_EXACT_LEAST = 0.12;
 const float SURFACE_EXACT_FULL  = 0.24;
+const float SURFACE_SAME_FACE   = 0.999;
+const float SURFACE_SAME_PLANE  = 0.02;
+const float SURFACE_SAME_NEAR   = 0.25;
 const float SURFACE_EXACT_NEAR  = 0.55;
 
 vec2 surfaceSteady(SurfacePatch patchAt, uint slot) {
@@ -49,20 +52,14 @@ float surfaceFill(vec2 open) {
     return open.x > 0.0 ? unpackUnorm2x16(push.rays.z).x * surfaceCompressed(open.x) * (open.y / open.x) : 0.0;
 }
 
-void main() {
-    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
-        return;
-    }
-    RaySurface surface = raySurfaceAt(pixel);
+float shade(ivec2 pixel, RaySurface surface, bool traces) {
     if (!surface.present || detailFade(surface.viewDepth) <= 0.0 ||
         !surfaceLitAt(surface.voxels + vec3(ubo.occupancy_base.xyz * 64))) {
         imageStore(surfaceLightOut, pixel, vec4(0.0, SURFACE_SKIPPED, 0.0, 0.0));
-        return;
+        return SURFACE_SKIPPED;
     }
 
     bool quads           = push.rays.x != 0u;
-    bool traces          = !quads || (pixel & 1) == rayQuadTurn(push.rays.y);
     vec3 base            = vec3(ubo.occupancy_base.xyz * 64);
     vec3 point           = surface.voxels + base;
     SurfacePatch patchAt = surfacePatchOf(surface);
@@ -177,4 +174,33 @@ void main() {
         }
     }
     imageStore(surfaceLightOut, pixel, vec4(whole, ratio, 0.0, 0.0));
+    return whole;
+}
+
+bool surfaceShares(RaySurface own, RaySurface other) {
+    vec3 apart = other.voxels - own.voxels;
+    return own.present && other.present && own.rayFlags == other.rayFlags &&
+           dot(own.normal, other.normal) > SURFACE_SAME_FACE &&
+           abs(dot(own.normal, apart)) < SURFACE_SAME_PLANE && dot(apart, apart) < SURFACE_SAME_NEAR;
+}
+
+void main() {
+    ivec2 first = ivec2(gl_GlobalInvocationID.xy) * 2;
+    if (any(greaterThanEqual(uvec2(first), push.extent.xy))) {
+        return;
+    }
+    bool quads        = push.rays.x != 0u;
+    ivec2 turn        = quads ? rayQuadTurn(push.rays.y) : ivec2(0);
+    ivec2 last        = ivec2(push.extent.xy) - 1;
+    RaySurface traced = raySurfaceAt(min(first + turn, last));
+    float whole       = shade(first + turn, traced, true);
+    for (int each = 1; each < 4; ++each) {
+        ivec2 pixel      = first + (turn ^ ivec2(each & 1, each >> 1));
+        RaySurface other = raySurfaceAt(min(pixel, last));
+        if (quads && surfaceShares(traced, other)) {
+            imageStore(surfaceLightOut, pixel, vec4(max(whole, 0.0), SURFACE_SKIPPED, 0.0, 0.0));
+        } else {
+            shade(pixel, other, !quads);
+        }
+    }
 }
