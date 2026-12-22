@@ -48,6 +48,12 @@ layout(set = 1, binding = 5, std430) buffer SurfaceCounters {
     uint spare;
 } surfaceCounters;
 
+layout(set = 1, binding = 6, std430) readonly buffer SurfaceLitTiles {
+    ivec4 low;
+    ivec4 across;
+    uint words[];
+} surfaceLitTiles;
+
 layout(push_constant) uniform SurfaceLightPush {
     uvec4 extent;
     vec4 tune;
@@ -75,6 +81,16 @@ struct SurfacePlace {
     ivec3 cell;
     uint side;
 };
+
+bool surfaceLitAt(vec3 voxel) {
+    ivec3 at     = (ivec3(floor(voxel)) >> 3) - surfaceLitTiles.low.xyz;
+    ivec3 across = surfaceLitTiles.across.xyz;
+    if (any(lessThan(at, ivec3(0))) || any(greaterThanEqual(at, across))) {
+        return true;
+    }
+    int row = ((at.z * across.y) + at.y) * (across.x >> 5);
+    return ((surfaceLitTiles.words[row + (at.x >> 5)] >> uint(at.x & 31)) & 1u) != 0u;
+}
 
 uint surfaceSideOf(vec3 normal) {
     vec3 along = abs(normal);

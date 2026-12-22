@@ -11,7 +11,7 @@ import :vk;
 namespace vw::gfx {
 namespace {
 
-constexpr uint32 bindings             = 6;
+constexpr uint32 bindings             = 7;
 constexpr uint32 sampled              = 2;
 constexpr uint32 group_pixels         = 8;
 constexpr uint32 group_cells          = 64;
@@ -105,6 +105,88 @@ auto surface_emitter_power(
 ) -> float32 {
     const int32 faces = (size.x * size.y) + (size.y * size.z) + (size.z * size.x);
     return static_cast<float32>(faces) / 3.0F;
+}
+
+surface_lit_tiles::surface_lit_tiles()
+    : words_(static_cast<std::size_t>(across.x / 32) * across.y * across.z) {}
+
+auto surface_lit_tiles::build(
+    std::span<const gpu_surface_emitter> emitters, vec3f eye, bool everywhere
+) -> void {
+    const auto tile_of = [](float32 at) -> int32 {
+        return static_cast<int32>(std::floor(at / static_cast<float32>(side)));
+    };
+    low_        = tile_of_(eye) - (across / 2);
+    everywhere_ = everywhere;
+    std::ranges::fill(words_, everywhere ? ~0U : 0U);
+    if (everywhere) {
+        return;
+    }
+    const auto apart = [](int32 tile, float32 centre, float32 half) -> float32 {
+        const auto low  = static_cast<float32>(tile * side);
+        const auto high = low + static_cast<float32>(side);
+        return std::max({low - (centre + half), (centre - half) - high, 0.0F});
+    };
+    for (const gpu_surface_emitter& each : emitters) {
+        const float32 reach = each.range + margin;
+        const vec3f whole   = each.half_size + vec3f{reach};
+        const vec3f from    = each.position - whole;
+        const vec3f to      = each.position + whole;
+        for (int32 z = std::max(tile_of(from.z), low_.z);
+             z <= std::min(tile_of(to.z), low_.z + across.z - 1);
+             ++z) {
+            const float32 off_z = apart(z, each.position.z, each.half_size.z);
+            for (int32 y = std::max(tile_of(from.y), low_.y);
+                 y <= std::min(tile_of(to.y), low_.y + across.y - 1);
+                 ++y) {
+                const float32 off_y = apart(y, each.position.y, each.half_size.y);
+                const float32 left  = (reach * reach) - (off_y * off_y) - (off_z * off_z);
+                if (left <= 0.0F) {
+                    continue;
+                }
+                const float32 wide = each.half_size.x + std::sqrt(left);
+                const int32 first  = std::max(tile_of(each.position.x - wide) - low_.x, 0);
+                const int32 last = std::min(tile_of(each.position.x + wide) - low_.x, across.x - 1);
+                const auto row = static_cast<std::size_t>(((z - low_.z) * across.y) + y - low_.y) *
+                    static_cast<std::size_t>(across.x / 32);
+                for (int32 x = first; x <= last; ++x) {
+                    words_[row + static_cast<std::size_t>(x >> 5)] |= 1U << (x & 31);
+                }
+            }
+        }
+    }
+}
+
+auto surface_lit_tiles::tile_of_(
+    vec3f voxel
+) -> vec3i {
+    const auto tile = [](float32 at) -> int32 {
+        return static_cast<int32>(std::floor(at / static_cast<float32>(side)));
+    };
+    return {tile(voxel.x), tile(voxel.y), tile(voxel.z)};
+}
+
+auto surface_lit_tiles::holds(
+    vec3f eye, bool everywhere
+) const -> bool {
+    return everywhere == everywhere_ && low_ == tile_of_(eye) - (across / 2);
+}
+
+auto surface_lit_tiles::lit(
+    vec3f voxel
+) const -> bool {
+    const vec3i at = tile_of_(voxel) - low_;
+    if (at.x < 0 || at.y < 0 || at.z < 0 || at.x >= across.x || at.y >= across.y ||
+        at.z >= across.z) {
+        return true;
+    }
+    const auto row = static_cast<std::size_t>((at.z * across.y) + at.y) *
+        static_cast<std::size_t>(across.x / 32);
+    return ((words_[row + static_cast<std::size_t>(at.x >> 5)] >> (at.x & 31)) & 1U) != 0U;
+}
+
+auto surface_lit_tiles::get_header() const -> header {
+    return {.low = {low_.x, low_.y, low_.z, 0}, .across = {across.x, across.y, across.z, 0}};
 }
 
 auto surface_light_changes(
@@ -385,6 +467,12 @@ surface_light::surface_light(
             vk::BufferUsageFlagBits::eStorageBuffer,
             host
         );
+        tiles_[i] = std::make_unique<buffer>(
+            *context_,
+            sizeof(surface_lit_tiles::header) + lit_.get_words().size_bytes(),
+            vk::BufferUsageFlagBits::eStorageBuffer,
+            host
+        );
         readback_[i] = std::make_unique<buffer>(
             *context_, counter_size, vk::BufferUsageFlagBits::eTransferDst, host
         );
@@ -412,10 +500,11 @@ auto surface_light::bind_inputs(
         {nullptr, out, vk::ImageLayout::eGeneral},
     }};
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
-        const std::array<vk::DescriptorBufferInfo, 3> buffers{{
+        const std::array<vk::DescriptorBufferInfo, 4> buffers{{
             {cells_->get_buffer(), 0, vk::WholeSize},
             {emitters_[frame]->get_buffer(), 0, vk::WholeSize},
             {counters_->get_buffer(), 0, vk::WholeSize},
+            {tiles_[frame]->get_buffer(), 0, vk::WholeSize},
         }};
         const std::array writes{
             vk::WriteDescriptorSet{
@@ -560,6 +649,18 @@ auto surface_light::gather(
     stats_.emitters = count_;
     if (count_ > 0) {
         emitters_[frame_slot]->copy_from_vector(gathered_);
+        const bool everywhere = settings_.bounce > 0.0F;
+        if (lit_turn_ == 0 || !changed_.empty() || !lit_.holds(eye_voxels, everywhere)) {
+            lit_.build(gathered_, eye_voxels, everywhere);
+            ++lit_turn_;
+        }
+    }
+    if (count_ > 0 && lit_sent_[frame_slot] != lit_turn_) {
+        lit_sent_[frame_slot] = lit_turn_;
+        const auto header     = lit_.get_header();
+        const auto words      = lit_.get_words();
+        tiles_[frame_slot]->copy_from_struct(header);
+        tiles_[frame_slot]->copy_from(words.data(), words.size_bytes(), sizeof(header));
     }
 }
 
@@ -605,7 +706,8 @@ auto surface_light::record(
                 share_bits(settings_.fill) | (share_bits(settings_.world_fill) << 16U),
                 std::bit_cast<uint32>(std::clamp(settings_.field_shadow, 0.0F, 1.0F)),
             },
-        .changed_low  = {changed_.low.x, changed_.low.y, changed_.low.z, 0.0F},
+        .changed_low =
+            {changed_.low.x, changed_.low.y, changed_.low.z, std::max(settings_.exact_reach, 1.0F)},
         .changed_high = {changed_.high.x, changed_.high.y, changed_.high.z, 0.0F},
     };
     cmd.bindDescriptorSets(

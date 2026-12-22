@@ -156,6 +156,9 @@ testbed_app::testbed_app(
     if (args.text("--surface-field-shadow")) {
         surface.field_shadow = args.real("--surface-field-shadow", 0.3F);
     }
+    if (args.text("--surface-exact-reach")) {
+        surface.exact_reach = args.real("--surface-exact-reach", 150.0F);
+    }
     if (args.text("--surface-memory")) {
         surface.memory = args.real("--surface-memory", 12.0F);
     }

@@ -123,3 +123,40 @@ TEST_CASE(
     dimmed[0].power = 0.5F;
     CHECK(gfx::surface_light_changes(still, dimmed).high.x == 5.5F);
 }
+
+TEST_CASE(
+    "every voxel a light reaches lies in a lit tile and far ones stay dark", "[surface_light]"
+) {
+    const std::vector<gfx::gpu_surface_emitter> lights{
+        {.position = {-13.5F, 9.0F, 40.5F}, .range = 16.0F, .half_size = vec3f{0.5F}},
+        {.position = {100.0F, -20.0F, -60.0F}, .range = 5.0F, .half_size = {4.0F, 0.5F, 2.0F}},
+    };
+    gfx::surface_lit_tiles tiles;
+    tiles.build(lights, {3.0F, 5.0F, -7.0F}, false);
+
+    bool covered = true;
+    for (const auto& each : lights) {
+        const vec3f reach = each.half_size + vec3f{each.range};
+        for (float32 z = -reach.z; z <= reach.z; z += 1.0F) {
+            for (float32 y = -reach.y; y <= reach.y; y += 1.0F) {
+                for (float32 x = -reach.x; x <= reach.x; x += 1.0F) {
+                    const vec3f outside{
+                        std::max(std::abs(x) - each.half_size.x, 0.0F),
+                        std::max(std::abs(y) - each.half_size.y, 0.0F),
+                        std::max(std::abs(z) - each.half_size.z, 0.0F),
+                    };
+                    if (math::dot(outside, outside) < each.range * each.range) {
+                        covered &= tiles.lit(each.position + vec3f{x, y, z});
+                    }
+                }
+            }
+        }
+    }
+    CHECK(covered);
+    CHECK_FALSE(tiles.lit({40.0F, 9.0F, 40.0F}));
+    CHECK_FALSE(tiles.lit({100.0F, 20.0F, -60.0F}));
+    CHECK(tiles.lit({5000.0F, 0.0F, 0.0F}));
+
+    tiles.build(lights, {3.0F, 5.0F, -7.0F}, true);
+    CHECK(tiles.lit({40.0F, 9.0F, 40.0F}));
+}

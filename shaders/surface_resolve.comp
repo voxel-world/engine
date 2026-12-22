@@ -21,6 +21,7 @@ const float SURFACE_SKIPPED    = -1.0;
 const float SURFACE_SLANT_LIFT = 0.06;
 const float SURFACE_EXACT_LEAST = 0.12;
 const float SURFACE_EXACT_FULL  = 0.24;
+const float SURFACE_EXACT_NEAR  = 0.55;
 
 vec2 surfaceSteady(SurfacePatch patchAt, uint slot) {
     if (slot == SURFACE_NONE) {
@@ -54,7 +55,8 @@ void main() {
         return;
     }
     RaySurface surface = raySurfaceAt(pixel);
-    if (!surface.present || detailFade(surface.viewDepth) <= 0.0) {
+    if (!surface.present || detailFade(surface.viewDepth) <= 0.0 ||
+        !surfaceLitAt(surface.voxels + vec3(ubo.occupancy_base.xyz * 64))) {
         imageStore(surfaceLightOut, pixel, vec4(0.0, SURFACE_SKIPPED, 0.0, 0.0));
         return;
     }
@@ -108,6 +110,8 @@ void main() {
                                         surface.rayFlags);
             float shown  = 0.0;
             float held   = (direct * around.y) + steady;
+            float close  = 1.0 - smoothstep(push.changedLow.w * SURFACE_EXACT_NEAR, push.changedLow.w,
+                                             surface.viewDepth * ubo.light_grid.w);
             uint done    = 0u;
             for (uint each = 0u; each < count; ++each) {
                 if (((done >> each) & 1u) != 0u) {
@@ -136,7 +140,7 @@ void main() {
                         nextAt = at;
                     }
                 }
-                float exact = smoothstep(SURFACE_EXACT_LEAST, SURFACE_EXACT_FULL, surfaceWeight(share, direct, held));
+                float exact = smoothstep(SURFACE_EXACT_LEAST, SURFACE_EXACT_FULL, surfaceWeight(share, direct, held)) * close;
                 shown += share * (1.0 - exact) * around.y;
                 if (exact <= 0.0) {
                     continue;

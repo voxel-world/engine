@@ -76,6 +76,7 @@ struct surface_light_settings {
     float32 fill         = 0.35F;
     float32 world_fill   = 0.35F;
     float32 field_shadow = 0.3F;
+    float32 exact_reach  = 150.0F;
 };
 
 struct surface_light_stats {
@@ -89,6 +90,38 @@ struct surface_light_stats {
     -> uint32;
 
 [[nodiscard]] auto surface_emitter_power(vec3i size) -> float32;
+
+class surface_lit_tiles final {
+public:
+    static constexpr int32 side = 8;
+    static constexpr vec3i across{96, 64, 96};
+    static constexpr float32 margin = 2.0F;
+
+    struct header {
+        vec4<int32> low;
+        vec4<int32> across;
+    };
+
+    surface_lit_tiles();
+
+    auto build(std::span<const gpu_surface_emitter> emitters, vec3f eye, bool everywhere) -> void;
+    [[nodiscard]] auto holds(vec3f eye, bool everywhere) const -> bool;
+    [[nodiscard]] auto lit(vec3f voxel) const -> bool;
+
+    [[nodiscard]] auto get_header() const -> header;
+    [[nodiscard]] auto get_words() const -> std::span<const uint32> {
+        return words_;
+    }
+
+private:
+    [[nodiscard]] static auto tile_of_(vec3f voxel) -> vec3i;
+
+    vec3i low_;
+    bool everywhere_ = false;
+    std::vector<uint32> words_;
+};
+
+static_assert(sizeof(surface_lit_tiles::header) == 32);
 
 [[nodiscard]] auto surface_light_changes(
     std::span<const gpu_surface_emitter> before, std::span<const gpu_surface_emitter> now
@@ -171,6 +204,7 @@ private:
     std::unique_ptr<device_storage_buffer> cells_;
     std::unique_ptr<device_storage_buffer> counters_;
     std::array<std::unique_ptr<buffer>, frames_in_flight> emitters_;
+    std::array<std::unique_ptr<buffer>, frames_in_flight> tiles_;
     std::array<std::unique_ptr<buffer>, frames_in_flight> readback_;
     std::array<bool, frames_in_flight> written_{};
 
@@ -182,6 +216,9 @@ private:
     std::vector<gpu_surface_emitter> gathered_;
     std::vector<gpu_surface_emitter> before_;
     surface_light_change changed_;
+    surface_lit_tiles lit_;
+    uint64 lit_turn_ = 0;
+    std::array<uint64, frames_in_flight> lit_sent_{};
     uint64 turn_  = 0;
     uint32 frame_ = 0;
     bool cleared_ = false;
