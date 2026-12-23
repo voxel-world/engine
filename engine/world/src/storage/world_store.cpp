@@ -157,7 +157,7 @@ struct world_store::state {
         uint32 count = 0;
         std::vector<std::function<void()>> waiting;
     };
-    std::unordered_map<tile_coord, held_writes> held;
+    std::unordered_map<tile_coord, held_writes> write_holds;
     uint64 clock = 0;
     world_store_stats stats;
 
@@ -397,7 +397,7 @@ auto world_store::hold_writes(
     tile_coord tile
 ) -> void {
     const std::scoped_lock lock{state_->mutex};
-    ++state_->held[tile].count;
+    ++state_->write_holds[tile].count;
 }
 
 auto world_store::release_writes(
@@ -406,15 +406,15 @@ auto world_store::release_writes(
     std::vector<std::function<void()>> waiting;
     {
         const std::scoped_lock lock{state_->mutex};
-        const auto found = state_->held.find(tile);
-        if (found == state_->held.end()) {
+        const auto found = state_->write_holds.find(tile);
+        if (found == state_->write_holds.end()) {
             return;
         }
         if (--found->second.count > 0) {
             return;
         }
         waiting = std::move(found->second.waiting);
-        state_->held.erase(found);
+        state_->write_holds.erase(found);
     }
     for (const auto& resume : waiting) {
         resume();
@@ -425,8 +425,8 @@ auto world_store::defer_while_held(
     tile_coord tile, std::function<void()> resume
 ) -> bool {
     const std::scoped_lock lock{state_->mutex};
-    const auto found = state_->held.find(tile);
-    if (found == state_->held.end()) {
+    const auto found = state_->write_holds.find(tile);
+    if (found == state_->write_holds.end()) {
         return false;
     }
     found->second.waiting.push_back(std::move(resume));
