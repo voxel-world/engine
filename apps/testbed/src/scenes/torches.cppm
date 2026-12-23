@@ -78,6 +78,7 @@ private:
     auto swing_camera_() -> void;
     [[nodiscard]] auto slope_pose_() const -> camera_hint;
 
+    [[nodiscard]] auto is_flank_() const -> bool;
     [[nodiscard]] auto world_at_(vec3f voxels) const -> vec3f;
     [[nodiscard]] auto torch_light_(bool reserved) const -> ecs::light_component;
 

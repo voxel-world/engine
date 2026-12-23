@@ -28,6 +28,9 @@ constexpr int32 flank_post_gap      = 5;
 constexpr int32 flank_post_tall     = 4;
 constexpr int32 flank_rock          = 4;
 constexpr int32 flank_height        = 18;
+constexpr int32 canopy_low          = 5;
+constexpr int32 canopy_half         = 7;
+constexpr int32 canopy_torch_lift   = 2;
 constexpr int32 lit_floor_height    = 10;
 constexpr float32 flank_circle      = 1.5F;
 constexpr float32 flank_turn_spread = 0.7F;
@@ -63,6 +66,16 @@ auto fill(
     }
 }
 
+auto canopy_voxel(
+    vec3i at
+) -> voxel {
+    uint32 mixed = (static_cast<uint32>(at.x) * 73856093U) ^
+        (static_cast<uint32>(at.y) * 19349663U) ^ (static_cast<uint32>(at.z) * 83492791U);
+    mixed            = ((mixed ^ (mixed >> 13U)) * 2654435761U) >> 16U;
+    const int32 tint = mixed % 4U == 0 ? -1 : (mixed % 7U == 1 ? 1 : 0);
+    return {color_ids::green[4 + tint], material_ids::leaves};
+}
+
 auto layout_name(
     torch_layout layout
 ) -> std::string_view {
@@ -95,7 +108,12 @@ torch_scene::torch_scene(
     : scene{stand}
     , layout_{layout}
     , view_{args.text("--torch-view").value_or("room")}
-    , torches_wanted_{args.count("--torches", layout == torch_layout::crowd ? 20U : 64U)}
+    , torches_wanted_{args.count(
+          "--torches",
+          view_ == "leaves"                 ? 1U :
+              layout == torch_layout::crowd ? 20U :
+                                              64U
+      )}
     , bodies_wanted_{args.count("--bodies", 8)}
     , walk_{args.flag("--torch-walk")}
     , bare_{args.flag("--bare-torches")}
@@ -110,11 +128,12 @@ torch_scene::torch_scene(
     , drift_{std::max(args.real("--torch-drift", 0.0F), 0.0F)}
     , pan_{std::max(args.real("--torch-pan", 0.0F), 0.0F)} {
     if (view_ != "room" && view_ != "door" && view_ != "brazier" && view_ != "slope" &&
-        view_ != "pillar" && view_ != "flank" && view_ != "carpet" && view_ != "sides") {
+        view_ != "pillar" && view_ != "flank" && view_ != "foot" && view_ != "carpet" &&
+        view_ != "leaves" && view_ != "sides") {
         throw std::runtime_error(
             std::format(
                 "unknown --torch-view '{}'; known: room, door, brazier, slope, pillar, flank, "
-                "carpet, sides",
+                "foot, carpet, leaves, sides",
                 view_
             )
         );
@@ -125,12 +144,11 @@ torch_scene::torch_scene(
         );
     }
     if (torch_blocks_ &&
-        (layout_ != torch_layout::room || (view_ != "flank" && view_ != "carpet") ||
+        (layout_ != torch_layout::room || !is_flank_() || view_ == "leaves" ||
          !lit_floor_.empty())) {
         throw std::runtime_error(
-            "--torch-blocks and --torch-posts work with torch-room --torch-view=flank or carpet, "
-            "without "
-            "--torch-floor"
+            "--torch-blocks and --torch-posts work with torch-room --torch-view=flank, foot or "
+            "carpet, without --torch-floor"
         );
     }
 }
@@ -145,6 +163,10 @@ auto torch_scene::default_camera() const -> camera_hint {
 
 auto torch_scene::is_ready() const -> bool {
     return built_ || failed_;
+}
+
+auto torch_scene::is_flank_() const -> bool {
+    return view_ == "flank" || view_ == "foot" || view_ == "carpet" || view_ == "leaves";
 }
 
 auto torch_scene::world_at_(
@@ -314,7 +336,21 @@ auto torch_scene::build_flank_() -> bool {
             ))) {
             return false;
         }
-        for (int32 z = -flank_posts; z <= flank_posts; z += flank_post_gap) {
+        for (int32 z = -canopy_half; view_ == "leaves" && z <= canopy_half; ++z) {
+            for (int32 x = -canopy_half; x <= canopy_half; ++x) {
+                const int32 mixed = ((x * 7) + (z * 13) + (x * z * 5)) & 15;
+                if (mixed < 5) {
+                    continue;
+                }
+                const int32 low = floor_ + canopy_low + (mixed & 1);
+                for (int32 y = low; y <= low + (mixed >> 3); ++y) {
+                    if (!count(edit->fill_voxels({x, y, z}, {x, y, z}, canopy_voxel({x, y, z})))) {
+                        return false;
+                    }
+                }
+            }
+        }
+        for (int32 z = -flank_posts; view_ != "leaves" && z <= flank_posts; z += flank_post_gap) {
             if (!count(
                     edit->fill_voxels({0, floor_, z}, {1, floor_ + flank_post_tall, z + 2}, stone)
                 )) {
@@ -379,6 +415,14 @@ auto torch_scene::build_flank_() -> bool {
         return true;
     }
 
+    if (view_ == "leaves") {
+        for (uint32 i = 0; i < torches_wanted_; ++i) {
+            const vec3i foot =
+                flank_foot_(i) + vec3i{flank_cluster, canopy_low + canopy_torch_lift, 0};
+            drifters_.push_back({place_bare_torch_(foot), bare_flame_at(foot), false});
+        }
+        return true;
+    }
     for (uint32 i = 0; i < torches_wanted_; ++i) {
         const vec3i foot = flank_foot_(i);
         drifters_.push_back({place_bare_torch_(foot), bare_flame_at(foot), false});
@@ -819,7 +863,7 @@ auto torch_scene::on_world_ready() -> void {
             if (view_ == "sides") {
                 done = build_sides_();
             } else {
-                done = view_ == "flank" || view_ == "carpet" ? build_flank_() : build_room_();
+                done = is_flank_() ? build_flank_() : build_room_();
             }
             break;
         case torch_layout::street:
@@ -859,6 +903,14 @@ auto torch_scene::on_world_ready() -> void {
             } else if (view_ == "flank") {
                 eye   = {18.0F, static_cast<float32>(floor_ + 14), 0.5F};
                 pitch = -38.0F;
+                yaw   = -90.0F;
+            } else if (view_ == "foot") {
+                eye   = {7.0F, static_cast<float32>(floor_) + 4.5F, -6.0F};
+                pitch = -42.0F;
+                yaw   = -90.0F;
+            } else if (view_ == "leaves") {
+                eye   = {12.0F, static_cast<float32>(floor_) + 3.8F, 0.5F};
+                pitch = -10.0F;
                 yaw   = -90.0F;
             } else if (view_ == "brazier") {
                 eye   = {-1.5F, static_cast<float32>(floor_ + 6), 3.5F};
@@ -904,8 +956,8 @@ auto torch_scene::tick(
     swing_camera_();
     drift_flank_();
     drift_sides_();
-    if (layout_ == torch_layout::room && view_ != "flank" && view_ != "carpet" &&
-        view_ != "sides" && door_cycles_ && frames_ % door_period == 0) {
+    if (layout_ == torch_layout::room && !is_flank_() && view_ != "sides" && door_cycles_ &&
+        frames_ % door_period == 0) {
         set_door_(!door_shut_);
     }
 }
