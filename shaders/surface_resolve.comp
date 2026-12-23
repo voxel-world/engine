@@ -57,6 +57,8 @@ float shade(ivec2 pixel, RaySurface surface, bool traces) {
         return SURFACE_SKIPPED;
     }
 
+    surface              = surfaceRested(surface);
+    bool sways           = (surface.rayFlags & RAY_SWAYS) != 0u;
     bool quads           = push.rays.x != 0u;
     vec3 base            = baseVoxels();
     vec3 point           = surface.voxels + base;
@@ -99,7 +101,8 @@ float shade(ivec2 pixel, RaySurface surface, bool traces) {
         float seen = 1.0;
         if (count > 0u) {
             VoxelRay ray = voxelRayFrom(surface.voxels, surface.normal, surface.viewDepth * ubo.voxel_grid.w,
-                                        surface.rayFlags);
+                                        surface.rayFlags & ~RAY_SWAYS);
+            ray.still    = sways ? VOXEL_RAY_NEVER : ray.still;
             float shown  = 0.0;
             float held   = (direct * around.y) + steady;
             float close  = 1.0 - smoothstep(push.tune.w * SURFACE_EXACT_NEAR, push.tune.w,

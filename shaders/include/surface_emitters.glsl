@@ -94,9 +94,11 @@ bool emitterFacePoint(SurfaceEmitter emitter, vec3 point, vec3 normal, out vec3 
 }
 
 bool emitterOpen;
+bool emitterSwayed;
 
 float emitterShown(SurfaceEmitter emitter, vec3 point, vec3 normal, vec3 base, float still, bool models, bool terrain) {
-    emitterOpen = false;
+    emitterOpen   = false;
+    emitterSwayed = false;
     bool solid  = emitter.kind == EMITTER_SOLID;
     vec3 target = emitter.position;
     if (solid && !emitterFacePoint(emitter, point, normal, target)) {
@@ -114,8 +116,12 @@ float emitterShown(SurfaceEmitter emitter, vec3 point, vec3 normal, vec3 base, f
         return 1.0;
     }
     vec3 origin = point - base;
-    if (terrain && marchSwayingOccupancy(ubo.occupancy_base.xyz, origin, along, reach, still).found) {
-        return 0.0;
+    if (terrain) {
+        bool shut     = marchSwayingOccupancy(ubo.occupancy_base.xyz, origin, along, reach, still).found;
+        emitterSwayed = voxelRaySwayed;
+        if (shut) {
+            return 0.0;
+        }
     }
     emitterOpen = true;
     if (!models) {

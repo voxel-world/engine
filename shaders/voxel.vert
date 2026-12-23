@@ -121,8 +121,11 @@ void main() {
     fragGridPos = normalMatrix[3].z > 0.5 ? localPos
                                           : (worldPos.xyz - world.grid.xyz) * world.grid.w;
     if (sways) {
-        worldPos.xyz += leafSway(localPos, model, world.wind);
-        worldBefore.xyz += leafSway(localPos, previousModel, world.previous_wind);
+        vec3 outward = (mix(vec3(-1.0), vec3(1.0), bvec3(pick)) * (1.0 - abs(NORMALS[normal_id]))) *
+                       ((distance(worldPos.xyz, ubo.viewPos) * SWAY_OVERLAP + SWAY_OVERLAP_LEAST) /
+                        length(model[0].xyz));
+        worldPos.xyz += leafSway(localPos, model, world.wind) + (mat3(model) * outward);
+        worldBefore.xyz += leafSway(localPos, previousModel, world.previous_wind) + (mat3(previousModel) * outward);
     }
 
     fragNormal = normalize(mat3(normalMatrix) * NORMALS[normal_id]);

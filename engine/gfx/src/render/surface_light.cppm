@@ -21,7 +21,7 @@ import vulkan;
 export namespace vw::gfx {
 
 inline constexpr uint32 surface_cell_slots = 1U << 19U;
-inline constexpr uint32 surface_cell_bytes = 100;
+inline constexpr uint32 surface_cell_bytes = 120;
 
 struct surface_light_push {
     alignas(16) vec4<uint32> extent;

@@ -19,7 +19,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "light_field.glsl"
 
 bool sunUnderRock(RaySurface surface) {
-    vec3 face = surface.voxels + (surface.normal * 0.5) + baseVoxels();
+    vec3 face = leafRest(surface.voxels, surface.normal, surface.rayFlags) + (surface.normal * 0.5) + baseVoxels();
     return lightLevelAt(ivec3(floor(face))) <= 0.0;
 }
 

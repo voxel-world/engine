@@ -1,5 +1,5 @@
 #include "voxel_ray_zone.glsl"
-#include "leaf_sway.glsl"
+#include "leaf_rest.glsl"
 
 const float VOXEL_RAY_LIFT        = 0.02;
 const float VOXEL_RAY_LIFT_GROWTH = 2.0e-4;
@@ -25,11 +25,8 @@ struct VoxelHit {
 VoxelRay voxelRayFrom(vec3 voxels, vec3 normal, float eyeDistance, uint rayFlags) {
     int axis = faceAxisOf(normal);
 
-    vec3 at     = voxels;
+    vec3 at     = leafRest(voxels, normal, rayFlags);
     bool sways  = (rayFlags & RAY_SWAYS) != 0u;
-    if (sways) {
-        at -= leafSwayInGrid(voxels, ubo.voxel_grid.xyz, ubo.voxel_grid.w, ubo.wind);
-    }
     if ((rayFlags & RAY_OFF_GRID) == 0u && abs(normal[axis]) > VOXEL_RAY_AXIAL) {
         float plane = round(at[axis]);
         if (abs(at[axis] - plane) < VOXEL_RAY_SNAP) {
@@ -44,6 +41,8 @@ VoxelRay voxelRayFrom(vec3 voxels, vec3 normal, float eyeDistance, uint rayFlags
 float voxelRaySlantLift(float slant) {
     return VOXEL_RAY_SLANT_LIFT * sqrt(max(1.0 - (slant * slant), 0.0));
 }
+
+bool voxelRaySwayed;
 
 OccupancyHit marchSwayingOccupancy(ivec3 baseChunk, vec3 origin, vec3 direction, float maxDistance,
                                    float still) {
@@ -61,8 +60,7 @@ OccupancyHit marchSwayingOccupancy(ivec3 baseChunk, vec3 origin, vec3 direction,
     bvec3 known      = bvec3(false);
     int finest       = -1;
 
-    ivec3 swayCell = ivec3(-2147483647);
-    vec3 shift     = vec3(0.0);
+    voxelRaySwayed = false;
 
     int taken = 0;
     for (; taken < OCCUPANCY_STEP_LIMIT; ++taken) {
@@ -80,18 +78,14 @@ OccupancyHit marchSwayingOccupancy(ivec3 baseChunk, vec3 origin, vec3 direction,
         float box  = OCCUPANCY_CHUNK;
         vec3 start = at;
         uint coarse = known.z ? occupancyBrickAt(voxel, 2) : 1u;
-        if (finest >= 0 && finest < 2 && coarse == 0u) {
+        uint sway   = finest == 0 && travelled >= still ? occupancySwayAt(voxel) : 0u;
+        if (finest >= 0 && finest < 2 && coarse == 0u && sway == 0u) {
             box = float(2 << 2);
         } else if (finest >= 0) {
-            uint sway = finest == 0 && travelled >= still ? occupancySwayAt(voxel) : 0u;
             ivec3 cell = voxel >> VOXEL_RAY_SWAY_CELL;
             if (((sway >> occupancyBrickBit(cell)) & 1u) != 0u) {
-                if (cell != swayCell) {
-                    swayCell     = cell;
-                    vec3 centre  = vec3((cell << VOXEL_RAY_SWAY_CELL) - baseVoxel) + 2.0;
-                    shift        = leafSwayNear(centre, ubo.voxel_grid.xyz, ubo.voxel_grid.w, ubo.wind);
-                }
-                start      = at - shift;
+                voxelRaySwayed = true;
+                start      = at - leafSwayNear(at, ubo.voxel_grid.xyz, ubo.voxel_grid.w, ubo.wind);
                 ivec3 rest = baseVoxel + ivec3(floor(start));
                 if (((occupancyBrickAt(rest, 0) >> occupancyBrickBit(rest)) & 1u) != 0u) {
                     return OccupancyHit(true, rest, 0, entryAxis, travelled);

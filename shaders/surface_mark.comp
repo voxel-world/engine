@@ -23,10 +23,12 @@ void main() {
         !surfaceLitAt(surface.voxels + baseVoxels())) {
         return;
     }
-    SurfacePatch patchAt = surfacePatchOf(surface);
+    SurfacePatch patchAt = surfacePatchOf(surfaceRested(surface));
     for (int tap = 0; tap < 9; ++tap) {
         SurfacePlace place = surfaceTap(patchAt, tap);
-        if (tap == 4 || !surfaceSolid(place.cell)) {
+        if (tap == 4) {
+            surfaceClaimHost(place, (surface.rayFlags & RAY_SWAYS) != 0u);
+        } else if (!surfaceSolid(place.cell)) {
             surfaceClaim(place, true);
         }
     }

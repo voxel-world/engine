@@ -2,6 +2,8 @@
 #define LEAF_SWAY_GLSL
 
 const float SWAY_LATTICE = 8.0;
+const float SWAY_OVERLAP = 4.0e-5;
+const float SWAY_OVERLAP_LEAST = 1.0e-4;
 
 vec3 windAt(vec3 worldPos, vec4 wind) {
     float phase   = dot(worldPos.xz, vec2(0.031, 0.023));

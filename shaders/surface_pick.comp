@@ -37,7 +37,7 @@ void main() {
 
     vec3 centre = vec3(place.cell) + 0.5;
     bool calm   = any(lessThan(centre, push.changedLow.xyz)) || any(greaterThan(centre, push.changedHigh.xyz));
-    if (calm && !surfaceTurnNow(slot) && (state >> 16u) >= SURFACE_SETTLED) {
+    if (calm && !surfaceTurnNow(slot) && surfaceTaken(state) >= SURFACE_SETTLED) {
         return;
     }
     uint at = atomicAdd(surfaceWork.count, 1u);

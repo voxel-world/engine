@@ -19,6 +19,7 @@ const float GOLDEN_ANGLE        = 2.39996323;
 const float SUN_TURNED          = 0.98;
 const float SUN_TURNED_FRAMES   = 4.0;
 const float SUN_SAME_FACE       = 0.9;
+const float SETTLE_SAME_FACE    = 0.05;
 const float SUN_MOVING_FRAMES   = 3.0;
 const float SUN_STILL_FRAMES    = 8.0;
 const float SUN_CLIP_SLACK      = 0.1;
@@ -352,7 +353,7 @@ vec2 vogel(int index, int taps, float turn) {
     return vec2(cos(angle), sin(angle)) * radius;
 }
 
-float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn, int channel) {
+float filtered(ivec2 pixel, Plane plane, vec2 facing, float own, float radius, float turn, int channel) {
     if (radius < FILTER_LEAST) {
         return own;
     }
@@ -369,6 +370,11 @@ float filtered(ivec2 pixel, Plane plane, float own, float radius, float turn, in
 
         float weight = planeWeight(plane, tap, texelFetch(depthNow, tap, 0).r) *
                        (1.0 - (0.5 * length(offset)));
+        if (weight <= 0.0) {
+            continue;
+        }
+        vec2 turned = abs(texelFetch(normalMap, tap, 0).xy - facing);
+        weight *= step(max(turned.x, turned.y), SETTLE_SAME_FACE);
         sum  += texelFetch(historyNow, tap, 0)[channel] * weight;
         mass += weight;
     }
@@ -383,16 +389,16 @@ void settle(ivec2 pixel) {
         return;
     }
 
-    vec3 normal = decodeNormal(texelFetch(normalMap, pixel, 0).xy);
-    Plane plane = planeOf(pixel, marked, normal);
+    vec2 facing = texelFetch(normalMap, pixel, 0).xy;
+    Plane plane = planeOf(pixel, marked, decodeNormal(facing));
 
     float unsettled = unsettledFor(own.a);
     float turn      = VOXEL_RAY_TAU * fract(interleavedGradient(vec2(pixel)) +
                                        (0.6180339887 * float(rayFrame() & 255u)));
 
-    float sun   = flagged(RAYS_SUN) ? filtered(pixel, plane, own.r, unsettled, turn, 0) : 1.0;
+    float sun   = flagged(RAYS_SUN) ? filtered(pixel, plane, facing, own.r, unsettled, turn, 0) : 1.0;
     float point = flagged(RAYS_SURFACE)
-                      ? filtered(pixel, plane, own.g, (POINT_RADIUS + unsettled) * pointUndecided(own.g), turn, 1)
+                      ? filtered(pixel, plane, facing, own.g, (POINT_RADIUS + unsettled) * pointUndecided(own.g), turn, 1)
                       : own.g;
     imageStore(denoisedOut, pixel, vec4(sun, point, 0.0, 0.0));
 }

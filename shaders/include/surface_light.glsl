@@ -15,6 +15,8 @@ struct SurfaceCell {
     uint shown[3];
     uint seals[4];
     uint terrain[2];
+    uint visits[4];
+    uint beyond;
 };
 
 struct SurfaceEmitter {
@@ -77,6 +79,7 @@ layout(push_constant) uniform SurfaceLightPush {
 } push;
 
 #include "ray_surface.glsl"
+#include "leaf_rest.glsl"
 #include "light_kernel.glsl"
 
 const uint SURFACE_SLOT_BITS   = 19u;
@@ -85,8 +88,9 @@ const uint SURFACE_PROBES      = 8u;
 const uint SURFACE_NONE        = 0xFFFFFFFFu;
 const uint SURFACE_FRAME_MASK  = 0xFFFFu;
 const uint SURFACE_LOOSE       = 1u << 3u;
+const uint SURFACE_LEAF        = 1u << 31u;
 const uint SURFACE_KEPT_FRAMES = 90u;
-const uint SURFACE_SETTLED     = 32u;
+const uint SURFACE_SETTLED     = 48u;
 const uint SURFACE_REST        = 4u;
 const uint SURFACE_WORK_GROUP  = 64u;
 const uint SURFACE_LISTED      = 8u;
@@ -182,6 +186,10 @@ bool surfaceTurnNow(uint slot) {
     return ((slot + push.extent.z) % SURFACE_REST) == 0u;
 }
 
+uint surfaceTaken(uint state) {
+    return (state >> 16u) & 0xFFu;
+}
+
 uint surfaceFrame() {
     return push.extent.z & SURFACE_FRAME_MASK;
 }
@@ -240,6 +248,19 @@ void surfaceClaim(SurfacePlace place, bool onScreen) {
         surfaceCells.items[found].reached = (reached & 0xFFFFu) | shown;
     }
 }
+
+void surfaceClaimHost(SurfacePlace place, bool leaf) {
+    surfaceClaim(place, true);
+    uint found = surfaceFind(place);
+    if (found == SURFACE_NONE) {
+        return;
+    }
+    uint state = surfaceCells.items[found].state;
+    uint host  = leaf ? SURFACE_LEAF : 0u;
+    if ((state & SURFACE_LEAF) != host) {
+        surfaceCells.items[found].state = (state & ~SURFACE_LEAF) | host;
+    }
+}
 #endif
 
 uint surfaceTerrainOf(uint slot, uint at) {
@@ -248,6 +269,10 @@ uint surfaceTerrainOf(uint slot, uint at) {
 
 uint surfaceSealOf(uint slot, uint at) {
     return (surfaceCells.items[slot].seals[at >> 1u] >> ((at & 1u) * 16u)) & 0xFFFFu;
+}
+
+uint surfaceVisitsOf(uint slot, uint at) {
+    return (surfaceCells.items[slot].visits[at >> 1u] >> ((at & 1u) * 16u)) & 0xFFFFu;
 }
 
 bool surfaceSolid(ivec3 voxel) {
@@ -262,6 +287,11 @@ struct SurfacePatch {
     vec3 downBy;
     uint side;
 };
+
+RaySurface surfaceRested(RaySurface surface) {
+    surface.voxels = leafRest(surface.voxels, surface.normal, surface.rayFlags);
+    return surface;
+}
 
 SurfacePatch surfacePatchOf(RaySurface surface) {
     uint side    = faceSideOf(surface.normal);

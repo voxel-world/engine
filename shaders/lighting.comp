@@ -12,6 +12,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #define LIGHT_FIELD_SET 3
 #include "world_lighting.glsl"
 #include "voxel_ray_zone.glsl"
+#include "leaf_rest.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D gAlbedo;
 layout(set = 1, binding = 1) uniform sampler2D gNormal;
@@ -130,7 +131,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     }
 
     float skyLevel = (skips & SKIPS_SKY_LIGHT) == 0u
-                         ? lightField(voxels, normal)
+                         ? lightField(leafRest(voxels, normal, surface.rayFlags), normal)
                          : LIGHT_OPEN;
     float skyReach = pow(skyLevel, ubo.sky_params.x);
     float sunReach = pow(skyLevel, ubo.sky_params.y);
