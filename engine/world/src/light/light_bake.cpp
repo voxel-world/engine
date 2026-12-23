@@ -49,6 +49,51 @@ auto carried(
 
 }  // namespace
 
+auto bake_sky_stacks(
+    const std::array<std::vector<model_view>, 9>& stacks, sky_bake_scratch& space
+) -> std::vector<light_field> {
+    light_column::neighbourhood around{};
+    for (int32 dz = -1; dz <= 1; ++dz) {
+        for (int32 dx = -1; dx <= 1; ++dx) {
+            const auto slot  = static_cast<std::size_t>(((dz + 1) * 3) + (dx + 1));
+            const auto& from = stacks[slot];
+
+            const int32 px0 = dx < 0 ? pages - skirt_pages : 0;
+            const int32 px1 = dx > 0 ? skirt_pages : pages;
+            const int32 pz0 = dz < 0 ? pages - skirt_pages : 0;
+            const int32 pz1 = dz > 0 ? skirt_pages : pages;
+
+            space.held[slot].resize(from.size());
+            space.pointers[slot].clear();
+            for (std::size_t i = 0; i < from.size(); ++i) {
+                if (from[i].valid()) {
+                    if (!::vw::content::build_x_rows(
+                            from[i], space.held[slot][i], px0, px1, pz0, pz1
+                        )) {
+                        space.held[slot][i].clear();
+                    }
+                    space.pointers[slot].push_back(&space.held[slot][i]);
+                } else {
+                    space.pointers[slot].push_back(nullptr);
+                }
+            }
+            around[slot] = space.pointers[slot];
+        }
+    }
+
+    light_column light{around, std::move(space.flood)};
+
+    const auto& middle = stacks[4];
+    std::vector<light_field> fields;
+    fields.reserve(middle.size());
+    for (std::size_t i = 0; i < middle.size(); ++i) {
+        const int32 y_base = static_cast<int32>(i) * side;
+        fields.push_back(middle[i].valid() ? light.bake(y_base) : light_field{});
+    }
+    space.flood = std::move(light).release();
+    return fields;
+}
+
 light_baker::light_baker(
     task_executor& jobs
 )
@@ -152,53 +197,12 @@ auto light_baker::bake_(
     auto taken            = take_scratch_();
     worker_scratch& space = *taken;
 
-    light_column::neighbourhood around{};
-    for (int32 dz = -1; dz <= 1; ++dz) {
-        for (int32 dx = -1; dx <= 1; ++dx) {
-            const auto slot  = static_cast<std::size_t>(((dz + 1) * 3) + (dx + 1));
-            const auto& from = job.stacks[slot];
-
-            const int32 px0 = dx < 0 ? pages - skirt_pages : 0;
-            const int32 px1 = dx > 0 ? skirt_pages : pages;
-            const int32 pz0 = dz < 0 ? pages - skirt_pages : 0;
-            const int32 pz1 = dz > 0 ? skirt_pages : pages;
-
-            space.held[slot].resize(from.size());
-            space.pointers[slot].clear();
-            for (std::size_t i = 0; i < from.size(); ++i) {
-                if (from[i].valid()) {
-                    if (!::vw::content::build_x_rows(
-                            from[i], space.held[slot][i], px0, px1, pz0, pz1
-                        )) {
-                        space.held[slot][i].clear();
-                    }
-                    space.pointers[slot].push_back(&space.held[slot][i]);
-                } else {
-                    space.pointers[slot].push_back(nullptr);
-                }
-            }
-            around[slot] = space.pointers[slot];
-        }
-    }
-
-    light_column light{around, std::move(space.flood)};
-
     light_bake_result result;
     result.coord      = job.coord;
     result.bottom     = job.bottom;
     result.revisions  = std::move(job.revisions);
     result.neighbours = std::move(job.neighbours);
-
-    const auto& middle = job.stacks[4];
-    result.fields.reserve(middle.size());
-    for (std::size_t i = 0; i < middle.size(); ++i) {
-        const int32 y_base = static_cast<int32>(i) * side;
-        result.fields.push_back(
-            middle[i].valid() ? light.bake(y_base) : ::vw::content::light_field{}
-        );
-    }
-
-    space.flood = std::move(light).release();
+    result.fields     = bake_sky_stacks(job.stacks, space);
     return_scratch_(std::move(taken));
 
     {

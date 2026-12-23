@@ -30,12 +30,12 @@ auto occupied_bounds(
                     }
                     continue;
                 }
+                std::array<color_id, voxel_page_volume> scratch;
+                const auto cells = page.colors.cells(scratch);
                 for (int32 z = 0; z < limit.z - base.z; ++z) {
                     for (int32 y = 0; y < limit.y - base.y; ++y) {
                         const auto row =
-                            detail::color_row_bits(
-                                page.colors.dense.data() + voxel_page_local_index(0, y, z)
-                            ) &
+                            detail::color_row_bits(cells.data() + voxel_page_local_index(0, y, z)) &
                             ((1U << page.extent.x) - 1);
                         if (!row)
                             continue;

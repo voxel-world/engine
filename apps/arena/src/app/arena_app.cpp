@@ -128,6 +128,7 @@ arena_app::arena_app(
 
     const auto result = setup_world_grid(get_engine().get_world(), *executor_);
     generator_params_ = result.generator_params;
+    register_fixture_kinds_();
 
     ground_.emplace(world, vec2i{0, 0});
     const vec2f post = ground_->player_post();
@@ -318,19 +319,29 @@ namespace {
 struct prop_spot final {
     std::string_view prefab;
     std::string_view child;
-    float32 aside = 0.0f;
-    float32 ahead = 0.0f;
 };
 
 constexpr std::string_view chest_prefab = "p_chest";
+constexpr std::string_view altar_prefab = "p_altar";
 constexpr std::string_view torch_prefab = "p_torch";
 constexpr float32 torch_range           = 12.0f;
 constexpr vec3f torch_flame{0.0f, 30.0f, 0.0f};
 
 constexpr std::array<prop_spot, 2> prop_spots{{
-    {.prefab = "p_chest", .child = "lid", .aside = -40.0f, .ahead = 40.0f},
-    {.prefab = "p_altar", .child = "", .aside = 35.0f, .ahead = 40.0f},
+    {.prefab = chest_prefab, .child = "lid"},
+    {.prefab = altar_prefab, .child = ""},
 }};
+
+auto fixture_position(
+    const ecs::fixture_spawn& spawn
+) -> vec3f {
+    const auto unit = static_cast<float32>(spawn.world_units_per_voxel);
+    return {
+        (static_cast<float32>(spawn.cell.x) + 0.5f) * unit,
+        static_cast<float32>(spawn.cell.y) * unit,
+        (static_cast<float32>(spawn.cell.z) + 0.5f) * unit,
+    };
+}
 
 auto ally_class(
     const ecs::world& world, std::size_t index
@@ -802,76 +813,96 @@ auto arena_app::load_assets() -> game::item_catalog {
     return items;
 }
 
+auto arena_app::make_node_(
+    std::string_view prefab, std::string_view name
+) -> ecs::entity {
+    auto& world = get_engine().get_world();
+    const auto made =
+        world.create()
+            .with<ecs::hierarchy_component>()
+            .with<ecs::transform_component>()
+            .with<ecs::spatial_component>()
+            .get_entity();
+    ecs::apply_node(world, made, assets_.get_entity(prefab, name), assets_.library());
+    return made;
+}
+
+auto arena_app::seat_fixture_(
+    ecs::entity made
+) -> void {
+    if (!props_placed_) {
+        unseated_fixtures_.push_back(made);
+        return;
+    }
+    auto& world    = get_engine().get_world();
+    const vec3f at = world.get<ecs::transform_component>(made).get_position();
+    world.system<game::surface_placement_system>().place_fixture(made, {at.x, at.z}, 1.0f);
+}
+
+// см. docs/architecture/world.md#хранилище-мира
+auto arena_app::register_fixture_kinds_() -> void {
+    auto& kinds = get_engine().get_world().system<ecs::world_grid_system>().fixture_kinds();
+    kinds.add(
+        std::string{altar_fixture}, [this](ecs::world& world, const ecs::fixture_spawn& spawn) {
+            const auto made = make_node_(altar_prefab, "root");
+            world.edit<ecs::transform_component>(made).set_position(fixture_position(spawn));
+            seat_fixture_(made);
+            return made;
+        }
+    );
+    kinds.add(
+        std::string{torch_fixture}, [this](ecs::world& world, const ecs::fixture_spawn& spawn) {
+            const auto made = make_node_(torch_prefab, "root");
+            world.modify(made).with<ecs::light_component>();
+            world.edit<ecs::light_component>(made) = {.range = torch_range, .offset = torch_flame};
+            world.edit<ecs::transform_component>(made).set_position(fixture_position(spawn));
+            seat_fixture_(made);
+            return made;
+        }
+    );
+    kinds.add(
+        std::string{chest_fixture}, [this](ecs::world& world, const ecs::fixture_spawn& spawn) {
+            chest_     = make_node_(chest_prefab, "root");
+            chest_lid_ = make_node_(chest_prefab, "lid");
+            world.edit<ecs::transform_component>(chest_).set_position(fixture_position(spawn));
+            world.system<ecs::hierarchy_system>().set_parent(chest_lid_, chest_);
+            world.system<game::chest_system>().make_chest(chest_, chest_prefab);
+            seat_fixture_(chest_);
+            return chest_;
+        }
+    );
+}
+
 auto arena_app::place_props_() -> void {
-    auto& world       = get_engine().get_world();
-    const vec2f start = ground_->player_post();
-    const auto node   = [&](std::string_view prefab, std::string_view name) {
-        const auto made =
-            world.create()
-                .with<ecs::hierarchy_component>()
-                .with<ecs::transform_component>()
-                .with<ecs::spatial_component>()
-                .get_entity();
-        ecs::apply_node(world, made, assets_.get_entity(prefab, name), assets_.library());
-        return made;
-    };
-    for (const prop_spot& prop : prop_spots) {
-        if (prop.prefab == chest_prefab) {
-            continue;
-        }
-        const auto made = node(prop.prefab, "root");
-        const vec2f at{start.x + prop.aside, start.y + prop.ahead};
-        world.edit<ecs::transform_component>(made).set_position({at.x, 500.0f, at.y});
-        world.system<game::surface_placement_system>().place_fixture(made, at, 1.0f);
-        if (!prop.child.empty()) {
-            world.system<ecs::hierarchy_system>().set_parent(node(prop.prefab, prop.child), made);
-        }
-    }
-    for (const vec2f at : ground_->torch_posts()) {
-        const auto torch =
-            world.create()
-                .with<ecs::hierarchy_component>()
-                .with<ecs::transform_component>()
-                .with<ecs::spatial_component>()
-                .with<ecs::light_component>()
-                .get_entity();
-        ecs::apply_node(world, torch, assets_.get_entity(torch_prefab, "root"), assets_.library());
-        world.edit<ecs::light_component>(torch) = {.range = torch_range, .offset = torch_flame};
-        world.edit<ecs::transform_component>(torch).set_position({at.x, 500.0f, at.y});
-        world.system<game::surface_placement_system>().place_fixture(torch, at, 1.0f);
-    }
-    place_chest_();
     props_placed_ = true;
+    auto& world   = get_engine().get_world();
+    auto unseated = std::exchange(unseated_fixtures_, {});
+    for (const ecs::entity made : unseated) {
+        if (world.registry().alive(made)) {
+            seat_fixture_(made);
+        }
+    }
 }
 
 auto arena_app::place_chest_() -> void {
     auto& world = get_engine().get_world();
-    if (chest_.is_valid()) {
+    auto& gs    = world.system<ecs::world_grid_system>();
+    if (chest_.is_valid() && world.registry().alive(chest_)) {
         if (screens_.shows("inventory")) {
             close_screens_();
         }
-        world.destroy(chest_lid_);
-        world.destroy(chest_);
+        static_cast<void>(gs.remove_fixture(chest_));
     }
-    const auto spot = std::ranges::find(prop_spots, chest_prefab, &prop_spot::prefab);
-    const auto node = [&](std::string_view name) {
-        const auto made =
-            world.create()
-                .with<ecs::hierarchy_component>()
-                .with<ecs::transform_component>()
-                .with<ecs::spatial_component>()
-                .get_entity();
-        ecs::apply_node(world, made, assets_.get_entity(chest_prefab, name), assets_.library());
-        return made;
-    };
-    const vec2f start = ground_->player_post();
-    const vec2f at{start.x + spot->aside, start.y + spot->ahead};
-    chest_     = node("root");
-    chest_lid_ = node(spot->child);
-    world.edit<ecs::transform_component>(chest_).set_position({at.x, 500.0f, at.y});
-    world.system<game::surface_placement_system>().place_fixture(chest_, at, 1.0f);
-    world.system<ecs::hierarchy_system>().set_parent(chest_lid_, chest_);
-    world.system<game::chest_system>().make_chest(chest_, chest_prefab);
+    const auto spot =
+        std::ranges::find(arena_decorator::spots(), chest_fixture, &arena_fixture_spot::kind);
+    const vec2i column{spot->offset.x, spot->offset.y};
+    const auto surface = gs.grid()->get_surface_voxel_y(column.x, column.y);
+    if (!surface) {
+        return;
+    }
+    static_cast<void>(
+        gs.place_fixture({.kind = std::string{chest_fixture}}, {column.x, *surface + 1, column.y})
+    );
 }
 
 auto arena_app::handle_key_press(

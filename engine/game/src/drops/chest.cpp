@@ -29,10 +29,15 @@ auto chest_system::fill_(
     if (chest.rolled) {
         return;
     }
-    chest.rolled      = true;
-    const auto rolled = world_->system<loot_drop_system>().roll(
-        {.origin = loot_origin::chest, .who = chest.kind, .tier = chest.tier}, opener
-    );
+    chest.rolled = true;
+    const loot_source source{.origin = loot_origin::chest, .who = chest.kind, .tier = chest.tier};
+    std::optional<dice> seeded;
+    if (chest.loot_seed) {
+        seeded.emplace(*chest.loot_seed, dice_stream::loot);
+    }
+    const auto rolled = seeded ?
+        world_->system<loot_drop_system>().roll(source, opener, *seeded) :
+        world_->system<loot_drop_system>().roll(source, opener);
     for (const item& thing : rolled) {
         static_cast<void>(put_(chest, thing, std::nullopt));
     }
@@ -270,6 +275,152 @@ auto chest_system::take_out(
         return std::nullopt;
     }
     return std::exchange(held->contents[index], std::nullopt);
+}
+
+namespace {
+
+class state_writer {
+public:
+    template <typename T>
+    auto put(
+        T value
+    ) -> void {
+        const auto bits = std::bit_cast<std::array<uint8, sizeof(T)>>(value);
+        bytes.insert(bytes.end(), bits.begin(), bits.end());
+    }
+
+    std::vector<uint8> bytes;
+};
+
+class state_reader {
+public:
+    explicit state_reader(
+        std::span<const uint8> from
+    )
+        : bytes_{from} {}
+
+    template <typename T>
+    auto take(
+        T& value
+    ) -> bool {
+        if (bytes_.size() - at_ < sizeof(T)) {
+            return false;
+        }
+        std::array<uint8, sizeof(T)> bits{};
+        std::ranges::copy(bytes_.subspan(at_, sizeof(T)), bits.begin());
+        value = std::bit_cast<T>(bits);
+        at_ += sizeof(T);
+        return true;
+    }
+
+    auto take_text(
+        std::string& text
+    ) -> bool {
+        uint16 length = 0;
+        if (!take(length) || bytes_.size() - at_ < length) {
+            return false;
+        }
+        text.assign(reinterpret_cast<const char*>(bytes_.data() + at_), length);
+        at_ += length;
+        return true;
+    }
+
+    [[nodiscard]] auto done() const -> bool {
+        return at_ == bytes_.size();
+    }
+
+private:
+    std::span<const uint8> bytes_;
+    std::size_t at_ = 0;
+};
+
+}  // namespace
+
+// см. docs/architecture/world.md#хранилище-мира
+auto encode_chest_state(
+    const chest_component& chest
+) -> std::vector<uint8> {
+    state_writer out;
+    out.put(static_cast<uint16>(chest.kind.size()));
+    out.bytes.insert(out.bytes.end(), chest.kind.begin(), chest.kind.end());
+    out.put(chest.tier);
+    const uint8 flags =
+        (chest.opened ? 1U : 0U) | (chest.rolled ? 2U : 0U) | (chest.loot_seed ? 4U : 0U);
+    out.put(flags);
+    out.put(chest.loot_seed.value_or(0));
+    for (const auto& slot : chest.contents) {
+        out.put(static_cast<uint8>(slot ? 1U : 0U));
+        if (!slot) {
+            continue;
+        }
+        out.put(slot->kind);
+        out.put(slot->count);
+        out.put(std::to_underlying(slot->rarity));
+        out.put(slot->damage);
+        out.put(slot->armor);
+        out.put(slot->block_threshold);
+        out.put(slot->block_durability);
+        out.put(std::to_underlying(slot->attribute));
+        out.put(slot->main_attribute);
+        out.put(slot->vitality_bonus);
+        out.put(slot->crit_chance);
+    }
+    return std::move(out.bytes);
+}
+
+auto decode_chest_state(
+    std::span<const uint8> bytes, uint16 version, chest_component& chest
+) -> bool {
+    if (version != chest_state_version) {
+        return false;
+    }
+    state_reader in{bytes};
+    chest_component read;
+    uint8 flags = 0;
+    uint64 seed = 0;
+    if (!in.take_text(read.kind) || !in.take(read.tier) || !in.take(flags) || !in.take(seed)) {
+        return false;
+    }
+    read.opened = (flags & 1U) != 0;
+    read.rolled = (flags & 2U) != 0;
+    if ((flags & 4U) != 0) {
+        read.loot_seed = seed;
+    }
+    for (auto& slot : read.contents) {
+        uint8 present = 0;
+        if (!in.take(present)) {
+            return false;
+        }
+        if (present == 0) {
+            continue;
+        }
+        item thing;
+        std::underlying_type_t<item_rarity> rarity       = 0;
+        std::underlying_type_t<attribute_kind> attribute = 0;
+        if (!in.take(thing.kind) || !in.take(thing.count) || !in.take(rarity) ||
+            !in.take(thing.damage) || !in.take(thing.armor) || !in.take(thing.block_threshold) ||
+            !in.take(thing.block_durability) || !in.take(attribute) ||
+            !in.take(thing.main_attribute) || !in.take(thing.vitality_bonus) ||
+            !in.take(thing.crit_chance)) {
+            return false;
+        }
+        thing.rarity    = static_cast<item_rarity>(rarity);
+        thing.attribute = static_cast<attribute_kind>(attribute);
+        slot            = thing;
+    }
+    if (!in.done()) {
+        return false;
+    }
+    chest = std::move(read);
+    return true;
+}
+
+auto register_chest_state(
+    ecs::fixture_state_codecs& codecs
+) -> void {
+    codecs.register_for<chest_component>(
+        std::string{chest_state_tag}, chest_state_version, encode_chest_state, decode_chest_state
+    );
 }
 
 }  // namespace vw::game

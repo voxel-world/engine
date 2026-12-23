@@ -1,6 +1,7 @@
 export module vw.world:terrain.loader;
 import :terrain.generator;
 import :terrain.column;
+import :storage.column_source;
 
 import std;
 
@@ -14,6 +15,7 @@ public:
     chunk_loader(
         std::unique_ptr<terrain_generator> generator, task_executor& jobs, int32 voxels_per_cell = 1
     );
+    chunk_loader(std::unique_ptr<column_source> source, task_executor& jobs);
     ~chunk_loader();
 
     chunk_loader(const chunk_loader&)                    = delete;
@@ -40,11 +42,16 @@ public:
         return *jobs_;
     }
 
+    [[nodiscard]] auto source() const -> column_source* {
+        return source_.get();
+    }
+
 private:
     auto generate_(vec2i coord) -> void;
     auto record_column_(uint64 elapsed_ns, uint64 chunks) -> void;
 
     std::unique_ptr<terrain_generator> generator_;
+    std::unique_ptr<column_source> source_;
     task_executor* jobs_;
     task_group<vec2i> generation_jobs_;
     int32 voxels_per_cell_ = 1;

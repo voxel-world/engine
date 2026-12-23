@@ -11,6 +11,7 @@ import :grid;
 import :spatial;
 import :terrain;
 import :light;
+import :storage;
 
 export namespace vw::ecs {
 
@@ -57,6 +58,23 @@ public:
 
     auto set_grid(std::unique_ptr<world_grid> grid) -> void;
     auto set_loader(std::unique_ptr<chunk_loader> loader) -> void;
+    auto set_saver(std::unique_ptr<chunk_saver> saver) -> void;
+    [[nodiscard]] auto saver() -> chunk_saver*;
+    [[nodiscard]] auto saver() const -> const chunk_saver*;
+    auto save_all() -> void;
+
+    [[nodiscard]] auto fixture_kinds() -> ::vw::ecs::fixture_kinds& {
+        return fixture_kinds_;
+    }
+    [[nodiscard]] auto fixture_codecs() -> fixture_state_codecs& {
+        return fixture_codecs_;
+    }
+    auto place_fixture(::vw::content::fixture_record record, vec3i cell)
+        -> std::expected<entity, world_edit_error>;
+    auto remove_fixture(entity owner) -> bool;
+    [[nodiscard]] auto stored_fixture_records(vec3i chunk_coord) const
+        -> std::vector<::vw::content::fixture_record>;
+    [[nodiscard]] auto stored_fixture_count() const -> std::size_t;
 
     [[nodiscard]] auto grid() -> world_grid*;
     [[nodiscard]] auto grid() const -> const world_grid*;
@@ -154,6 +172,7 @@ private:
         uint64 faced_since = 0;
         std::unique_ptr<light_baker> baker;
         std::unordered_set<vec2i> unlit_columns;
+        std::vector<vec2i> lit_arrivals;
         light_relight relight;
         uint64 light_since = 0;
         std::vector<vec2i> demotions;
@@ -185,7 +204,8 @@ private:
         -> ::vw::content::model_view;
     auto queue_if_ready_(column_layer& layer, vec2i coord) -> void;
     auto demote_column_(column_layer& layer, vec2i coord) -> void;
-    auto retire_column_(column_layer& layer, vec2i coord) -> void;
+    auto wire_saver_() -> void;
+    auto retire_column_(column_layer& layer, vec2i coord, bool drop_fixtures = true) -> void;
     auto settle_retired_(column_layer& layer) -> void;
     auto dispatch_column_requests_(column_layer& layer) -> void;
     auto update_grid_stats_() -> void;
@@ -206,6 +226,13 @@ private:
     auto rebuild_pending_requests_(column_layer& layer, vec2i camera_column) -> void;
     auto clear_grid_transient_state_(column_layer& layer) -> void;
     auto clear_loader_transient_state_(column_layer& layer) -> void;
+    auto spawn_fixtures_(vec3i chunk_coord, std::span<const ::vw::content::fixture_record> records)
+        -> void;
+    [[nodiscard]] auto spawn_fixture_(
+        vec3i chunk_coord, const ::vw::content::fixture_record& record
+    ) -> entity;
+    auto drop_fixtures_(vec2i column) -> void;
+    auto drop_all_fixtures_() -> void;
 
     world* world_;
     std::vector<entity> boundary_requests_;
@@ -213,6 +240,11 @@ private:
     uint64 context_epoch_      = 1;
     std::vector<fixture_host_entry> fixture_hosts_;
     column_layer columns_;
+    std::unique_ptr<chunk_saver> saver_;
+    ::vw::ecs::fixture_kinds fixture_kinds_;
+    fixture_state_codecs fixture_codecs_;
+    std::unordered_map<vec3i, std::vector<entity>> stored_fixtures_;
+    std::unordered_map<vec3i, std::vector<::vw::content::fixture_record>> orphan_fixtures_;
 
     world_grid_system_stats stats_;
     light_settings light_settings_;

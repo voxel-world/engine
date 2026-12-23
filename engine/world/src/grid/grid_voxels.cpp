@@ -106,7 +106,7 @@ auto grid_voxels::terrain_probe_(
     const int32 offset = ::vw::content::voxel_page_local_index(
         local.x & page_mask, local.y & page_mask, local.z & page_mask
     );
-    const bool filled = !colors.dense[offset].is_empty();
+    const bool filled = !colors.at(static_cast<std::size_t>(offset)).is_empty();
     return filled ? physics::cell_probe{.solid = true} : physics::cell_probe{.open_side = 1};
 }
 
@@ -139,7 +139,7 @@ auto grid_voxels::cube_at(
     const int32 offset = ::vw::content::voxel_page_local_index(
         local.x & page_mask, local.y & page_mask, local.z & page_mask
     );
-    const bool filled = !colors.dense[offset].is_empty();
+    const bool filled = !colors.at(static_cast<std::size_t>(offset)).is_empty();
     return {.kind = filled ? physics::cell_kind::solid : physics::cell_kind::open};
 }
 
@@ -220,7 +220,8 @@ auto grid_voxels::read(
                                     );
                                     for (int32 x = px0; x <= px1; ++x)
                                         row[x - region.low.x] =
-                                            !colors.dense[index + x - px0].is_empty();
+                                            !colors.at(static_cast<std::size_t>(index + x - px0))
+                                                 .is_empty();
                                 }
                             }
                         });

@@ -150,15 +150,41 @@ public:
     explicit mesh_pages(
         vw::content::model_view voxels
     ) {
-        const auto size = voxels.size();
+        const auto size         = voxels.size();
+        std::size_t coded_count = 0;
+        for (int32 z = 0; z * page_size < size.z; ++z) {
+            for (int32 y = 0; y * page_size < size.y; ++y) {
+                for (int32 x = 0; x * page_size < size.x; ++x) {
+                    const auto page = voxels.page_at({x, y, z});
+                    coded_count += static_cast<std::size_t>(page.colors.coded != nullptr) +
+                        static_cast<std::size_t>(page.materials.coded != nullptr) +
+                        static_cast<std::size_t>(page.states.coded != nullptr);
+                }
+            }
+        }
+        decoded_.resize(coded_count);
+        std::size_t next = 0;
+        const auto cells_of =
+            [&]<typename T>(vw::content::voxel_channel_view<T> channel) -> const T* {
+            if (channel.coded == nullptr) {
+                return channel.dense.data();
+            }
+            auto& bytes = decoded_[next++];
+            channel.coded->expand(
+                std::span<T, vw::content::voxel_page_volume>{
+                    reinterpret_cast<T*>(bytes.data()), vw::content::voxel_page_volume
+                }
+            );
+            return reinterpret_cast<const T*>(bytes.data());
+        };
         for (int32 z = 0; z * page_size < size.z; ++z) {
             for (int32 y = 0; y * page_size < size.y; ++y) {
                 for (int32 x = 0; x * page_size < size.x; ++x) {
                     const auto page        = voxels.page_at({x, y, z});
                     pages_[index(x, y, z)] = {
-                        page.colors.dense.data(),
-                        page.materials.dense.data(),
-                        page.states.dense.data(),
+                        cells_of(page.colors),
+                        cells_of(page.materials),
+                        cells_of(page.states),
                         {page.colors.uniform,
                          page.materials.uniform,
                          shown_code(page.states.uniform)}
@@ -195,6 +221,7 @@ private:
         return static_cast<std::size_t>((z * pages_per_axis + y) * pages_per_axis + x);
     }
     std::array<channels, pages_per_axis * pages_per_axis * pages_per_axis> pages_;
+    std::vector<std::array<uint8, vw::content::voxel_page_volume>> decoded_;
 };
 
 struct face_axis_mapping {
@@ -436,9 +463,11 @@ auto build_face_mask(
             for (int u = u_block; u < u_end; u++) {
                 for (int v = v_block; v < v_end; v++) {
                     auto [mx, my, mz] = axes.to_model_coords(u, v, layer);
-                    const auto vx =
-                        colors
-                            .dense[vw::content::voxel_page_local_index(mx % ps, my % ps, mz % ps)];
+                    const auto vx     = colors.at(
+                        static_cast<std::size_t>(
+                            vw::content::voxel_page_local_index(mx % ps, my % ps, mz % ps)
+                        )
+                    );
                     if (!vx.is_empty() && is_face_visible(src, mx, my, mz, face)) {
                         storage.mask[idx(u, v)] = {
                             vx, src.cell_material(mx, my, mz), src.cell_state_code(mx, my, mz)

@@ -211,6 +211,10 @@ testbed_app::testbed_app(
     renderer.set_clear_color(0.4f, 0.6f, 0.9f, 1.0f);
     get_engine().get_debug_tool().set_visible(true);
 
+    if (const auto dir = args.text("--world")) {
+        world_dir_ = std::filesystem::path{*dir};
+    }
+    no_generator_ = args.flag("--no-generator");
     setup_world_grid();
 
     const float32 draw_reach = static_cast<float32>(view_distance_) *

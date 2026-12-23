@@ -684,7 +684,7 @@ TEST_CASE(
     REQUIRE(text.contains(
         std::format("r 5 0 0 3 {} {}\n", color_ids::green[4].value, material_ids::leaves.value)
     ));
-    REQUIRE(text.starts_with("# Voxm File Version 5.1\n"));
+    REQUIRE(text.starts_with("# Voxm File Version 5.2\n"));
 }
 
 TEST_CASE(
@@ -721,6 +721,71 @@ TEST_CASE(
 
     REQUIRE(restored.has_value());
     REQUIRE(restored->read().size() == vec3i{4, 4, 4});
+}
+
+TEST_CASE(
+    "a voxm file names the catalog versions it was written with", "[serial][catalog]"
+) {
+    auto source     = vw::content::model_draft::create(vec3i{2, 2, 2});
+    const auto text = write_voxm(source->read());
+
+    REQUIRE(text.contains(
+        std::format(
+            "catalog colors {}.{}\n", color_catalog_version.major, color_catalog_version.minor
+        )
+    ));
+    REQUIRE(text.contains(
+        std::format(
+            "catalog materials {}.{}\n",
+            material_catalog_version.major,
+            material_catalog_version.minor
+        )
+    ));
+}
+
+TEST_CASE(
+    "a voxm file from a foreign color catalog is rejected", "[serial][catalog]"
+) {
+    const auto restored = parse_voxm(
+        std::format(
+            "# Voxm File Version 5.2\n"
+            "catalog colors {}.0\n"
+            "size 2 2 2\n",
+            color_catalog_version.major + 1
+        )
+    );
+
+    REQUIRE_FALSE(restored.has_value());
+    REQUIRE(restored.error() == vw::content::voxm_deserializer::error_type::unsupported_catalog);
+}
+
+TEST_CASE(
+    "a voxm file from a newer catalog minor is rejected", "[serial][catalog]"
+) {
+    const auto restored = parse_voxm(
+        std::format(
+            "# Voxm File Version 5.2\n"
+            "catalog materials {}.{}\n"
+            "size 2 2 2\n",
+            material_catalog_version.major,
+            material_catalog_version.minor + 1
+        )
+    );
+
+    REQUIRE_FALSE(restored.has_value());
+    REQUIRE(restored.error() == vw::content::voxm_deserializer::error_type::unsupported_catalog);
+}
+
+TEST_CASE(
+    "a voxm file without catalog lines reads with the first catalogs", "[serial][catalog]"
+) {
+    const auto restored = parse_voxm(
+        "# Voxm File Version 5.1\n"
+        "size 2 2 2\n"
+        "r 0 0 0 1 51 0\n"
+    );
+
+    REQUIRE(restored.has_value());
 }
 
 TEST_CASE(
@@ -812,7 +877,7 @@ TEST_CASE(
     }
     REQUIRE(source.set_pivot({-1.5F, 2.0F, 3.5F}));
     const auto text = write_voxm(source.read());
-    REQUIRE(text.starts_with("# Voxm File Version 5.1\n"));
+    REQUIRE(text.starts_with("# Voxm File Version 5.2\n"));
     REQUIRE(text.contains("units 16\n"));
     REQUIRE(text.contains("s 0 1 1 8 255\n"));
     REQUIRE(text.contains("s 8 1 1 1 3\n"));

@@ -64,6 +64,18 @@ auto voxm_serializer::serialize(
 
     output << std::format("# Voxm File Version {}\n", voxm_file_version);
     output << std::format("encoding {}\n", detail::encoding_name(voxm_encoding::rle));
+    output << std::format(
+        "catalog {} {}.{}\n",
+        color_catalog_name,
+        color_catalog_version.major,
+        color_catalog_version.minor
+    );
+    output << std::format(
+        "catalog {} {}.{}\n",
+        material_catalog_name,
+        material_catalog_version.major,
+        material_catalog_version.minor
+    );
     output << std::format("size {} {} {}\n", size.x, size.y, size.z);
     output << std::format("units {}\n", model_.world_units_per_voxel());
     output << std::format("pivot {} {} {}\n", pivot.x, pivot.y, pivot.z);
@@ -174,6 +186,8 @@ auto voxm_deserializer::deserialize(
             process_run_(iss);
         } else if (cmd == "s") {
             process_state_run_(iss);
+        } else if (cmd == "catalog") {
+            process_catalog_(iss);
         } else {
             log::warn(detail::voxm_lc, "unknown command: {}", cmd);
         }
@@ -208,6 +222,44 @@ auto voxm_deserializer::process_comment_(
             detail::voxm_lc, "unsupported voxm version {}, expected {}", *version, voxm_file_version
         );
         error_ = error_type::unsupported_version;
+    }
+}
+
+auto voxm_deserializer::process_catalog_(
+    std::istringstream& iss
+) -> void {
+    std::string name;
+    std::string version;
+    iss >> name >> version;
+    const auto dot = version.find('.');
+    if (iss.fail() || dot == std::string::npos) {
+        error_ = error_type::parse_error;
+        return;
+    }
+    catalog_version stored{};
+    const auto* text_end = version.data() + version.size();
+    const auto major     = std::from_chars(version.data(), version.data() + dot, stored.major);
+    const auto minor     = std::from_chars(version.data() + dot + 1, text_end, stored.minor);
+    if (major.ec != std::errc{} || minor.ec != std::errc{} || minor.ptr != text_end) {
+        error_ = error_type::parse_error;
+        return;
+    }
+    const auto current = name == color_catalog_name ?
+        std::optional{color_catalog_version} :
+        name == material_catalog_name ?
+        std::optional{material_catalog_version} :
+        std::nullopt;
+    if (current && !can_read(stored, *current)) {
+        log::warn(
+            detail::voxm_lc,
+            "voxm uses {} catalog {}.{}, this build reads {}.{}",
+            name,
+            stored.major,
+            stored.minor,
+            current->major,
+            current->minor
+        );
+        error_ = error_type::unsupported_catalog;
     }
 }
 

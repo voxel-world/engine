@@ -7,7 +7,7 @@ import :content.version;
 
 export namespace vw::content {
 
-inline constexpr std::string_view voxm_file_version = "5.1";
+inline constexpr std::string_view voxm_file_version = "5.2";
 
 enum class voxm_encoding : uint8 { rle };
 
@@ -26,7 +26,12 @@ private:
 
 class voxm_deserializer final {
 public:
-    enum class error_type : uint8 { file_open_failed, parse_error, unsupported_version };
+    enum class error_type : uint8 {
+        file_open_failed,
+        parse_error,
+        unsupported_version,
+        unsupported_catalog
+    };
 
     explicit voxm_deserializer(const voxel_catalog& catalog);
 
@@ -43,6 +48,7 @@ private:
     auto process_pivot_(std::istringstream& iss) -> void;
     auto process_run_(std::istringstream& iss) -> void;
     auto process_state_run_(std::istringstream& iss) -> void;
+    auto process_catalog_(std::istringstream& iss) -> void;
 
     [[nodiscard]] auto ensure_model_() -> bool;
 

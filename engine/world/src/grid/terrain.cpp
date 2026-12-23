@@ -14,8 +14,16 @@ chunk_loader::chunk_loader(
     , generation_jobs_(jobs, [this](uint32, vec2i coord) { generate_(coord); })
     , voxels_per_cell_(std::max(voxels_per_cell, 1)) {}
 
+chunk_loader::chunk_loader(
+    std::unique_ptr<column_source> source, task_executor& jobs
+)
+    : source_(std::move(source)), jobs_(&jobs), generation_jobs_(jobs, [this](uint32, vec2i coord) {
+        generate_(coord);
+    }) {}
+
 chunk_loader::~chunk_loader() {
     generation_jobs_.close();
+    source_.reset();
 }
 
 auto chunk_loader::request(
@@ -97,13 +105,24 @@ auto chunk_loader::generate_(
 ) -> void {
     const auto started = std::chrono::steady_clock::now();
 
-    auto col   = std::make_unique<terrain_column_draft>();
-    col->coord = coord;
+    std::unique_ptr<terrain_column_draft> col;
+    if (source_) {
+        auto loaded = source_->load(coord, [this](vec2i again) {
+            static_cast<void>(generation_jobs_.submit(again));
+        });
+        if (loaded.status == column_load_status::deferred) {
+            return;
+        }
+        col = std::move(loaded.column);
+    } else {
+        col        = std::make_unique<terrain_column_draft>();
+        col->coord = coord;
 
-    terrain_context ctx{.cx = coord.x, .cz = coord.y, .voxels_per_cell = voxels_per_cell_};
+        terrain_context ctx{.cx = coord.x, .cz = coord.y, .voxels_per_cell = voxels_per_cell_};
 
-    generator_->generate(ctx);
-    col->chunks = std::move(ctx.chunks);
+        generator_->generate(ctx);
+        col->chunks = std::move(ctx.chunks);
+    }
 
     const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::steady_clock::now() - started

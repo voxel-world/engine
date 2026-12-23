@@ -22,18 +22,41 @@ world_grid_system::world_grid_system(
 
 world_grid_system::~world_grid_system() = default;
 
-world_grid_system::world_grid_system(world_grid_system&&) noexcept = default;
+world_grid_system::world_grid_system(
+    world_grid_system&& other
+) noexcept
+    : world_{other.world_}
+    , boundary_requests_{std::move(other.boundary_requests_)}
+    , boundary_next_{other.boundary_next_}
+    , context_epoch_{other.context_epoch_}
+    , fixture_hosts_{std::move(other.fixture_hosts_)}
+    , columns_{std::move(other.columns_)}
+    , saver_{std::move(other.saver_)}
+    , fixture_kinds_{std::move(other.fixture_kinds_)}
+    , fixture_codecs_{std::move(other.fixture_codecs_)}
+    , stored_fixtures_{std::move(other.stored_fixtures_)}
+    , orphan_fixtures_{std::move(other.orphan_fixtures_)}
+    , stats_{other.stats_}
+    , light_settings_{other.light_settings_} {
+    wire_saver_();
+}
 
 auto world_grid_system::operator=(
     world_grid_system&& other
 ) noexcept -> world_grid_system& {
     if (this != &other) {
         shutdown();
-        world_          = other.world_;
-        fixture_hosts_  = std::move(other.fixture_hosts_);
-        columns_        = std::move(other.columns_);
-        stats_          = other.stats_;
-        light_settings_ = other.light_settings_;
+        world_           = other.world_;
+        fixture_hosts_   = std::move(other.fixture_hosts_);
+        columns_         = std::move(other.columns_);
+        saver_           = std::move(other.saver_);
+        fixture_kinds_   = std::move(other.fixture_kinds_);
+        fixture_codecs_  = std::move(other.fixture_codecs_);
+        stored_fixtures_ = std::move(other.stored_fixtures_);
+        orphan_fixtures_ = std::move(other.orphan_fixtures_);
+        stats_           = other.stats_;
+        light_settings_  = other.light_settings_;
+        wire_saver_();
     }
     return *this;
 }
@@ -63,9 +86,73 @@ auto world_grid_system::unbind_fixture_host_(
     }
 }
 
+auto world_grid_system::set_saver(
+    std::unique_ptr<chunk_saver> saver
+) -> void {
+    save_all();
+    saver_ = std::move(saver);
+    wire_saver_();
+    if (saver_ && columns_.grid) {
+        columns_.active_columns.for_each([&](vec2i coord) {
+            if (columns_.grid->has_column(coord)) {
+                saver_->adopt(*columns_.grid, coord);
+            }
+        });
+    }
+}
+
+auto world_grid_system::wire_saver_() -> void {
+    if (saver_) {
+        saver_->set_fixture_source(
+            [this](vec3i chunk_coord) { return stored_fixture_records(chunk_coord); },
+            [this](vec3i chunk_coord) {
+                return fixture_records_hash(stored_fixture_records(chunk_coord));
+            }
+        );
+        saver_->set_light_pending([this](vec2i column) {
+            const auto& layer = columns_;
+            if (layer.unlit_columns.contains(column) ||
+                (layer.baker && layer.baker->is_pending(column)) || layer.relight.backlog() > 0) {
+                return true;
+            }
+            if (!layer.grid) {
+                return false;
+            }
+            const auto unseen = layer.grid->occupancy_changes_since(layer.light_since);
+            if (!unseen) {
+                return true;
+            }
+            return std::ranges::any_of(*unseen, [&](const occupancy_change& change) {
+                return !change.whole_column && std::abs(change.chunk.x - column.x) <= 1 &&
+                    std::abs(change.chunk.z - column.y) <= 1;
+            });
+        });
+    }
+}
+
+auto world_grid_system::saver() -> chunk_saver* {
+    return saver_.get();
+}
+
+auto world_grid_system::saver() const -> const chunk_saver* {
+    return saver_.get();
+}
+
+auto world_grid_system::save_all() -> void {
+    if (!saver_) {
+        return;
+    }
+    if (columns_.grid) {
+        saver_->flush_all(*columns_.grid);
+    }
+    saver_->wait();
+}
+
 auto world_grid_system::set_grid(
     std::unique_ptr<world_grid> grid
 ) -> void {
+    save_all();
+    drop_all_fixtures_();
     ++context_epoch_;
     clear_grid_transient_state_(columns_);
     columns_.grid        = std::move(grid);
@@ -124,6 +211,9 @@ auto world_grid_system::get_stats() const -> const world_grid_system_stats& {
 }
 
 auto world_grid_system::shutdown() -> void {
+    save_all();
+    drop_all_fixtures_();
+    saver_.reset();
     ++context_epoch_;
     clear_grid_transient_state_(columns_);
     columns_.baker.reset();
@@ -138,7 +228,7 @@ auto world_grid_system::request_boundary_refresh(
 }
 
 auto world_grid_system::update(
-    float32
+    float32 dt
 ) -> void {
     seat_fixtures_();
     if (!columns_.grid || !columns_.loader) {
@@ -155,6 +245,9 @@ auto world_grid_system::update(
 
     run_layer_(columns_);
     settle_retired_(columns_);
+    if (saver_) {
+        saver_->scan(*columns_.grid, world_->resource<frame_budget>(), dt);
+    }
     restore_boundaries_();
     stats_.light_ms = measure_ms([&] { light_world_(columns_); });
     update_grid_stats_();
@@ -510,7 +603,13 @@ auto world_grid_system::integrate_completed_columns_(
         layer.integrating.reset();
 
         std::vector<int32> y_levels;
+        std::vector<std::pair<vec3i, std::vector<::vw::content::fixture_record>>> arrived;
+        bool arrived_lit = !col->get_all_chunk_data().empty();
         for (auto& [y, cd] : col->get_all_chunk_data()) {
+            if (!cd.fixtures.empty()) {
+                arrived.emplace_back(cd.coord, std::move(cd.fixtures));
+            }
+            arrived_lit = arrived_lit && cd.volume != nullptr && cd.volume->is_lit();
             chunk_create_total += measure_ms([&] -> auto {
                 layer.grid->place_chunk(cd.coord, std::move(cd.volume), std::move(cd.owner));
             });
@@ -519,7 +618,42 @@ auto world_grid_system::integrate_completed_columns_(
 
         std::sort(y_levels.begin(), y_levels.end());
         layer.grid->register_column(coord, std::move(y_levels));
-        layer.unlit_columns.insert(coord);
+        const auto beside_unlit = [&] {
+            for (int32 dz = -1; dz <= 1; ++dz) {
+                for (int32 dx = -1; dx <= 1; ++dx) {
+                    const vec2i near{coord.x + dx, coord.y + dz};
+                    if (near != coord &&
+                        (layer.unlit_columns.contains(near) || layer.baker->is_pending(near))) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        if (arrived_lit && layer.loader->source() != nullptr && beside_unlit()) {
+            layer.lit_arrivals.push_back(coord);
+            layer.unlit_columns.insert(coord);
+        } else if (arrived_lit) {
+            layer.lit_arrivals.push_back(coord);
+        } else {
+            layer.unlit_columns.insert(coord);
+            if (layer.loader->source() != nullptr) {
+                for (int32 dz = -1; dz <= 1; ++dz) {
+                    for (int32 dx = -1; dx <= 1; ++dx) {
+                        const vec2i near{coord.x + dx, coord.y + dz};
+                        if (layer.grid->has_column(near)) {
+                            layer.unlit_columns.insert(near);
+                        }
+                    }
+                }
+            }
+        }
+        for (const auto& [chunk_coord, records] : arrived) {
+            spawn_fixtures_(chunk_coord, records);
+        }
+        if (saver_) {
+            saver_->adopt(*layer.grid, coord);
+        }
         slice.done_one();
     }
 
@@ -585,6 +719,9 @@ auto world_grid_system::rebuild_active_set_() -> void {
 auto world_grid_system::demote_column_(
     column_layer& layer, vec2i coord
 ) -> void {
+    if (saver_) {
+        saver_->flush_column(*layer.grid, coord);
+    }
     auto col = std::make_unique<gen_column>(coord.x, coord.y);
 
     for (int32 y : layer.grid->column_levels(coord)) {
@@ -605,15 +742,21 @@ auto world_grid_system::demote_column_(
         }
     }
 
-    retire_column_(layer, coord);
+    retire_column_(layer, coord, false);
 
     col->set_phase(column_phase::terrain);
     layer.staged_columns[coord] = std::move(col);
 }
 
 auto world_grid_system::retire_column_(
-    column_layer& layer, vec2i coord
+    column_layer& layer, vec2i coord, bool drop_fixtures
 ) -> void {
+    if (saver_) {
+        saver_->flush_column(*layer.grid, coord);
+    }
+    if (drop_fixtures) {
+        drop_fixtures_(coord);
+    }
     for (int32 y : layer.grid->column_levels(coord)) {
         if (const auto* placed = layer.grid->get_chunk({coord.x, y, coord.y})) {
             layer.retired_volumes.push_back(placed->get_volume());
@@ -657,10 +800,11 @@ auto world_grid_system::unload_inactive_columns_(
         }
     });
 
-    std::erase_if(layer.staged_columns, [&layer](auto& entry) -> bool {
+    std::erase_if(layer.staged_columns, [this, &layer](auto& entry) -> bool {
         if (layer.pending_active_columns.contains(entry.first)) {
             return false;
         }
+        drop_fixtures_(entry.first);
         layer.retired_columns.push_back(std::move(entry.second));
         return true;
     });
@@ -784,6 +928,7 @@ auto world_grid_system::clear_grid_transient_state_(
     layer.integrating.reset();
     layer.demotions.clear();
     layer.unlit_columns.clear();
+    layer.lit_arrivals.clear();
     layer.relight.clear();
     layer.active_columns         = {};
     layer.pending_active_columns = {};
@@ -846,6 +991,7 @@ auto world_grid_system::follow_light_edits_(
         }
     };
 
+    const auto arrivals = std::exchange(layer.lit_arrivals, {});
     if (!changes) {
         layer.relight.clear();
         relight_every_column_(layer);
@@ -858,7 +1004,7 @@ auto world_grid_system::follow_light_edits_(
         }
 
         const vec2i coord{change.chunk.x, change.chunk.z};
-        if (layer.unlit_columns.contains(coord)) {
+        if (layer.unlit_columns.contains(coord) || std::ranges::contains(arrivals, coord)) {
             continue;
         }
 
@@ -1070,6 +1216,174 @@ auto world_grid_system::request_light_bakes_(
             ++sent;
         }
     }
+}
+
+namespace {
+
+auto destroy_fixture_tree(
+    world& w, entity root
+) -> void {
+    std::vector<entity> doomed{root};
+    for (std::size_t at = 0; at < doomed.size(); ++at) {
+        if (const auto* links = w.registry().try_get<hierarchy_component>(doomed[at])) {
+            doomed.insert(doomed.end(), links->children.begin(), links->children.end());
+        }
+    }
+    for (auto it = doomed.rbegin(); it != doomed.rend(); ++it) {
+        if (w.registry().alive(*it)) {
+            w.destroy(*it);
+        }
+    }
+}
+
+}  // namespace
+
+auto world_grid_system::spawn_fixture_(
+    vec3i chunk_coord, const ::vw::content::fixture_record& record
+) -> entity {
+    const auto* spawn = fixture_kinds_.find(record.kind);
+    if (spawn == nullptr || !columns_.grid) {
+        return invalid_entity;
+    }
+    const vec3i cell  = (chunk_coord * chunk::size) + record.cell;
+    const entity made = (*spawn)(
+        *world_,
+        {.record                = record,
+         .cell                  = cell,
+         .world_units_per_voxel = columns_.grid->world_units_per_voxel()}
+    );
+    if (!world_->registry().alive(made)) {
+        return invalid_entity;
+    }
+    if (!world_->has<stored_fixture_component>(made)) {
+        world_->modify(made).with<stored_fixture_component>();
+    }
+    world_->edit<stored_fixture_component>(made) = {.record = record, .chunk = chunk_coord};
+    fixture_codecs_.restore(world_->registry(), made, record.blocks);
+    stored_fixtures_[chunk_coord].push_back(made);
+    return made;
+}
+
+auto world_grid_system::spawn_fixtures_(
+    vec3i chunk_coord, std::span<const ::vw::content::fixture_record> records
+) -> void {
+    constexpr log::log_category lc{"fixtures"};
+    for (const auto& record : records) {
+        if (spawn_fixture_(chunk_coord, record) == invalid_entity) {
+            log::warn(lc, "fixture kind '{}' is not registered, its record is kept", record.kind);
+            orphan_fixtures_[chunk_coord].push_back(record);
+        }
+    }
+}
+
+auto world_grid_system::drop_fixtures_(
+    vec2i column
+) -> void {
+    std::vector<entity> doomed;
+    std::erase_if(stored_fixtures_, [&](auto& entry) {
+        if (entry.first.x != column.x || entry.first.z != column.y) {
+            return false;
+        }
+        doomed.insert(doomed.end(), entry.second.begin(), entry.second.end());
+        return true;
+    });
+    std::erase_if(orphan_fixtures_, [&](const auto& entry) {
+        return entry.first.x == column.x && entry.first.z == column.y;
+    });
+    for (const entity owner : doomed) {
+        destroy_fixture_tree(*world_, owner);
+    }
+}
+
+auto world_grid_system::drop_all_fixtures_() -> void {
+    for (const auto& [chunk_coord, owners] : stored_fixtures_) {
+        for (const entity owner : owners) {
+            destroy_fixture_tree(*world_, owner);
+        }
+    }
+    stored_fixtures_.clear();
+    orphan_fixtures_.clear();
+}
+
+auto world_grid_system::place_fixture(
+    ::vw::content::fixture_record record, vec3i cell
+) -> std::expected<entity, world_edit_error> {
+    if (!columns_.grid) {
+        return std::unexpected(world_edit_error::closed);
+    }
+    const vec3i chunk_coord =
+        columns_.grid->world_to_chunk_coord(cell * columns_.grid->world_units_per_voxel());
+    if (!::vw::content::inside_world_height(chunk_coord.y)) {
+        return std::unexpected(world_edit_error::outside_world);
+    }
+    if (!columns_.grid->has_column({chunk_coord.x, chunk_coord.z})) {
+        return std::unexpected(world_edit_error::unknown_column);
+    }
+    if (columns_.grid->ensure_chunk(chunk_coord) == nullptr) {
+        return std::unexpected(world_edit_error::missing_terrain);
+    }
+    if (fixture_kinds_.find(record.kind) == nullptr || record.rotation > 3) {
+        return std::unexpected(world_edit_error::invalid_fixture);
+    }
+    record.cell     = cell - (chunk_coord * chunk::size);
+    const auto made = spawn_fixture_(chunk_coord, record);
+    if (made == invalid_entity) {
+        return std::unexpected(world_edit_error::invalid_fixture);
+    }
+    return made;
+}
+
+auto world_grid_system::remove_fixture(
+    entity owner
+) -> bool {
+    const auto* stored = world_->registry().try_get<stored_fixture_component>(owner);
+    if (stored == nullptr) {
+        return false;
+    }
+    if (auto found = stored_fixtures_.find(stored->chunk); found != stored_fixtures_.end()) {
+        std::erase(found->second, owner);
+    }
+    destroy_fixture_tree(*world_, owner);
+    return true;
+}
+
+auto world_grid_system::stored_fixture_records(
+    vec3i chunk_coord
+) const -> std::vector<::vw::content::fixture_record> {
+    std::vector<::vw::content::fixture_record> records;
+    if (const auto found = orphan_fixtures_.find(chunk_coord); found != orphan_fixtures_.end()) {
+        records = found->second;
+    }
+    const auto found = stored_fixtures_.find(chunk_coord);
+    if (found == stored_fixtures_.end()) {
+        return records;
+    }
+    const auto& reg = world_->registry();
+    for (const entity owner : found->second) {
+        if (!reg.alive(owner)) {
+            continue;
+        }
+        const auto* stored = reg.try_get<stored_fixture_component>(owner);
+        if (stored == nullptr) {
+            continue;
+        }
+        if (const auto* fixture = reg.try_get<fixture_component>(owner);
+            fixture != nullptr && fixture->is_broken()) {
+            continue;
+        }
+        auto record   = stored->record;
+        record.blocks = fixture_codecs_.blocks_of(reg, owner, stored->record.blocks);
+        records.push_back(std::move(record));
+    }
+    return records;
+}
+
+auto world_grid_system::stored_fixture_count() const -> std::size_t {
+    std::size_t count = 0;
+    for (const auto& [chunk_coord, owners] : stored_fixtures_) {
+        count += owners.size();
+    }
+    return count;
 }
 
 }  // namespace vw::ecs

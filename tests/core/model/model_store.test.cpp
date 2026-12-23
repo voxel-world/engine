@@ -7,6 +7,16 @@ using namespace vw;
 
 namespace {
 
+template <typename T>
+auto page_identity(
+    const vw::content::voxel_channel_view<T>& channel
+) -> const void* {
+    if (channel.coded != nullptr) {
+        return channel.coded;
+    }
+    return channel.dense.data();
+}
+
 auto make_draft(
     vec3i size = {9, 9, 9}
 ) -> vw::content::model_draft {
@@ -224,9 +234,9 @@ TEST_CASE(
     auto old   = owner.handle().snapshot();
     REQUIRE(old);
     const auto before           = old->read();
-    const auto color_address    = before.page_at({0, 0, 0}).colors.dense.data();
-    const auto material_address = before.page_at({0, 0, 0}).materials.dense.data();
-    const auto state_address    = before.page_at({0, 0, 0}).states.dense.data();
+    const auto color_address    = page_identity(before.page_at({0, 0, 0}).colors);
+    const auto material_address = page_identity(before.page_at({0, 0, 0}).materials);
+    const auto state_address    = page_identity(before.page_at({0, 0, 0}).states);
     REQUIRE(color_address);
     REQUIRE(material_address);
     REQUIRE(state_address);
@@ -246,9 +256,9 @@ TEST_CASE(
     );
     auto next = owner.handle().snapshot();
     REQUIRE(next);
-    REQUIRE(next->read().page_at({0, 0, 0}).colors.dense.data() == color_address);
-    REQUIRE(next->read().page_at({0, 0, 0}).materials.dense.data() == material_address);
-    REQUIRE(next->read().page_at({0, 0, 0}).states.dense.data() != state_address);
+    REQUIRE(page_identity(next->read().page_at({0, 0, 0}).colors) == color_address);
+    REQUIRE(page_identity(next->read().page_at({0, 0, 0}).materials) == material_address);
+    REQUIRE(page_identity(next->read().page_at({0, 0, 0}).states) != state_address);
     REQUIRE(before.state_at({0, 0, 0}) == voxel_state{7});
     REQUIRE(next->read().state_at({0, 0, 0}) == voxel_state{9});
     REQUIRE(
@@ -336,16 +346,16 @@ TEST_CASE(
     auto cloned = cloned_owner->handle().snapshot();
     REQUIRE(cloned);
     REQUIRE(
-        cloned->read().page_at({0, 0, 0}).colors.dense.data() !=
-        source->read().page_at({0, 0, 0}).colors.dense.data()
+        page_identity(cloned->read().page_at({0, 0, 0}).colors) !=
+        page_identity(source->read().page_at({0, 0, 0}).colors)
     );
     REQUIRE(
-        cloned->read().page_at({0, 0, 0}).materials.dense.data() !=
-        source->read().page_at({0, 0, 0}).materials.dense.data()
+        page_identity(cloned->read().page_at({0, 0, 0}).materials) !=
+        page_identity(source->read().page_at({0, 0, 0}).materials)
     );
     REQUIRE(
-        cloned->read().page_at({0, 0, 0}).states.dense.data() !=
-        source->read().page_at({0, 0, 0}).states.dense.data()
+        page_identity(cloned->read().page_at({0, 0, 0}).states) !=
+        page_identity(source->read().page_at({0, 0, 0}).states)
     );
     auto resized = vw::content::resized(source->read(), {7, 3, 2}, {1, 1, 0});
     REQUIRE(resized);
@@ -605,12 +615,12 @@ TEST_CASE(
     const auto view = lease->read();
     const auto edge = view.page_at({1, 1, 1});
     REQUIRE(edge.extent == vec3i{2, 1, 1});
-    REQUIRE(edge.colors.dense.size() == vw::content::voxel_page_volume);
-    REQUIRE(edge.materials.dense.size() == vw::content::voxel_page_volume);
-    REQUIRE(edge.states.dense.size() == vw::content::voxel_page_volume);
-    REQUIRE(edge.colors.dense[511] == color_id{});
-    REQUIRE(edge.materials.dense[511] == material_id{});
-    REQUIRE(edge.states.dense[511] == voxel_state{});
+    REQUIRE_FALSE(edge.colors.is_uniform());
+    REQUIRE_FALSE(edge.materials.is_uniform());
+    REQUIRE_FALSE(edge.states.is_uniform());
+    REQUIRE(edge.colors.at(511) == color_id{});
+    REQUIRE(edge.materials.at(511) == material_id{});
+    REQUIRE(edge.states.at(511) == voxel_state{});
     auto resized = vw::content::resized(view, {-8, -8, -8}, {-1, 0, 0});
     REQUIRE(resized);
     auto small = store.create_dynamic(std::move(*resized));

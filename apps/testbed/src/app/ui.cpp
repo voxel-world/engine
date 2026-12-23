@@ -138,6 +138,10 @@ auto testbed_app::render_ui() -> void {
         ImGui::Text("edits: %d", edit_clicks_);
     }
 
+    if (ImGui::CollapsingHeader("Storage")) {
+        storage_ui_();
+    }
+
     if (ImGui::CollapsingHeader("Emitters")) {
         bool torch = torch_.is_valid();
         if (ImGui::Checkbox("Carry a torch", &torch)) {
@@ -161,6 +165,61 @@ auto testbed_app::render_ui() -> void {
     }
 
     ImGui::End();
+}
+
+// см. docs/architecture/world.md#хранилище-мира
+auto testbed_app::storage_ui_() -> void {
+    ImGui::TextUnformatted(storage_note_.c_str());
+    ImGui::Text("generator: %s", no_generator_ ? "off" : "perlin");
+    if (store_) {
+        const auto held = store_->stats();
+        ImGui::Text(
+            "tiles read %llu, written %llu, failed %llu",
+            static_cast<unsigned long long>(held.tiles_read),
+            static_cast<unsigned long long>(held.tiles_written),
+            static_cast<unsigned long long>(held.failed_writes)
+        );
+        ImGui::Text(
+            "written %.2f MB, largest tile %.1f KB, cached %zu",
+            static_cast<float64>(held.bytes_written) / (1024.0 * 1024.0),
+            static_cast<float64>(held.largest_tile) / 1024.0,
+            held.cached
+        );
+    }
+    auto& gs = world().system<ecs::world_grid_system>();
+    if (const auto* saver = gs.saver()) {
+        const auto saved = saver->stats();
+        ImGui::Text(
+            "frame %.3f ms, longest %.3f ms; worker write %.2f ms, longest %.2f ms",
+            saved.last_frame_ms,
+            saved.max_frame_ms,
+            saved.last_write_ms,
+            saved.max_write_ms
+        );
+        ImGui::Text(
+            "chunks saved %llu, dirty %u, queued %u, failures %llu",
+            static_cast<unsigned long long>(saved.chunks_saved),
+            saved.dirty,
+            saved.queued,
+            static_cast<unsigned long long>(saved.failures)
+        );
+    }
+    if (world_grid_ != nullptr) {
+        if (ImGui::Button("Pit under the camera")) {
+            dig_pit_();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Tower at Y = 3000")) {
+            build_tower_();
+        }
+        if (ImGui::Button("Save now")) {
+            gs.save_all();
+            storage_action_ = "saved";
+        }
+    }
+    if (!storage_action_.empty()) {
+        ImGui::TextUnformatted(storage_action_.c_str());
+    }
 }
 
 auto testbed_app::handle_key_press(

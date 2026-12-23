@@ -165,6 +165,11 @@ public:
                 return color_id{};
             case page_mode::uniform:
                 return entry.fill_color();
+            case page_mode::coded:
+                return pool_ptr_->get_coded(entry.dense_slot())
+                    .at(static_cast<std::size_t>(
+                        voxel_page_local_index(x % page_size, y % page_size, z % page_size)
+                    ));
             default:
                 return view_of(entry).color_at(x % page_size, y % page_size, z % page_size);
         }
@@ -186,6 +191,12 @@ public:
                 return true;
             case page_mode::uniform:
                 return false;
+            case page_mode::coded:
+                return pool_ptr_->get_coded(entry.dense_slot())
+                    .at(static_cast<std::size_t>(
+                        voxel_page_local_index(x % page_size, y % page_size, z % page_size)
+                    ))
+                    .is_empty();
             default:
                 return view_of(entry)
                     .color_at(x % page_size, y % page_size, z % page_size)
@@ -234,9 +245,14 @@ public:
         int32 x, int32 y, int32 z
     ) const -> voxel_channel_view<color_id> {
         const auto& entry = pages_[page_index(x, y, z)];
-        return entry.mode() == page_mode::dense ?
-            voxel_channel_view<color_id>{{}, pool_ptr_->get_dense(entry.dense_slot())} :
-            voxel_channel_view<color_id>{entry.fill_color(), {}};
+        switch (entry.mode()) {
+            case page_mode::dense:
+                return {{}, pool_ptr_->get_dense(entry.dense_slot())};
+            case page_mode::coded:
+                return {{}, {}, &pool_ptr_->get_coded(entry.dense_slot())};
+            default:
+                return {entry.fill_color(), {}};
+        }
     }
     [[nodiscard]] auto read_material_page(
         int32 x, int32 y, int32 z
@@ -340,11 +356,19 @@ private:
     [[nodiscard]] auto view_of(
         const page_entry& entry
     ) const -> page_view {
-        return entry.mode() == page_mode::dense ?
-            page_view{pool_ptr_->get_dense(entry.dense_slot())} :
-            page_view{};
+        switch (entry.mode()) {
+            case page_mode::dense:
+                return page_view{pool_ptr_->get_dense(entry.dense_slot())};
+            case page_mode::coded:
+                return page_view{pool_ptr_->get_coded(entry.dense_slot())};
+            default:
+                return page_view{};
+        }
     }
 
+    auto adopt_coded_page_(int32 px, int32 py, int32 pz, const page_pool::coded_type& cells)
+        -> void;
+    auto code_pages_(bool only_written) -> uint32;
     auto ensure_writable_(int32 page) -> void;
     auto release_page_(page_entry entry) -> void;
     auto release_all_pages_() -> void;
@@ -357,6 +381,7 @@ private:
     int32 pages_x_{0}, pages_y_{0}, pages_z_{0};
     std::vector<page_entry> pages_;
     std::vector<uint32> owned_dense_;
+    std::vector<uint32> owned_coded_;
     mutable std::vector<uint8> writable_dense_;
     uint64 copied_color_pages_ = 0;
     material_layer materials_;
@@ -390,20 +415,58 @@ template <typename T>
 struct draft_channel {
     T uniform{};
     std::unique_ptr<std::array<T, voxel_page_volume>> dense;
+    std::unique_ptr<page_dictionary<T>> coded;
 
     [[nodiscard]] auto read() const -> voxel_channel_view<T> {
-        return {uniform, dense ? std::span<const T>{*dense} : std::span<const T>{}};
+        return {uniform, dense ? std::span<const T>{*dense} : std::span<const T>{}, coded.get()};
     }
 
     [[nodiscard]] auto at(
         std::size_t cell
     ) const -> T {
+        if (coded) {
+            return coded->at(cell);
+        }
         return dense ? (*dense)[cell] : uniform;
+    }
+
+    auto assign(
+        voxel_channel_view<T> source
+    ) -> void {
+        uniform = source.uniform;
+        dense.reset();
+        coded.reset();
+        if (source.coded != nullptr) {
+            coded = std::make_unique<page_dictionary<T>>(*source.coded);
+        } else if (!source.dense.empty()) {
+            dense = std::make_unique<std::array<T, voxel_page_volume>>();
+            std::ranges::copy(source.dense, dense->begin());
+        }
+    }
+
+    auto code() -> bool {
+        if (!dense) {
+            return false;
+        }
+        auto packed = std::make_unique<page_dictionary<T>>();
+        if (!page_dictionary<T>::encode(*dense, *packed)) {
+            return false;
+        }
+        dense.reset();
+        coded = std::move(packed);
+        return true;
     }
 
     auto set(
         std::size_t cell, T value, vec3i size, vec3i page
     ) -> void {
+        if (coded) {
+            if (coded->at(cell) == value)
+                return;
+            dense = std::make_unique<std::array<T, voxel_page_volume>>();
+            coded->expand(*dense);
+            coded.reset();
+        }
         if (!dense) {
             if (value == uniform)
                 return;
@@ -427,6 +490,12 @@ struct draft_channel {
     auto compact(
         vec3i extent
     ) -> bool {
+        if (coded) {
+            if (coded->count != 1)
+                return false;
+            *this = {coded->values[0], {}, {}};
+            return true;
+        }
         if (!dense)
             return false;
         const auto first   = dense->front();
@@ -443,7 +512,7 @@ struct draft_channel {
                 }
             }
         }
-        *this = {first, {}};
+        *this = {first, {}, {}};
         return true;
     }
 };

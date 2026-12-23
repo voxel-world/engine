@@ -151,7 +151,7 @@ private:
                 for (int32 x = 0; x < page.extent.x; ++x) {
                     const auto cell =
                         static_cast<std::size_t>(content::voxel_page_local_index(x, y, z));
-                    const auto color = colors.is_uniform() ? colors.uniform : colors.dense[cell];
+                    const auto color = colors.at(cell);
                     if (!color.is_empty()) {
                         solid_[at(corner.x + x, corner.y + y, corner.z + z)] = 1;
                     }

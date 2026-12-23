@@ -8,6 +8,7 @@ export import :types;
 export import :time.timing;
 export import :time.latency;
 export import :fs;
+export import :compress;
 export import :log;
 export import :json;
 export import :vector;

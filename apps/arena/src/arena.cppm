@@ -25,6 +25,7 @@ public:
     [[nodiscard]] auto ally_posts() const -> std::span<const vec2f>;
     [[nodiscard]] auto torch_posts() const -> std::span<const vec2f>;
     [[nodiscard]] auto is_archer_post(std::size_t index) const -> bool;
+    [[nodiscard]] static auto torch_offsets() -> std::span<const vec2i>;
 
 private:
     struct fill {
@@ -57,6 +58,35 @@ export namespace vw::arena {
 
 struct world_setup_result {
     ecs::perlin_terrain_generator::params generator_params;
+};
+
+inline constexpr std::string_view torch_fixture = "arena.torch";
+inline constexpr std::string_view chest_fixture = "arena.chest";
+inline constexpr std::string_view altar_fixture = "arena.altar";
+
+struct arena_fixture_spot final {
+    std::string_view kind;
+    vec2i offset{};
+};
+
+// см. docs/architecture/world.md#хранилище-мира
+class arena_decorator final : public ecs::tile_decorator {
+public:
+    arena_decorator(ecs::perlin_terrain_generator::params params, vec2i centre);
+
+    auto decorate(::vw::content::tile_coord tile, std::span<ecs::terrain_column_draft> columns)
+        -> void override;
+
+    [[nodiscard]] static auto spots() -> std::span<const arena_fixture_spot>;
+
+private:
+    [[nodiscard]] auto floor_y_() -> std::optional<int32>;
+
+    ecs::perlin_terrain_generator generator_;
+    vec2i centre_;
+    int32 units_ = ecs::default_world_units_per_voxel;
+    std::once_flag floor_once_;
+    std::optional<int32> floor_;
 };
 
 auto setup_world_grid(ecs::world& world, task_executor& executor) -> world_setup_result;
@@ -130,6 +160,9 @@ private:
     auto toggle_brains_() -> void;
     auto place_props_() -> void;
     auto place_chest_() -> void;
+    auto register_fixture_kinds_() -> void;
+    [[nodiscard]] auto make_node_(std::string_view prefab, std::string_view name) -> ecs::entity;
+    auto seat_fixture_(ecs::entity made) -> void;
     auto show_interface_() -> void;
     auto aim_shot_() -> void;
     auto tick_shot_() -> void;
@@ -180,6 +213,7 @@ private:
     ecs::tick_event_cursor chest_cursor_;
     ecs::entity chest_;
     ecs::entity chest_lid_;
+    std::vector<ecs::entity> unseated_fixtures_;
     bool props_placed_ = false;
     std::optional<arena_shot> shot_;
     int32 shot_frames_   = 0;

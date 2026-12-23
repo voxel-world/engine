@@ -2,6 +2,8 @@ set(VW_LOG_MIN_LEVEL "trace" CACHE STRING "Log levels below this are compiled ou
 set_property(CACHE VW_LOG_MIN_LEVEL PROPERTY STRINGS
     trace debug info warn error critical off)
 
+find_package(zstd CONFIG REQUIRED)
+
 add_library(vw_core STATIC)
 
 target_sources(vw_core
@@ -14,6 +16,7 @@ target_sources(vw_core
             src/time/timing.cppm
             src/time/latency.cppm
             src/fs/fs.cppm
+            src/compress/compress.cppm
             src/math/vector.cppm
             src/math/matrix.cppm
             src/math/transform.cppm
@@ -42,6 +45,7 @@ target_sources(vw_core
     PRIVATE
         src/time/latency.cpp
         src/fs/fs.cpp
+        src/compress/compress.cpp
         src/math/math.cpp
         src/math/transform.cpp
         src/spatial/spatial.cpp
@@ -63,6 +67,7 @@ target_sources(vw_core
 target_compile_definitions(vw_core PRIVATE
     VW_LOG_MIN_LEVEL=${VW_LOG_MIN_LEVEL}
 )
+target_link_libraries(vw_core PRIVATE $<IF:$<TARGET_EXISTS:zstd::libzstd_shared>,zstd::libzstd_shared,zstd::libzstd_static>)
 target_compile_features(vw_core PUBLIC cxx_std_23)
 vw_use_std_module(vw_core)
 vw_set_warnings(vw_core)
