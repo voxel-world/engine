@@ -6,6 +6,7 @@ module vw.gfx;
 
 import std;
 import vw.core;
+import vw.world.content;
 import vw.world;
 import vw.gfx.window;
 
@@ -57,6 +58,52 @@ auto debug_window::add_panel(
     );
 }
 
+auto debug_window::set_tracked_position(
+    std::string label, position_source source
+) -> void {
+    tracked_label_    = std::move(label);
+    tracked_position_ = std::move(source);
+}
+
+auto debug_window::render_position() -> void {
+    const std::optional<vec3f> where = tracked_position_ ?
+        tracked_position_() :
+        std::optional<vec3f>{engine_->get_camera().get_position()};
+    if (!where) {
+        ImGui::Text("%s: none", tracked_label_.c_str());
+        return;
+    }
+    const auto* grid = engine_->get_world().system<ecs::world_grid_system>().grid();
+    const int32 units =
+        grid != nullptr ? grid->world_units_per_voxel() : ecs::default_world_units_per_voxel;
+    const auto floor_div = [](int32 value, int32 side) {
+        return value >= 0 ? value / side : ((value + 1) / side) - 1;
+    };
+    const vec3i cell{
+        static_cast<int32>(std::floor(where->x / static_cast<float32>(units))),
+        static_cast<int32>(std::floor(where->y / static_cast<float32>(units))),
+        static_cast<int32>(std::floor(where->z / static_cast<float32>(units))),
+    };
+    const vec3i chunk{
+        floor_div(cell.x, ecs::chunk::size),
+        floor_div(cell.y, ecs::chunk::size),
+        floor_div(cell.z, ecs::chunk::size),
+    };
+    const auto tile = ::vw::content::tile_of_chunk(chunk);
+    ImGui::Text("%s  %.0f %.0f %.0f", tracked_label_.c_str(), where->x, where->y, where->z);
+    ImGui::Text("voxel %d %d %d", cell.x, cell.y, cell.z);
+    ImGui::Text(
+        "chunk %d %d %d  column %d %d  tile %d.%d",
+        chunk.x,
+        chunk.y,
+        chunk.z,
+        chunk.x,
+        chunk.z,
+        tile.x,
+        tile.y
+    );
+}
+
 auto debug_window::render_main_window() -> void {
     ImGuiWindowFlags window_flags =          //
         ImGuiWindowFlags_NoResize |          //
@@ -87,6 +134,9 @@ auto debug_window::render_main_window() -> void {
         );
 
         ImGui::Text("draw calls %u", engine_->get_renderer().get_stats().draw_call_count);
+
+        ImGui::Spacing();
+        render_position();
 
         ImGui::Spacing();
         render_frame_plot();

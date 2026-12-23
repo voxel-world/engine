@@ -31,6 +31,9 @@ public:
 
     auto add_panel(std::string menu, std::string name, std::function<void()> body) -> void;
 
+    using position_source = std::function<std::optional<vec3f>()>;
+    auto set_tracked_position(std::string label, position_source source) -> void;
+
 private:
     struct app_panel {
         std::string menu;
@@ -88,6 +91,7 @@ private:
     auto render_main_window() -> void;
     auto render_menu_bar() -> void;
     auto render_frame_plot() -> void;
+    auto render_position() -> void;
     auto render_panels() -> void;
     auto render_panel_body(panel id) -> void;
 
@@ -116,6 +120,8 @@ private:
     bool visible_ = false;
     std::array<bool, panel_count> panel_open_{};
     std::vector<app_panel> app_panels_;
+    std::string tracked_label_ = "camera";
+    position_source tracked_position_;
 
     bool show_colliders_ = false;
 

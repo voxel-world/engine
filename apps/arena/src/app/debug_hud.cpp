@@ -823,6 +823,12 @@ auto register_debug_panels(
 ) -> void {
     auto& tool  = engine.get_debug_tool();
     auto& world = engine.get_world();
+    tool.set_tracked_position("player", [&world, player]() -> std::optional<vec3f> {
+        if (const auto* placed = world.try_get<ecs::transform_component>(player)) {
+            return placed->get_position();
+        }
+        return std::nullopt;
+    });
     const game::fighter_tuning tuning{world};
     const std::string menu{game_menu};
 
