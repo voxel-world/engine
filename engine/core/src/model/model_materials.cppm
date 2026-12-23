@@ -15,8 +15,31 @@ export template <typename Value>
 struct voxel_channel_view {
     Value uniform{};
     std::span<const Value> dense;
+    const page_dictionary<Value>* coded = nullptr;
+
     [[nodiscard]] auto is_uniform() const -> bool {
-        return dense.empty();
+        return dense.empty() && coded == nullptr;
+    }
+    [[nodiscard]] auto at(
+        std::size_t cell
+    ) const -> Value {
+        if (coded != nullptr) {
+            return coded->at(cell);
+        }
+        return dense.empty() ? uniform : dense[cell];
+    }
+    [[nodiscard]] auto cells(
+        std::array<Value, voxel_page_volume>& scratch
+    ) const -> std::span<const Value, voxel_page_volume> {
+        if (coded != nullptr) {
+            coded->expand(scratch);
+            return scratch;
+        }
+        if (dense.empty()) {
+            scratch.fill(uniform);
+            return scratch;
+        }
+        return std::span<const Value, voxel_page_volume>{dense.data(), voxel_page_volume};
     }
 };
 
@@ -32,22 +55,27 @@ private:
         uint32 owners = 0;
     };
 
-    struct arena {
-        static constexpr uint32 block_pages = 8;
-        uint32 owners                       = 1;
-        uint32 next                         = 0;
-        std::vector<std::unique_ptr<std::array<payload, block_pages>>> blocks;
-        std::vector<payload*> free;
+    struct coded_payload {
+        page_dictionary<Value> cells;
+        uint32 owners = 0;
+    };
 
-        auto take() -> payload* {
-            payload* held = nullptr;
+    template <typename Payload>
+    struct payload_pool {
+        static constexpr uint32 block_pages = 8;
+        uint32 next                         = 0;
+        std::vector<std::unique_ptr<std::array<Payload, block_pages>>> blocks;
+        std::vector<Payload*> free;
+
+        auto take() -> Payload* {
+            Payload* held = nullptr;
             if (!free.empty()) {
                 held = free.back();
                 free.pop_back();
             } else {
                 const uint32 block = next / block_pages;
                 if (block == blocks.size()) {
-                    blocks.push_back(std::make_unique<std::array<payload, block_pages>>());
+                    blocks.push_back(std::make_unique<std::array<Payload, block_pages>>());
                 }
                 held = &(*blocks[block])[next % block_pages];
                 ++next;
@@ -57,7 +85,7 @@ private:
         }
 
         auto release(
-            payload* held
+            Payload* held
         ) -> void {
             if (--held->owners == 0) {
                 free.push_back(held);
@@ -65,10 +93,19 @@ private:
         }
 
         [[nodiscard]] auto memory_bytes() const -> uint64 {
-            return sizeof(arena) +
-                static_cast<uint64>(blocks.size()) * sizeof(std::array<payload, block_pages>) +
+            return static_cast<uint64>(blocks.size()) * sizeof(std::array<Payload, block_pages>) +
                 static_cast<uint64>(blocks.capacity()) * sizeof(blocks.front()) +
-                static_cast<uint64>(free.capacity()) * sizeof(payload*);
+                static_cast<uint64>(free.capacity()) * sizeof(Payload*);
+        }
+    };
+
+    struct arena {
+        uint32 owners = 1;
+        payload_pool<payload> dense;
+        payload_pool<coded_payload> coded;
+
+        [[nodiscard]] auto memory_bytes() const -> uint64 {
+            return sizeof(arena) + dense.memory_bytes() + coded.memory_bytes();
         }
     };
 
@@ -89,11 +126,19 @@ public:
         , logical_size_(other.logical_size_)
         , entries_(other.entries_)
         , dense_(other.dense_.size(), nullptr)
-        , free_(other.free_) {
+        , free_(other.free_)
+        , coded_(other.coded_.size(), nullptr)
+        , coded_free_(other.coded_free_) {
         for (std::size_t i = 0; i < dense_.size(); ++i) {
             if (other.dense_[i] != nullptr) {
-                dense_[i]        = backing_().take();
+                dense_[i]        = backing_().dense.take();
                 dense_[i]->cells = other.dense_[i]->cells;
+            }
+        }
+        for (std::size_t i = 0; i < coded_.size(); ++i) {
+            if (other.coded_[i] != nullptr) {
+                coded_[i]        = backing_().coded.take();
+                coded_[i]->cells = other.coded_[i]->cells;
             }
         }
     }
@@ -115,6 +160,8 @@ public:
         , entries_(std::move(other.entries_))
         , dense_(std::move(other.dense_))
         , free_(std::move(other.free_))
+        , coded_(std::move(other.coded_))
+        , coded_free_(std::move(other.coded_free_))
         , writable_(std::move(other.writable_))
         , arena_(std::exchange(other.arena_, nullptr))
         , copied_pages_(other.copied_pages_) {}
@@ -129,6 +176,8 @@ public:
             entries_      = std::move(other.entries_);
             dense_        = std::move(other.dense_);
             free_         = std::move(other.free_);
+            coded_        = std::move(other.coded_);
+            coded_free_   = std::move(other.coded_free_);
             writable_     = std::move(other.writable_);
             arena_        = std::exchange(other.arena_, nullptr);
             copied_pages_ = other.copied_pages_;
@@ -138,15 +187,22 @@ public:
 
     [[nodiscard]] auto fork_shared() const -> voxel_layer {
         voxel_layer result{page_count_, logical_size_};
-        result.entries_ = entries_;
-        result.dense_   = dense_;
-        result.free_    = free_;
+        result.entries_    = entries_;
+        result.dense_      = dense_;
+        result.free_       = free_;
+        result.coded_      = coded_;
+        result.coded_free_ = coded_free_;
         result.writable_.assign(page_count_, uint8{0});
         writable_.assign(page_count_, uint8{0});
         result.arena_ = arena_;
         if (arena_ != nullptr) {
             ++arena_->owners;
             for (auto* held : dense_) {
+                if (held != nullptr) {
+                    ++held->owners;
+                }
+            }
+            for (auto* held : coded_) {
                 if (held != nullptr) {
                     ++held->owners;
                 }
@@ -170,10 +226,13 @@ public:
             return Value{};
         }
         const uint32 entry = entries_[page];
-        if ((entry & dense_flag) == 0) {
-            return unpacked_(entry);
+        if ((entry & dense_flag) != 0) {
+            return dense_[entry & ~dense_flag]->cells[static_cast<std::size_t>(cell)];
         }
-        return dense_[entry & ~dense_flag]->cells[static_cast<std::size_t>(cell)];
+        if ((entry & coded_flag) != 0) {
+            return coded_[entry & ~coded_flag]->cells.at(static_cast<std::size_t>(cell));
+        }
+        return unpacked_(entry);
     }
 
     [[nodiscard]] auto whole_page(
@@ -183,7 +242,7 @@ public:
             return Value{};
         }
         const uint32 entry = entries_[page];
-        if ((entry & dense_flag) != 0) {
+        if ((entry & (dense_flag | coded_flag)) != 0) {
             return std::nullopt;
         }
         return unpacked_(entry);
@@ -201,7 +260,55 @@ public:
         if (const auto value = whole_page(page)) {
             return {*value, {}};
         }
+        const uint32 entry = entries_[page];
+        if ((entry & coded_flag) != 0) {
+            return {{}, {}, &coded_[entry & ~coded_flag]->cells};
+        }
         return {{}, cells_of(page)};
+    }
+
+    [[nodiscard]] auto is_coded(
+        std::size_t page
+    ) const -> bool {
+        return !entries_.empty() && (entries_[page] & coded_flag) != 0;
+    }
+
+    auto adopt_coded(
+        std::size_t page, const page_dictionary<Value>& cells
+    ) -> void {
+        if (entries_.empty()) {
+            entries_.assign(page_count_, 0);
+        }
+        uint32& entry = entries_[page];
+        release_entry_(entry);
+        entry = coded_flag | take_coded_slot_(cells);
+        if (!writable_.empty()) {
+            writable_[page] = 1;
+        }
+    }
+
+    auto code_pages(
+        bool only_written
+    ) -> uint32 {
+        uint32 coded = 0;
+        page_dictionary<Value> scratch;
+        for (std::size_t page = 0; page < entries_.size(); ++page) {
+            uint32& entry = entries_[page];
+            if ((entry & dense_flag) == 0) {
+                continue;
+            }
+            if (only_written && !writable_.empty() && writable_[page] == 0) {
+                continue;
+            }
+            const uint32 slot = entry & ~dense_flag;
+            if (!page_dictionary<Value>::encode(dense_[slot]->cells, scratch)) {
+                continue;
+            }
+            drop_slot_(slot);
+            entry = coded_flag | take_coded_slot_(scratch);
+            ++coded;
+        }
+        return coded;
     }
 
     auto set(
@@ -215,7 +322,20 @@ public:
         }
 
         uint32& entry = entries_[page];
-        if ((entry & dense_flag) == 0) {
+        if ((entry & coded_flag) != 0) {
+            const uint32 coded_slot = entry & ~coded_flag;
+            if (coded_[coded_slot]->cells.at(static_cast<std::size_t>(cell)) == value) {
+                return;
+            }
+            const uint32 slot = take_slot_();
+            coded_[coded_slot]->cells.expand(dense_[slot]->cells);
+            drop_coded_slot_(coded_slot);
+            entry = dense_flag | slot;
+            if (!writable_.empty()) {
+                copied_pages_ += writable_[page] == 0 ? 1U : 0U;
+                writable_[page] = 1;
+            }
+        } else if ((entry & dense_flag) == 0) {
             const Value held = unpacked_(entry);
             if (held == value) {
                 return;
@@ -235,9 +355,9 @@ public:
             if (dense_[slot]->cells[static_cast<std::size_t>(cell)] == value) {
                 return;
             }
-            auto* copy  = backing_().take();
+            auto* copy  = backing_().dense.take();
             copy->cells = dense_[slot]->cells;
-            arena_->release(dense_[slot]);
+            arena_->dense.release(dense_[slot]);
             dense_[slot]    = copy;
             writable_[page] = 1;
             ++copied_pages_;
@@ -256,9 +376,7 @@ public:
         }
 
         uint32& entry = entries_[page];
-        if ((entry & dense_flag) != 0) {
-            drop_slot_(entry & ~dense_flag);
-        }
+        release_entry_(entry);
         entry = packed_(value);
     }
 
@@ -269,6 +387,8 @@ public:
         entries_.clear();
         dense_.clear();
         free_.clear();
+        coded_.clear();
+        coded_free_.clear();
         writable_.clear();
         if (value != Value{}) {
             entries_.assign(page_count_, packed_(value));
@@ -327,7 +447,13 @@ public:
     auto fold() -> void {
         bool any = false;
         for (uint32& entry : entries_) {
-            if ((entry & dense_flag) != 0) {
+            if ((entry & coded_flag) != 0) {
+                const uint32 slot = entry & ~coded_flag;
+                if (coded_[slot]->cells.count == 1) {
+                    entry = packed_(coded_[slot]->cells.values[0]);
+                    drop_coded_slot_(slot);
+                }
+            } else if ((entry & dense_flag) != 0) {
                 const uint32 slot       = entry & ~dense_flag;
                 const page_cells& cells = dense_[slot]->cells;
                 if (std::ranges::all_of(cells, [&](Value held) { return held == cells.front(); })) {
@@ -345,6 +471,8 @@ public:
     [[nodiscard]] auto memory_bytes() const -> uint64 {
         return static_cast<uint64>(entries_.capacity()) * sizeof(uint32) +
             static_cast<uint64>(dense_.capacity()) * sizeof(payload*) +
+            static_cast<uint64>(coded_.capacity()) * sizeof(coded_payload*) +
+            static_cast<uint64>(coded_free_.capacity()) * sizeof(uint32) +
             static_cast<uint64>(writable_.capacity()) +
             (arena_ == nullptr ? 0 : arena_->memory_bytes()) +
             static_cast<uint64>(free_.capacity()) * sizeof(uint32);
@@ -356,7 +484,12 @@ public:
         return arena_ == nullptr ? 0 : arena_->memory_bytes();
     }
     [[nodiscard]] auto dense_active_bytes() const -> uint64 {
-        return static_cast<uint64>(dense_.size() - free_.size()) * sizeof(page_cells);
+        return (static_cast<uint64>(dense_.size() - free_.size()) * sizeof(page_cells)) +
+            (static_cast<uint64>(coded_.size() - coded_free_.size()) *
+             sizeof(page_dictionary<Value>));
+    }
+    [[nodiscard]] auto coded_page_count() const -> uint32 {
+        return static_cast<uint32>(coded_.size() - coded_free_.size());
     }
 
 private:
@@ -387,6 +520,7 @@ private:
     }
 
     static constexpr uint32 dense_flag = 1U << 31U;
+    static constexpr uint32 coded_flag = 1U << 30U;
 
     [[nodiscard]] static auto packed_(
         Value value
@@ -410,9 +544,42 @@ private:
     auto drop_slot_(
         uint32 slot
     ) -> void {
-        arena_->release(dense_[slot]);
+        arena_->dense.release(dense_[slot]);
         dense_[slot] = nullptr;
         free_.push_back(slot);
+    }
+
+    auto drop_coded_slot_(
+        uint32 slot
+    ) -> void {
+        arena_->coded.release(coded_[slot]);
+        coded_[slot] = nullptr;
+        coded_free_.push_back(slot);
+    }
+
+    auto release_entry_(
+        uint32 entry
+    ) -> void {
+        if ((entry & dense_flag) != 0) {
+            drop_slot_(entry & ~dense_flag);
+        } else if ((entry & coded_flag) != 0) {
+            drop_coded_slot_(entry & ~coded_flag);
+        }
+    }
+
+    [[nodiscard]] auto take_coded_slot_(
+        const page_dictionary<Value>& cells
+    ) -> uint32 {
+        auto* held  = backing_().coded.take();
+        held->cells = cells;
+        if (!coded_free_.empty()) {
+            const uint32 slot = coded_free_.back();
+            coded_free_.pop_back();
+            coded_[slot] = held;
+            return slot;
+        }
+        coded_.push_back(held);
+        return static_cast<uint32>(coded_.size() - 1);
     }
 
     auto release_backing_() -> void {
@@ -421,7 +588,12 @@ private:
         }
         for (auto* held : dense_) {
             if (held != nullptr) {
-                arena_->release(held);
+                arena_->dense.release(held);
+            }
+        }
+        for (auto* held : coded_) {
+            if (held != nullptr) {
+                arena_->coded.release(held);
             }
         }
         if (--arena_->owners == 0) {
@@ -431,7 +603,7 @@ private:
     }
 
     [[nodiscard]] auto take_slot_() -> uint32 {
-        auto* held = backing_().take();
+        auto* held = backing_().dense.take();
         if (!free_.empty()) {
             const uint32 slot = free_.back();
             free_.pop_back();
@@ -447,6 +619,8 @@ private:
     std::vector<uint32> entries_;
     std::vector<payload*> dense_;
     std::vector<uint32> free_;
+    std::vector<coded_payload*> coded_;
+    std::vector<uint32> coded_free_;
     mutable std::vector<uint8> writable_;
     arena* arena_        = nullptr;
     uint64 copied_pages_ = 0;

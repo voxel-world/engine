@@ -38,15 +38,25 @@ auto testbed_app::install_terrain_(
 ) -> void {
     auto& world = get_engine().get_world();
 
-    generator_params_ = std::move(params);
-    auto generator    = std::make_unique<ecs::perlin_terrain_generator>(generator_params_);
-    generator_        = generator.get();
-    auto grid   = std::make_unique<ecs::world_grid>(world, generator_params_.world_units_per_voxel);
+    generator_params_  = std::move(params);
+    reference_terrain_ = std::make_unique<ecs::perlin_terrain_generator>(generator_params_);
+    generator_         = reference_terrain_.get();
+    const int32 units  = generator_params_.world_units_per_voxel;
+
+    auto& gs = world.system<ecs::world_grid_system>();
+    gs.set_grid(nullptr);
+    store_ = open_store_();
+
+    std::unique_ptr<ecs::terrain_generator> generator;
+    if (!no_generator_) {
+        generator = std::make_unique<ecs::perlin_terrain_generator>(generator_params_);
+    }
+    auto tiles  = std::make_unique<ecs::tile_generator>(store_, std::move(generator), units);
+    auto grid   = std::make_unique<ecs::world_grid>(world, units);
     world_grid_ = grid.get();
-    auto loader = std::make_unique<ecs::chunk_loader>(std::move(generator), *executor_);
-    auto& gs    = world.system<ecs::world_grid_system>();
     gs.set_grid(std::move(grid));
-    gs.set_loader(std::move(loader));
+    gs.set_loader(std::make_unique<ecs::chunk_loader>(std::move(tiles), *executor_));
+    gs.set_saver(std::make_unique<ecs::chunk_saver>(store_, *executor_));
 
     const auto chunk_units =
         static_cast<float32>(ecs::chunk::size * generator_params_.world_units_per_voxel);
@@ -54,6 +64,36 @@ auto testbed_app::install_terrain_(
     auto& lod = world.system<gfx::lod_system>();
     lod.set_default_base_distance(lod_distance_ * chunk_units);
     lod.set_forced_level(lod_level_);
+}
+
+// см. docs/architecture/world.md#хранилище-мира
+auto testbed_app::open_store_() -> std::shared_ptr<::vw::content::world_store> {
+    namespace storage   = ::vw::content;
+    const auto catalogs = storage::catalog_versions::engine_defaults();
+    const storage::world_manifest manifest{
+        .format = storage::tile_format_current, .generator = "perlin", .generator_settings = {}
+    };
+    if (!world_dir_) {
+        storage_note_ = "world in memory";
+        return storage::world_store::in_memory(manifest, catalogs);
+    }
+    std::error_code probe;
+    const bool exists = std::filesystem::exists(*world_dir_ / "world.json", probe);
+    auto opened       = exists ?
+              storage::world_store::open_on_disk(*world_dir_, catalogs) :
+              storage::world_store::create_on_disk(*world_dir_, manifest, catalogs);
+    if (!opened) {
+        storage_note_ = std::format(
+            "world {} refused: {}, kept in memory",
+            world_dir_->string(),
+            storage::describe(opened.error())
+        );
+        log::error("{}", storage_note_);
+        return storage::world_store::in_memory(manifest, catalogs);
+    }
+    storage_note_ = std::format("world {} {}", exists ? "opened" : "created", world_dir_->string());
+    log::info("{}", storage_note_);
+    return std::move(*opened);
 }
 
 auto testbed_app::try_place_camera() -> void {

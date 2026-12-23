@@ -12,6 +12,11 @@ namespace vw::content::detail {
 
 [[noreturn]] auto report_page_store_exhausted(uint32 requested, uint32 limit) -> void;
 
+auto expand_page_codes(const uint8* codes, const uint8* values, uint8* out) -> void;
+
+[[nodiscard]] auto encode_page_codes(const uint8* cells, uint8* codes, uint8* values, uint8& count)
+    -> bool;
+
 }  // namespace vw::content::detail
 
 namespace vw::content {
@@ -31,6 +36,48 @@ export [[nodiscard]] constexpr auto voxel_page_row_index(
 ) -> int32 {
     return ly + (lz * voxel_page_size);
 }
+
+export inline constexpr int32 page_dictionary_capacity   = 16;
+export inline constexpr int32 page_dictionary_code_bytes = voxel_page_volume / 2;
+
+// см. docs/architecture/world.md#хранение-вокселей
+export template <typename T>
+    requires(sizeof(T) == 1 && std::is_trivially_copyable_v<T>)
+struct page_dictionary {
+    std::array<uint8, page_dictionary_code_bytes> codes{};
+    std::array<T, page_dictionary_capacity> values{};
+    uint8 count = 0;
+
+    [[nodiscard]] auto at(
+        std::size_t cell
+    ) const -> T {
+        const uint8 pair = codes[cell >> 1U];
+        return values[(cell & 1U) != 0 ? (pair >> 4U) : (pair & 15U)];
+    }
+
+    auto expand(
+        std::span<T, voxel_page_volume> out
+    ) const -> void {
+        detail::expand_page_codes(
+            codes.data(),
+            reinterpret_cast<const uint8*>(values.data()),
+            reinterpret_cast<uint8*>(out.data())
+        );
+    }
+
+    [[nodiscard]] static auto encode(
+        std::span<const T, voxel_page_volume> cells, page_dictionary& out
+    ) -> bool {
+        return detail::encode_page_codes(
+            reinterpret_cast<const uint8*>(cells.data()),
+            out.codes.data(),
+            reinterpret_cast<uint8*>(out.values.data()),
+            out.count
+        );
+    }
+
+    auto operator==(const page_dictionary&) const -> bool = default;
+};
 
 template <typename T, uint32 BlockSlots, uint32 MaxBlocks>
 class page_store {
@@ -173,7 +220,9 @@ private:
 class page_pool final {
 public:
     using page_type                    = std::array<color_id, voxel_page_volume>;
+    using coded_type                   = page_dictionary<color_id>;
     using dense_store                  = page_store<page_type, 4096, 1280>;
+    using coded_store                  = page_store<coded_type, 4096, 1280>;
     static constexpr uint32 block_size = dense_store::block_slots;
     static constexpr uint32 max_blocks = dense_store::max_blocks;
     [[nodiscard]] auto alloc_dense() -> uint32 {
@@ -209,34 +258,69 @@ public:
     ) const -> const page_type& {
         return dense_.get(index);
     }
+    [[nodiscard]] auto alloc_coded() -> uint32 {
+        return coded_.alloc();
+    }
+    auto free_coded(
+        uint32 index
+    ) -> void {
+        coded_.free(index);
+    }
+    auto free_coded_batch(
+        std::span<const uint32> indices
+    ) -> void {
+        coded_.free_batch(indices);
+    }
+    auto retain_coded_batch(
+        std::span<const uint32> indices
+    ) -> void {
+        coded_.retain_batch(indices);
+    }
+    [[nodiscard]] auto get_coded(
+        uint32 index
+    ) -> coded_type& {
+        return coded_.get(index);
+    }
+    [[nodiscard]] auto get_coded(
+        uint32 index
+    ) const -> const coded_type& {
+        return coded_.get(index);
+    }
     [[nodiscard]] auto dense_count() const -> uint32 {
         return dense_.allocated_count();
     }
+    [[nodiscard]] auto coded_count() const -> uint32 {
+        return coded_.allocated_count();
+    }
     [[nodiscard]] auto allocated_count() const -> uint32 {
-        return dense_count();
+        return dense_count() + coded_count();
     }
     [[nodiscard]] auto free_count() const -> uint32 {
-        return dense_.free_count();
+        return dense_.free_count() + coded_.free_count();
     }
     [[nodiscard]] auto bytes_reserved() const -> std::size_t {
-        return std::size_t{dense_.allocated_count() + dense_.free_count()} *
-            dense_store::slot_bytes;
+        return (std::size_t{dense_.allocated_count() + dense_.free_count()} *
+                dense_store::slot_bytes) +
+            (std::size_t{coded_.allocated_count() + coded_.free_count()} * coded_store::slot_bytes);
     }
     [[nodiscard]] auto allocated_bytes() const -> std::size_t {
-        return dense_.allocated_bytes();
+        return dense_.allocated_bytes() + coded_.allocated_bytes();
     }
     [[nodiscard]] auto metadata_bytes() const -> std::size_t {
-        return sizeof(page_pool) - sizeof(dense_store) + dense_.metadata_bytes();
+        return sizeof(page_pool) - sizeof(dense_store) - sizeof(coded_store) +
+            dense_.metadata_bytes() + coded_.metadata_bytes();
     }
 
 private:
     dense_store dense_;
+    coded_store coded_;
 };
 
 enum class page_mode : uint8 {
     empty   = 0,
     uniform = 1,
     dense   = 2,
+    coded   = 3,
 };
 
 export enum class model_fill : uint8 { mixed = 0, air = 1, solid = 2 };
@@ -279,8 +363,14 @@ struct page_entry {
     ) -> page_entry {
         return {2U | (slot << mode_bits)};
     }
+    [[nodiscard]] static auto make_coded(
+        uint32 slot
+    ) -> page_entry {
+        return {3U | (slot << mode_bits)};
+    }
 };
 static_assert(page_pool::dense_store::capacity <= page_entry::slot_limit);
+static_assert(page_pool::coded_store::capacity <= page_entry::slot_limit);
 
 namespace detail {
 [[nodiscard]] inline auto color_row_bits(
@@ -304,13 +394,21 @@ public:
         const page_pool::page_type& dense
     )
         : dense_{&dense} {}
+    explicit page_view(
+        const page_pool::coded_type& coded
+    )
+        : coded_{&coded} {}
     [[nodiscard]] auto valid() const -> bool {
-        return dense_ != nullptr;
+        return dense_ != nullptr || coded_ != nullptr;
+    }
+    [[nodiscard]] auto is_coded() const -> bool {
+        return coded_ != nullptr;
     }
     [[nodiscard]] auto color_at(
         int32 x, int32 y, int32 z
     ) const -> color_id {
-        return (*dense_)[static_cast<std::size_t>(voxel_page_local_index(x, y, z))];
+        const auto cell = static_cast<std::size_t>(voxel_page_local_index(x, y, z));
+        return coded_ != nullptr ? coded_->at(cell) : (*dense_)[cell];
     }
     [[nodiscard]] auto cells() const -> std::span<const color_id, voxel_page_volume> {
         return *dense_;
@@ -322,7 +420,8 @@ public:
     }
 
 private:
-    const page_pool::page_type* dense_ = nullptr;
+    const page_pool::page_type* dense_  = nullptr;
+    const page_pool::coded_type* coded_ = nullptr;
 };
 
 }  // namespace vw::content

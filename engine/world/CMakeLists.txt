@@ -19,6 +19,11 @@ target_sources(vw_world_content
             src/content/voxa_format.cppm
             src/content/voxf_format.cppm
             src/content/asset_storage.cppm
+            src/storage/tile_format.cppm
+            src/storage/byte_stream.cppm
+            src/storage/chunk_codec.cppm
+            src/storage/tile_file.cppm
+            src/storage/world_store.cppm
     PRIVATE
         src/grid/chunk_volume.cpp
         src/grid/cover_layer.cpp
@@ -29,6 +34,9 @@ target_sources(vw_world_content
         src/content/voxf.cpp
         src/content/asset_ref.cpp
         src/content/model_library.cpp
+        src/storage/chunk_codec.cpp
+        src/storage/tile_file.cpp
+        src/storage/world_store.cpp
 )
 
 target_link_libraries(vw_world_content PUBLIC vw_core)
@@ -82,6 +90,12 @@ target_sources(vw_world
             src/grid/terrain_generator.cppm
             src/grid/gen_column.cppm
             src/grid/chunk_loader.cppm
+            src/storage/column_source.cppm
+            src/storage/column_cache.cppm
+            src/storage/tile_generator.cppm
+            src/storage/chunk_saver.cppm
+            src/storage/fixtures.cppm
+            src/storage/storage.cppm
             src/grid/terrain_palette.cppm
             src/grid/perlin_noise.cppm
             src/grid/terrain_biomes.cppm
@@ -116,6 +130,10 @@ target_sources(vw_world
             src/systems/structure_system.cppm
             src/systems/world_grid_system.cppm
     PRIVATE
+        src/storage/column_cache.cpp
+        src/storage/tile_generator.cpp
+        src/storage/chunk_saver.cpp
+        src/storage/fixtures.cpp
         src/world.cpp
         src/ecs/entity.cpp
         src/ecs/pool.cpp

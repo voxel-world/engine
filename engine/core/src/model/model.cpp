@@ -952,12 +952,17 @@ auto model_diagnostics::inspect(
                     const auto color       = content.read_color_page(x, y, z);
                     const auto material_id = content.read_material_page(x, y, z);
                     const auto state       = content.read_state_page(x, y, z);
-                    if (!color.dense.empty())
-                        dense[0].insert(color.dense.data());
-                    if (!material_id.dense.empty())
-                        dense[1].insert(material_id.dense.data());
-                    if (!state.dense.empty())
-                        dense[2].insert(state.dense.data());
+                    const auto identity    = [](const auto& channel) -> const void* {
+                        if (channel.coded != nullptr)
+                            return channel.coded;
+                        return channel.dense.empty() ? nullptr : channel.dense.data();
+                    };
+                    if (const void* held = identity(color))
+                        dense[0].insert(held);
+                    if (const void* held = identity(material_id))
+                        dense[1].insert(held);
+                    if (const void* held = identity(state))
+                        dense[2].insert(held);
                 }
     };
     for (const auto* root : state_->roots)

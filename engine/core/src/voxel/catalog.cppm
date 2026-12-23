@@ -140,6 +140,25 @@ inline constexpr std::array default_color_defs = {
 
 export namespace vw {
 
+// см. docs/architecture/world.md#хранилище-мира
+struct catalog_version {
+    uint16 major = 1;
+    uint16 minor = 0;
+
+    auto operator==(const catalog_version&) const -> bool = default;
+};
+
+[[nodiscard]] constexpr auto can_read(
+    catalog_version stored, catalog_version current
+) -> bool {
+    return stored.major == current.major && stored.minor <= current.minor;
+}
+
+inline constexpr std::string_view color_catalog_name    = "colors";
+inline constexpr std::string_view material_catalog_name = "materials";
+inline constexpr catalog_version color_catalog_version{1, 0};
+inline constexpr catalog_version material_catalog_version{1, 0};
+
 class voxel_catalog final {
 public:
     explicit voxel_catalog(

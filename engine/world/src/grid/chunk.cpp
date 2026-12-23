@@ -25,6 +25,7 @@ chunk::chunk(
     if (!voxels.valid() || voxels.size() != vec3i{size}) {
         throw std::logic_error{"terrain requires a complete chunk volume"};
     }
+    volume_->adopt_light(content->take_light());
     create_owner_(std::move(owner));
     fill_ = ::vw::content::scan_fill(volume_->read_voxels());
     for (const spatial::cube::face face : spatial::cube::faces) {

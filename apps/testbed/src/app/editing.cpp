@@ -213,4 +213,49 @@ auto testbed_app::drop_emitter(
     drop_status_     = std::format("{} voxels at {},{},{}", side * side * side, vx, *surface, vz);
 }
 
+auto testbed_app::dig_pit_() -> void {
+    const int32 scale = generator_params_.world_units_per_voxel;
+    const auto pos    = get_engine().get_camera().get_position();
+    const int32 vx    = static_cast<int32>(std::floor(pos.x / static_cast<float32>(scale)));
+    const int32 vz    = static_cast<int32>(std::floor(pos.z / static_cast<float32>(scale)));
+    const auto top    = world_grid_->get_surface_voxel_y(vx, vz);
+    if (!top) {
+        storage_action_ = std::format("no ground under voxel {},{}", vx, vz);
+        return;
+    }
+    constexpr int32 half  = 6;
+    constexpr int32 depth = 12;
+    auto edit             = world_grid_->begin_edit();
+    if (!edit) {
+        storage_action_ = "the grid refused an edit";
+        return;
+    }
+    const auto cut = edit->fill_voxels(
+        {vx - half, *top - depth, vz - half}, {vx + half, *top, vz + half}, voxel{}
+    );
+    const bool done = cut.has_value() && edit->commit().has_value();
+    storage_action_ =
+        done ? std::format("pit at {},{},{}", vx, *top, vz) : std::string{"the pit was refused"};
+}
+
+auto testbed_app::build_tower_() -> void {
+    constexpr int32 base   = 3000;
+    constexpr int32 height = 12;
+    const int32 scale      = generator_params_.world_units_per_voxel;
+    const auto pos         = get_engine().get_camera().get_position();
+    const int32 vx         = static_cast<int32>(std::floor(pos.x / static_cast<float32>(scale)));
+    const int32 vz         = static_cast<int32>(std::floor(pos.z / static_cast<float32>(scale)));
+    auto edit              = world_grid_->begin_edit();
+    if (!edit) {
+        storage_action_ = "the grid refused an edit";
+        return;
+    }
+    const voxel stone{color_ids::white};
+    const auto built = edit->fill_voxels({vx, base, vz}, {vx + 3, base + height, vz + 3}, stone);
+    const bool done  = built.has_value() && edit->commit().has_value();
+    storage_action_  = done ?
+         std::format("tower at {},{},{}", vx, base, vz) :
+         std::string{"the tower was refused"};
+}
+
 }  // namespace vw::testbed

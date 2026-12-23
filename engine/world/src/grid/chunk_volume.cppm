@@ -86,6 +86,14 @@ public:
     ) -> void {
         light_ = std::make_unique<light_field>(std::move(sky));
     }
+    [[nodiscard]] auto take_light() -> std::unique_ptr<light_field> {
+        return std::move(light_);
+    }
+    auto adopt_light(
+        std::unique_ptr<light_field> sky
+    ) -> void {
+        light_ = std::move(sky);
+    }
     [[nodiscard]] auto is_lit() const -> bool {
         return light_ != nullptr;
     }

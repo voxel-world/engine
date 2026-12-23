@@ -6,6 +6,7 @@ import vw.core;
 import vw.world;
 import :items;
 import :loot;
+import :dice;
 
 export namespace vw::game {
 
@@ -21,6 +22,8 @@ public:
         const vec3f& at, const loot_source& source, ecs::entity receiver = ecs::invalid_entity
     ) -> uint32;
     [[nodiscard]] auto roll(const loot_source& source, ecs::entity receiver)
+        -> std::span<const item>;
+    [[nodiscard]] auto roll(const loot_source& source, ecs::entity receiver, dice& with)
         -> std::span<const item>;
 
     [[nodiscard]] auto loot_rules() const -> const loot_catalog& {

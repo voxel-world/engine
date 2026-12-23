@@ -287,6 +287,10 @@ struct world_edit_storage {
         if (const auto existing = index_of(coord); existing != no_edit) {
             return existing;
         }
+        if (!::vw::content::inside_world_height(coord.y)) {
+            static_cast<void>(fail(world_edit_error::outside_world));
+            return std::unexpected(*error_);
+        }
         auto* target = grid_->get_chunk(coord);
         auto& models = grid_->world_->system<model_system>();
         if (target == nullptr) {

@@ -31,6 +31,16 @@ struct light_bake_result {
     std::vector<light_bake_source> neighbours;
 };
 
+struct sky_bake_scratch {
+    std::array<std::vector<::vw::content::voxel_occupancy>, 9> held{};
+    std::array<std::vector<const ::vw::content::voxel_occupancy*>, 9> pointers{};
+    light_column_scratch flood{};
+};
+
+[[nodiscard]] auto bake_sky_stacks(
+    const std::array<std::vector<::vw::content::model_view>, 9>& stacks, sky_bake_scratch& space
+) -> std::vector<::vw::content::light_field>;
+
 struct light_settings {
     uint32 voxels_per_tick   = 65536;
     uint32 columns_in_flight = 8;
@@ -58,11 +68,7 @@ public:
     [[nodiscard]] auto latency() const -> std::pair<float32, float32>;
 
 private:
-    struct worker_scratch {
-        std::array<std::vector<::vw::content::voxel_occupancy>, 9> held;
-        std::array<std::vector<const ::vw::content::voxel_occupancy*>, 9> pointers;
-        light_column_scratch flood;
-    };
+    using worker_scratch = sky_bake_scratch;
 
     struct bake_job {
         vec2i coord{};

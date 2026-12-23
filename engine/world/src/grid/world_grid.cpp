@@ -482,6 +482,34 @@ auto world_grid::drawn_chunk_count() const -> uint32 {
     return drawn_chunks_;
 }
 
+auto world_grid::ensure_chunk(
+    vec3i chunk_coord
+) -> chunk* {
+    if (auto* held = get_chunk(chunk_coord)) {
+        return held;
+    }
+    auto* levels = column_chunks_.find({chunk_coord.x, chunk_coord.z});
+    if (levels == nullptr || !::vw::content::inside_world_height(chunk_coord.y)) {
+        return nullptr;
+    }
+    auto draft = ::vw::content::model_draft::create({chunk::size, chunk::size, chunk::size});
+    if (!draft) {
+        return nullptr;
+    }
+    auto owner = world_->system<model_system>().store().create_dynamic(std::move(*draft));
+    if (!owner) {
+        return nullptr;
+    }
+    auto volume         = std::make_shared<::vw::content::chunk_volume>(owner->handle());
+    auto* placed        = place_chunk(chunk_coord, std::move(volume), std::move(*owner));
+    levels              = column_chunks_.find({chunk_coord.x, chunk_coord.z});
+    const auto position = std::ranges::lower_bound(*levels, chunk_coord.y);
+    if (position == levels->end() || *position != chunk_coord.y) {
+        levels->insert(position, chunk_coord.y);
+    }
+    return placed;
+}
+
 auto world_grid::place_chunk(
     vec3i chunk_coord,
     std::shared_ptr<::vw::content::chunk_volume> volume,

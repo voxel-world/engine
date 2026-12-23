@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.gfx.window;
+import vw.world.content;
 import vw.world;
 import vw.gfx;
 
@@ -138,6 +139,10 @@ public:
 private:
     auto setup_world_grid() -> void;
     auto install_terrain_(ecs::perlin_terrain_generator::params params) -> void;
+    [[nodiscard]] auto open_store_() -> std::shared_ptr<::vw::content::world_store>;
+    auto dig_pit_() -> void;
+    auto build_tower_() -> void;
+    auto storage_ui_() -> void;
     auto try_place_camera() -> void;
     [[nodiscard]] auto scene_camera_() -> std::unique_ptr<camera_rig>;
 
@@ -165,6 +170,12 @@ private:
     ecs::entity viewer_                       = ecs::invalid_entity;
     ecs::perlin_terrain_generator* generator_ = nullptr;
     ecs::perlin_terrain_generator::params generator_params_;
+    std::unique_ptr<ecs::perlin_terrain_generator> reference_terrain_;
+    std::shared_ptr<::vw::content::world_store> store_;
+    std::optional<std::filesystem::path> world_dir_;
+    bool no_generator_ = false;
+    std::string storage_note_;
+    std::string storage_action_;
     bool camera_placed_ = false;
 
     gfx::day_night_cycle day_night_;

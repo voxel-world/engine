@@ -55,26 +55,33 @@ auto copy_draft(
         return std::unexpected(result.error());
     result->volume_.pivot = source.pivot();
     const auto counts     = result->volume_.page_counts;
-    const auto copy       = []<class T>(detail::draft_channel<T>& out, voxel_channel_view<T> in) {
-        out.uniform = in.uniform;
-        if (!in.is_uniform()) {
-            out.dense = std::make_unique<std::array<T, voxel_page_volume>>();
-            std::ranges::copy(in.dense, out.dense->begin());
-        }
-    };
     for (int32 z = 0; z < counts.z; ++z) {
         for (int32 y = 0; y < counts.y; ++y) {
             for (int32 x = 0; x < counts.x; ++x) {
                 const vec3i at{x, y, z};
                 auto& page       = result->volume_.pages[result->volume_.page_index(at)];
                 const auto input = source.page_at(at);
-                copy(page.colors, input.colors);
-                copy(page.materials, input.materials);
-                copy(page.states, input.states);
+                page.colors.assign(input.colors);
+                page.materials.assign(input.materials);
+                page.states.assign(input.states);
             }
         }
     }
     return result;
+}
+
+auto model_draft::set_page(
+    vec3i page, const model_page_view& source
+) -> std::expected<void, model_error> {
+    if (!valid())
+        return std::unexpected(model_error::invalid_handle);
+    if (!draft_contains(volume_.page_counts, page))
+        return std::unexpected(model_error::invalid_position);
+    auto& target = volume_.pages[volume_.page_index(page)];
+    target.colors.assign(source.colors);
+    target.materials.assign(source.materials);
+    target.states.assign(source.states);
+    return {};
 }
 
 auto model_draft::set_voxel(
@@ -131,7 +138,7 @@ auto model_draft::fill(
     if (value.color.is_empty())
         value = {};
     for (auto& page : volume_.pages)
-        page = {{value.color, {}}, {value.material, {}}, {}};
+        page = {{value.color, {}, {}}, {value.material, {}, {}}, {}};
     return {};
 }
 
@@ -144,7 +151,7 @@ auto model_draft::fill_page(
         return std::unexpected(model_error::invalid_position);
     if (value.color.is_empty())
         value = {};
-    volume_.pages[volume_.page_index(page)] = {{value.color, {}}, {value.material, {}}, {}};
+    volume_.pages[volume_.page_index(page)] = {{value.color, {}, {}}, {value.material, {}, {}}, {}};
     return {};
 }
 
@@ -163,6 +170,9 @@ auto model_draft::compact_pages() -> uint32 {
                 const auto material = page.materials.compact(extent);
                 const auto state    = page.states.compact(extent);
                 count += color || material || state;
+                static_cast<void>(page.colors.code());
+                static_cast<void>(page.materials.code());
+                static_cast<void>(page.states.code());
             }
         }
     }
@@ -183,7 +193,9 @@ auto model_draft::import_into_(
                 if (page.colors.is_uniform() && page.colors.uniform.is_empty())
                     continue;
                 content.fill_page_raw_(x, y, z, voxel{page.colors.uniform, {}});
-                if (!page.colors.is_uniform()) {
+                if (page.colors.coded != nullptr) {
+                    content.adopt_coded_page_(x, y, z, *page.colors.coded);
+                } else if (!page.colors.is_uniform()) {
                     auto& colors = content.promote_to_dense(x, y, z);
                     if (page.extent == vec3i{voxel_page_size}) {
                         std::ranges::copy(page.colors.dense, colors.begin());
@@ -204,6 +216,10 @@ auto model_draft::import_into_(
                     target.fill_page(index, channel.uniform);
                     if (channel.is_uniform())
                         return;
+                    if (channel.coded != nullptr) {
+                        target.adopt_coded(index, *channel.coded);
+                        return;
+                    }
                     for (int32 lz = 0; lz < page.extent.z; ++lz) {
                         for (int32 ly = 0; ly < page.extent.y; ++ly) {
                             for (int32 lx = 0; lx < page.extent.x; ++lx) {

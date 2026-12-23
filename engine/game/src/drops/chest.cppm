@@ -21,7 +21,17 @@ struct chest_component final {
     uint32 tier = 1;
     bool opened = false;
     bool rolled = false;
+    std::optional<uint64> loot_seed{};
 };
+
+inline constexpr std::string_view chest_state_tag = "chest";
+inline constexpr uint16 chest_state_version       = 1;
+
+[[nodiscard]] auto encode_chest_state(const chest_component& chest) -> std::vector<uint8>;
+[[nodiscard]] auto decode_chest_state(
+    std::span<const uint8> bytes, uint16 version, chest_component& chest
+) -> bool;
+auto register_chest_state(ecs::fixture_state_codecs& codecs) -> void;
 
 struct tick_chest_open final {
     ecs::entity opener;

@@ -30,6 +30,7 @@ public:
     auto set_pivot(vec3f pivot) -> std::expected<void, model_error>;
     auto fill(voxel value) -> std::expected<void, model_error>;
     auto fill_page(vec3i page, voxel value) -> std::expected<void, model_error>;
+    auto set_page(vec3i page, const model_page_view& source) -> std::expected<void, model_error>;
     auto compact_pages() -> uint32;
 
 private:

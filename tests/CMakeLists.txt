@@ -92,6 +92,7 @@ catch_discover_tests(core_task_tests)
 add_executable(core_data_tests
     core/model/page_pool.test.cpp
     core/model/page_format.test.cpp
+    core/model/page_dictionary.test.cpp
     core/model/model_store.test.cpp
     core/model/model_emitters.test.cpp
     core/model/model_materials.test.cpp
@@ -133,6 +134,9 @@ add_executable(content_tests
     world/content/serial.test.cpp
     world/content/skeleton.test.cpp
     world/content/armor.test.cpp
+    world/storage/chunk_codec.test.cpp
+    world/storage/tile_file.test.cpp
+    world/storage/world_store.test.cpp
 )
 
 target_link_libraries(content_tests PRIVATE
@@ -222,6 +226,9 @@ vw_use_std_module(ecs_tests)
 catch_discover_tests(ecs_tests)
 
 add_executable(world_tests
+    world/storage/tile_generator.test.cpp
+    world/storage/world_persistence.test.cpp
+    world/storage/stored_fixtures.test.cpp
     world/coord_map.test.cpp
     world/chunk_storage.test.cpp
     world/file_io.test.cpp
@@ -293,6 +300,7 @@ add_executable(game_tests
     game/effects.test.cpp
     game/fsm_triggers.test.cpp
     game/items.test.cpp
+    game/chest_state.test.cpp
     game/loot.test.cpp
     game/simulation.test.cpp
     game/projectile.test.cpp

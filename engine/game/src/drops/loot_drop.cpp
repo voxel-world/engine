@@ -108,6 +108,12 @@ auto loot_drop_system::spill_fallen_() -> void {
 auto loot_drop_system::roll(
     const loot_source& source, ecs::entity receiver
 ) -> std::span<const item> {
+    return roll(source, receiver, world_->system<dice_system>().dice_for(dice_stream::loot));
+}
+
+auto loot_drop_system::roll(
+    const loot_source& source, ecs::entity receiver, dice& with
+) -> std::span<const item> {
     const auto* cls = receiver.is_valid() ? world_->try_get<class_component>(receiver) : nullptr;
     looted_.clear();
     loot_.roll(
@@ -116,7 +122,7 @@ auto loot_drop_system::roll(
         world_->system<fighter_system>().classes().get(
             cls != nullptr ? cls->kind : class_kind::none
         ),
-        world_->system<dice_system>().dice_for(dice_stream::loot),
+        with,
         looted_
     );
     return looted_;

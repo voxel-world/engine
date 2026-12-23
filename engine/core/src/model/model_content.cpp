@@ -8,6 +8,64 @@ module vw.core;
 
 import std;
 
+namespace vw::content::detail {
+
+auto expand_page_codes(
+    const uint8* codes, const uint8* values, uint8* out
+) -> void {
+#if defined(__AVX2__)
+    const __m128i table    = _mm_loadu_si128(reinterpret_cast<const __m128i*>(values));
+    const __m128i low_mask = _mm_set1_epi8(0x0F);
+    for (int32 at = 0; at < page_dictionary_code_bytes; at += 16) {
+        const __m128i packed = _mm_loadu_si128(reinterpret_cast<const __m128i*>(codes + at));
+        const __m128i low    = _mm_and_si128(packed, low_mask);
+        const __m128i high   = _mm_and_si128(_mm_srli_epi16(packed, 4), low_mask);
+        const __m128i even   = _mm_shuffle_epi8(table, low);
+        const __m128i odd    = _mm_shuffle_epi8(table, high);
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(out + (at * 2)), _mm_unpacklo_epi8(even, odd));
+        _mm_storeu_si128(
+            reinterpret_cast<__m128i*>(out + (at * 2) + 16), _mm_unpackhi_epi8(even, odd)
+        );
+    }
+#else
+    for (int32 at = 0; at < page_dictionary_code_bytes; ++at) {
+        out[2 * at]       = values[codes[at] & 15U];
+        out[(2 * at) + 1] = values[codes[at] >> 4U];
+    }
+#endif
+}
+
+auto encode_page_codes(
+    const uint8* cells, uint8* codes, uint8* values, uint8& count
+) -> bool {
+    constexpr uint8 unassigned = 0xFF;
+    std::array<uint8, 256> code_of;
+    code_of.fill(unassigned);
+    std::fill_n(values, page_dictionary_capacity, uint8{0});
+    uint32 used = 0;
+    for (int32 cell = 0; cell < voxel_page_volume; cell += 2) {
+        uint8 pair = 0;
+        for (int32 half = 0; half < 2; ++half) {
+            const uint8 value = cells[cell + half];
+            uint8& code       = code_of[value];
+            if (code == unassigned) {
+                if (used == page_dictionary_capacity) {
+                    return false;
+                }
+                code         = static_cast<uint8>(used);
+                values[used] = value;
+                ++used;
+            }
+            pair = static_cast<uint8>(pair | (code << (half * 4)));
+        }
+        codes[cell / 2] = pair;
+    }
+    count = static_cast<uint8>(used);
+    return true;
+}
+
+}  // namespace vw::content::detail
+
 namespace vw::content {
 namespace {
 auto dense_occupancy_rows(
@@ -185,6 +243,7 @@ voxel_content::voxel_content(
     , pages_z_(other.pages_z_)
     , pages_(std::move(other.pages_))
     , owned_dense_(std::move(other.owned_dense_))
+    , owned_coded_(std::move(other.owned_coded_))
     , writable_dense_(std::move(other.writable_dense_))
     , copied_color_pages_(other.copied_color_pages_)
     , materials_(std::move(other.materials_))
@@ -208,6 +267,7 @@ auto voxel_content::operator=(
         pages_z_               = other.pages_z_;
         pages_                 = std::move(other.pages_);
         owned_dense_           = std::move(other.owned_dense_);
+        owned_coded_           = std::move(other.owned_coded_);
         writable_dense_        = std::move(other.writable_dense_);
         copied_color_pages_    = other.copied_color_pages_;
         materials_             = std::move(other.materials_);
@@ -219,6 +279,9 @@ auto voxel_content::operator=(
 }
 
 auto voxel_content::prepare_read() -> void {
+    static_cast<void>(code_pages_(true));
+    static_cast<void>(materials_.code_pages(true));
+    static_cast<void>(states_.code_pages(true));
     static_cast<void>(scan_fill());
 }
 
@@ -233,6 +296,9 @@ auto voxel_content::fork_shared() const -> voxel_content {
     auto owned = owned_dense_;
     pool_ptr_->retain_dense_batch(owned);
     result.owned_dense_ = std::move(owned);
+    auto coded          = owned_coded_;
+    pool_ptr_->retain_coded_batch(coded);
+    result.owned_coded_ = std::move(coded);
     result.fill_        = fill_;
     result.fill_known_  = fill_known_;
     return result;
@@ -297,6 +363,13 @@ auto voxel_content::set_voxel_raw_(
             }
             promote_to_dense(px, py, pz)[li] = index;
             break;
+        case page_mode::coded:
+            if (pool_ptr_->get_coded(entry.dense_slot()).at(static_cast<std::size_t>(li)) ==
+                index) {
+                return;
+            }
+            promote_to_dense(px, py, pz)[li] = index;
+            break;
         case page_mode::dense:
             if (!writable_dense_.empty() &&
                 writable_dense_[static_cast<std::size_t>(page_index(px, py, pz))] == 0) {
@@ -349,7 +422,8 @@ auto build_occupancy(
                     continue;
                 }
 
-                const auto masks = dense_occupancy_rows(colors.dense);
+                std::array<color_id, voxel_page_volume> scratch;
+                const auto masks = dense_occupancy_rows(colors.cells(scratch));
                 for (int32 ly = 0; ly < ps; ++ly) {
                     uint64 rows = 0;
                     for (int32 lz = 0; lz < ps; ++lz) {
@@ -417,7 +491,8 @@ auto build_rows_page_by_page(
                     continue;
                 }
 
-                const auto masks = dense_occupancy_rows(colors.dense);
+                std::array<color_id, voxel_page_volume> scratch;
+                const auto masks = dense_occupancy_rows(colors.cells(scratch));
                 for (int32 ly = 0; ly < ps; ++ly) {
                     for (int32 lz = 0; lz < ps; ++lz) {
                         out.rows[((y0 + ly) * side) + z0 + lz] |=
@@ -466,8 +541,9 @@ auto build_bit_rows(
                 }
 
                 const bool whole = colors.is_uniform();
+                std::array<color_id, voxel_page_volume> scratch;
                 const auto masks =
-                    whole ? std::array<uint8, 64>{} : dense_occupancy_rows(colors.dense);
+                    whole ? std::array<uint8, 64>{} : dense_occupancy_rows(colors.cells(scratch));
                 const auto word   = static_cast<std::size_t>((px * ps) >> 5);
                 const uint32 from = static_cast<uint32>(px * ps) & 31U;
 
@@ -542,7 +618,8 @@ auto build_x_rows(
                     }
                     continue;
                 }
-                const auto masks = dense_occupancy_rows(colors.dense);
+                std::array<color_id, voxel_page_volume> scratch;
+                const auto masks = dense_occupancy_rows(colors.cells(scratch));
                 for (int32 ly = 0; ly < ps; ++ly) {
                     for (int32 lz = 0; lz < ps; ++lz) {
                         out.rows[((y0 + ly) * side) + z0 + lz] |=
@@ -570,6 +647,16 @@ auto voxel_content::compact_pages() -> uint32 {
     uint32 compacted = 0;
     for (std::size_t at = 0; at < pages_.size(); ++at) {
         auto& entry = pages_[at];
+        if (entry.mode() == page_mode::coded) {
+            const auto& coded = pool_ptr_->get_coded(entry.dense_slot());
+            if (coded.count == 1) {
+                const auto was = entry;
+                entry          = page_entry::make_uniform(coded.values[0]);
+                release_page_(was);
+                ++compacted;
+            }
+            continue;
+        }
         if (entry.mode() != page_mode::dense) {
             continue;
         }
@@ -591,7 +678,53 @@ auto voxel_content::compact_pages() -> uint32 {
         release_page_(was);
         ++compacted;
     }
+    static_cast<void>(code_pages_(false));
+    static_cast<void>(materials_.code_pages(false));
+    static_cast<void>(states_.code_pages(false));
     return compacted;
+}
+
+auto voxel_content::code_pages_(
+    bool only_written
+) -> uint32 {
+    uint32 coded = 0;
+    page_pool::coded_type scratch;
+    for (std::size_t at = 0; at < pages_.size(); ++at) {
+        auto& entry = pages_[at];
+        if (entry.mode() != page_mode::dense) {
+            continue;
+        }
+        if (only_written && !writable_dense_.empty() && writable_dense_[at] == 0) {
+            continue;
+        }
+        if (!page_pool::coded_type::encode(pool_ptr_->get_dense(entry.dense_slot()), scratch)) {
+            continue;
+        }
+        const uint32 slot          = pool_ptr_->alloc_coded();
+        pool_ptr_->get_coded(slot) = scratch;
+        owned_coded_.push_back(slot);
+        const auto was = entry;
+        entry          = page_entry::make_coded(slot);
+        release_page_(was);
+        ++coded;
+    }
+    return coded;
+}
+
+auto voxel_content::adopt_coded_page_(
+    int32 px, int32 py, int32 pz, const page_pool::coded_type& cells
+) -> void {
+    fill_known_                = false;
+    auto& entry                = pages_[page_index(px, py, pz)];
+    const auto was             = entry;
+    const uint32 slot          = pool_ptr_->alloc_coded();
+    pool_ptr_->get_coded(slot) = cells;
+    owned_coded_.push_back(slot);
+    entry = page_entry::make_coded(slot);
+    release_page_(was);
+    if (!writable_dense_.empty()) {
+        writable_dense_[static_cast<std::size_t>(page_index(px, py, pz))] = 1;
+    }
 }
 
 auto scan_fill(
@@ -687,7 +820,11 @@ auto extract_face(
                 uint64 bits = 0;
                 for (int32 a = 0; a < ps; ++a) {
                     const auto cell = spatial::cube::lift_off_face_plane(face, vec2i{a, b}, ll);
-                    if (!colors.dense[voxel_page_local_index(cell.x, cell.y, cell.z)].is_empty()) {
+                    if (!colors
+                             .at(static_cast<std::size_t>(
+                                 voxel_page_local_index(cell.x, cell.y, cell.z)
+                             ))
+                             .is_empty()) {
                         bits |= uint64{1} << a;
                     }
                 }
@@ -728,9 +865,9 @@ auto collect_emitters(
                 for (int32 lz = 0; lz < std::min(ps, size.z - pz * ps); ++lz) {
                     for (int32 ly = 0; ly < std::min(ps, size.y - py * ps); ++ly) {
                         for (int32 lx = 0; lx < std::min(ps, size.x - px * ps); ++lx) {
-                            const material_id held = materials.is_uniform() ?
-                                materials.uniform :
-                                materials.dense[voxel_page_local_index(lx, ly, lz)];
+                            const auto cell =
+                                static_cast<std::size_t>(voxel_page_local_index(lx, ly, lz));
+                            const material_id held = materials.at(cell);
                             const uint8 level      = emission_of_material[held.value];
                             if (level == 0) {
                                 continue;
@@ -741,9 +878,7 @@ auto collect_emitters(
                                 .y     = static_cast<uint8>((py * ps) + ly),
                                 .z     = static_cast<uint8>((pz * ps) + lz),
                                 .level = level,
-                                .color = page.colors.is_uniform() ?
-                                    page.colors.uniform :
-                                    page.colors.dense[voxel_page_local_index(lx, ly, lz)],
+                                .color = page.colors.at(cell),
                             });
                         }
                     }
@@ -798,7 +933,8 @@ auto build_rows_of(
                     continue;
                 }
 
-                const auto& cells = materials.dense;
+                std::array<material_id, voxel_page_volume> scratch;
+                const auto cells = materials.cells(scratch);
                 for (int32 ly = 0; ly < ps; ++ly) {
                     uint64 rows = 0;
                     for (int32 lz = 0; lz < ps; ++lz) {
@@ -869,7 +1005,8 @@ auto extract_face(
                 continue;
             }
 
-            const auto& cells = materials.dense;
+            std::array<material_id, voxel_page_volume> scratch;
+            const auto cells = materials.cells(scratch);
             for (int32 b = 0; b < ps; ++b) {
                 uint64 held_bits = 0;
                 for (int32 a = 0; a < ps; ++a) {
@@ -956,7 +1093,15 @@ auto voxel_content::clone_pages_from(
     materials_          = source.materials_;
     states_             = source.states_;
     owned_dense_.reserve(source.owned_dense_.size());
+    owned_coded_.reserve(source.owned_coded_.size());
     for (auto& entry : pages_) {
+        if (entry.mode() == page_mode::coded) {
+            const uint32 slot          = pool_ptr_->alloc_coded();
+            pool_ptr_->get_coded(slot) = source.pool_ptr_->get_coded(entry.dense_slot());
+            owned_coded_.push_back(slot);
+            entry = page_entry::make_coded(slot);
+            continue;
+        }
         if (entry.mode() != page_mode::dense) {
             continue;
         }
@@ -995,6 +1140,9 @@ auto voxel_content::release_page_(
     if (entry.mode() == page_mode::dense) {
         pool_ptr_->free_dense(entry.dense_slot());
         drop_owned(owned_dense_, entry.dense_slot());
+    } else if (entry.mode() == page_mode::coded) {
+        pool_ptr_->free_coded(entry.dense_slot());
+        drop_owned(owned_coded_, entry.dense_slot());
     }
 }
 
@@ -1002,6 +1150,10 @@ auto voxel_content::release_all_pages_() -> void {
     if (pool_ptr_ != nullptr && !owned_dense_.empty()) {
         pool_ptr_->free_dense_batch(owned_dense_);
         owned_dense_.clear();
+    }
+    if (pool_ptr_ != nullptr && !owned_coded_.empty()) {
+        pool_ptr_->free_coded_batch(owned_coded_);
+        owned_coded_.clear();
     }
     writable_dense_.clear();
 }
@@ -1014,7 +1166,15 @@ auto voxel_content::promote_to_dense(
     const uint32 slot = pool_ptr_->alloc_dense();
     owned_dense_.push_back(slot);
     auto& page = pool_ptr_->get_dense(slot);
-    page.fill(was.mode() == page_mode::uniform ? was.fill_color() : color_id{});
+    if (was.mode() == page_mode::coded) {
+        pool_ptr_->get_coded(was.dense_slot()).expand(page);
+        if (!writable_dense_.empty() &&
+            writable_dense_[static_cast<std::size_t>(page_index(px, py, pz))] == 0) {
+            ++copied_color_pages_;
+        }
+    } else {
+        page.fill(was.mode() == page_mode::uniform ? was.fill_color() : color_id{});
+    }
     if (was.mode() == page_mode::uniform) {
         const vec3i extent{
             std::min(page_size, width_ - px * page_size),
@@ -1043,10 +1203,12 @@ auto voxel_content::promote_to_dense(
 
 auto voxel_content::memory() const -> voxel_content_memory {
     return {
-        static_cast<uint64>(owned_dense_.size()) * sizeof(page_type),
+        (static_cast<uint64>(owned_dense_.size()) * sizeof(page_type)) +
+            (static_cast<uint64>(owned_coded_.size()) * sizeof(page_pool::coded_type)),
         static_cast<uint64>(pages_.size()) * sizeof(page_entry),
         static_cast<uint64>(pages_.capacity()) * sizeof(page_entry),
-        static_cast<uint64>(owned_dense_.capacity()) * sizeof(uint32) + writable_dense_.capacity(),
+        (static_cast<uint64>(owned_dense_.capacity() + owned_coded_.capacity()) * sizeof(uint32)) +
+            writable_dense_.capacity(),
         materials_.dense_active_bytes(),
         materials_.memory_bytes(),
         states_.dense_active_bytes(),

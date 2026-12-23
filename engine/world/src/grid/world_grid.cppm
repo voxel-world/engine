@@ -47,6 +47,7 @@ enum class world_edit_error : uint8 {
     invalid_cover,
     no_support,
     invalid_fixture,
+    outside_world,
 };
 
 struct world_edit_result {
@@ -199,6 +200,7 @@ public:
         ::vw::content::model_owner owner = {}
     ) -> chunk*;
     auto register_column(vec2i coord, std::vector<int32> y_levels) -> void;
+    auto ensure_chunk(vec3i chunk_coord) -> chunk*;
     auto unload_column(vec2i coord) -> void;
 
     auto refresh_chunk(vec3i chunk_coord) -> void;

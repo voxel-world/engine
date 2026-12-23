@@ -43,17 +43,25 @@ training_ground::training_ground(
     post(-40, -49);
     ally_posts_.push_back(post_of_(-4, -3));
     ally_posts_.push_back(post_of_(4, -3));
-    const auto torch = [&](int32 x, int32 z) { torch_posts_.push_back(post_of_(x, z)); };
-    torch(-8, 12);
-    torch(8, 12);
-    torch(-6, 6);
-    torch(19, -10);
-    torch(19, 10);
-    torch(18, -26);
-    torch(-4, -30);
-    torch(-22, 1);
-    torch(-35, 25);
-    torch(53, 32);
+    for (const vec2i at : torch_offsets()) {
+        torch_posts_.push_back(post_of_(at.x, at.y));
+    }
+}
+
+auto training_ground::torch_offsets() -> std::span<const vec2i> {
+    static constexpr std::array<vec2i, 10> offsets{{
+        {-8, 12},
+        {8, 12},
+        {-6, 6},
+        {19, -10},
+        {19, 10},
+        {18, -26},
+        {-4, -30},
+        {-22, 1},
+        {-35, 25},
+        {53, 32},
+    }};
+    return offsets;
 }
 
 auto training_ground::post_of_(
