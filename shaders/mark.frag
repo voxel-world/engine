@@ -2,7 +2,7 @@
 
 layout(location = 1) in vec3 fragNormal;
 layout(location = 2) in vec3 fragColor;
-layout(location = 2, component = 3) in float fragHalo;
+layout(location = 2, component = 3) in float fragGlow;
 layout(location = 4) in vec4 fragClipNow;
 layout(location = 5) in vec4 fragClipBefore;
 layout(location = 7) flat in uint fragConvexMask;
@@ -46,7 +46,7 @@ void main() {
     surface.rayFlags  = RAY_OFF_GRID;
     surface.occlusion = 0.0;
     surface.exposure  = 0.0;
-    surface.halo      = 1.0;
+    surface.glow      = 1.0;
     surface.material  = 0u;
 
     GTexels texels = encodeSurface(surface);

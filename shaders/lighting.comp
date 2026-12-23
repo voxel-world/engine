@@ -13,7 +13,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 #include "world_lighting.glsl"
 #include "voxel_ray_zone.glsl"
 #include "leaf_rest.glsl"
-#include "halo.glsl"
+#include "glow.glsl"
 
 layout(set = 1, binding = 0) uniform sampler2D gAlbedo;
 layout(set = 1, binding = 1) uniform sampler2D gNormal;
@@ -72,10 +72,10 @@ vec3 marked(uint code, vec3 normal) {
     return (code == 0u ? vec3(0.5) : hue) * facet;
 }
 
-float haloOnScreen(GSurface surface, float viewDepth) {
-    float cell = (surface.rayFlags & RAY_OFF_GRID) != 0u ? HALO_MODEL_SHARE : 1.0;
+float glowOnScreen(GSurface surface, float viewDepth) {
+    float cell = (surface.rayFlags & RAY_OFF_GRID) != 0u ? GLOW_MODEL_SHARE : 1.0;
     float away = abs(ubo.proj[3][3] - (ubo.proj[2][3] * viewDepth));
-    return surface.halo * cell * 0.5 * abs(ubo.proj[1][1]) / (ubo.voxel_grid.w * max(away, 1.0e-4));
+    return surface.glow * cell * 0.5 * abs(ubo.proj[1][1]) / (ubo.voxel_grid.w * max(away, 1.0e-4));
 }
 
 vec4 lightPixel(ivec2 pixel, float depth) {
@@ -173,10 +173,10 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     vec3 lighting = (ambient + directional + points) * convexFactor;
     vec3 result   = lighting * color;
 
-    float halo = 0.0;
-    if (surface.halo > 0.0) {
-        result += haloFace(color) * ubo.glow_params.x;
-        halo = haloOnScreen(surface, viewDepth);
+    float glow = 0.0;
+    if (surface.glow > 0.0) {
+        result += glowFace(color) * ubo.glow_params.x;
+        glow = glowOnScreen(surface, viewDepth);
     }
     result = mix(result, color, surface.flash);
 
@@ -188,10 +188,10 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         float open = max(skyReach, pow(ubo.sky_params.z, ubo.sky_params.x));
         vec3 haze  = mix(ubo.cave_ambient.rgb, ubo.fog.color, open);
         result     = mix(haze, result, fogFactor);
-        halo *= fogFactor;
+        glow *= fogFactor;
     }
 
-    return vec4(result, halo);
+    return vec4(result, glow);
 }
 
 void main() {

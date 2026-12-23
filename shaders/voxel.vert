@@ -49,7 +49,7 @@ layout(push_constant) uniform WorldPush {
 
 layout(location = 1) out vec3 fragNormal;
 layout(location = 2) out vec3 fragColor;
-layout(location = 2, component = 3) out float fragHalo;
+layout(location = 2, component = 3) out float fragGlow;
 layout(location = 4) out vec4 fragClipNow;
 layout(location = 5) out vec4 fragClipBefore;
 layout(location = 7) flat out uint fragConvexMask;
@@ -136,7 +136,7 @@ void main() {
         palette[palette_idx].color.rgb, palette[uint(floor(flash))].color.rgb,
         fract(flash) * FLASH_FULL
     );
-    fragHalo  = materials[q.data0 >> 24].look.x;
+    fragGlow  = materials[q.data0 >> 24].look.x;
 
     fragConvexMask = (sways ? FLAT_ONLY : 0u) | (normal_id << FACE_SHIFT) |
                      ((q.data1 >> 26) << STATE_SHIFT) | ((q.data0 >> 24) << MATERIAL_SHIFT);

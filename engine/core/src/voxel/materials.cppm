@@ -11,7 +11,7 @@ namespace vw {
 struct material_catalog_entry {
     uint8 id;
     std::string_view name;
-    uint8 halo        = 0;
+    uint8 glow        = 0;
     uint8 light_range = 0;
     bool sways        = false;
 };
@@ -31,7 +31,7 @@ struct material_id {
 struct material_def {
     material_id id;
     std::string name;
-    uint8 halo        = 0;
+    uint8 glow        = 0;
     uint8 light_range = 0;
     bool sways        = false;
 
@@ -40,7 +40,7 @@ struct material_def {
 
 inline constexpr uint8 light_level_step = 1;
 inline constexpr uint8 light_range_max  = 16;
-inline constexpr uint8 halo_max         = 16;
+inline constexpr uint8 glow_max         = 16;
 
 [[nodiscard]] constexpr auto light_level_of(
     float32 range
@@ -64,10 +64,10 @@ inline constexpr std::array default_material_defs = {
     material_catalog_entry{.id = 0, .name = "inert"},
     material_catalog_entry{.id = 1, .name = "wood"},
     material_catalog_entry{.id = 2, .name = "leaves", .sways = true},
-    material_catalog_entry{.id = 3, .name = "glow", .halo = 4},
-    material_catalog_entry{.id = 4, .name = "lamp", .halo = 8, .light_range = 14},
-    material_catalog_entry{.id = 5, .name = "fire", .halo = 12, .light_range = 16},
-    material_catalog_entry{.id = 6, .name = "lava", .halo = 8, .light_range = 12},
+    material_catalog_entry{.id = 3, .name = "glow", .glow = 4},
+    material_catalog_entry{.id = 4, .name = "lamp", .glow = 8, .light_range = 14},
+    material_catalog_entry{.id = 5, .name = "fire", .glow = 12, .light_range = 16},
+    material_catalog_entry{.id = 6, .name = "lava", .glow = 8, .light_range = 12},
 };
 
 struct voxel {

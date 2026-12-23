@@ -45,7 +45,7 @@ layout(push_constant) uniform GrassPush {
 
 layout(location = 1) out vec3 fragNormal;
 layout(location = 2) out vec3 fragColor;
-layout(location = 2, component = 3) out float fragHalo;
+layout(location = 2, component = 3) out float fragGlow;
 layout(location = 4) out vec4 fragClipNow;
 layout(location = 5) out vec4 fragClipBefore;
 layout(location = 7) flat out uint fragConvexMask;
@@ -125,7 +125,7 @@ void main() {
 
     uint palette_idx = (q.data1 >> 14) & 0xFFu;
     fragColor = palette[palette_idx].color.rgb;
-    fragHalo  = materials[q.data0 >> 24].look.x;
+    fragGlow  = materials[q.data0 >> 24].look.x;
 
     fragConvexMask = (normal_id << FACE_SHIFT) | ((q.data0 >> 24) << MATERIAL_SHIFT);
 

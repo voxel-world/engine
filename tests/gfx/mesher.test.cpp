@@ -1406,9 +1406,9 @@ TEST_CASE(
     "GPU material palette values come from the supplied catalog", "[gfx][palette][catalog]"
 ) {
     const auto first_defs =
-        std::array{material_def{.id = material_id{200}, .name = "custom", .halo = 4}};
+        std::array{material_def{.id = material_id{200}, .name = "custom", .glow = 4}};
     const auto second_defs =
-        std::array{material_def{.id = material_id{200}, .name = "custom", .halo = 200}};
+        std::array{material_def{.id = material_id{200}, .name = "custom", .glow = 200}};
     const voxel_catalog first{{}, first_defs};
     const voxel_catalog second{{}, second_defs};
     const auto first_value  = gfx::palette_material_of(first, material_id{200});

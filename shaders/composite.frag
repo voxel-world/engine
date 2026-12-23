@@ -1,7 +1,7 @@
 #version 450
 
 #include "tonemap.glsl"
-#include "halo.glsl"
+#include "glow.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 1, binding = 0) uniform sampler2D bloom;
@@ -66,8 +66,8 @@ void main() {
     }
 
     if (push.params.z > 0.0) {
-        vec3 beside  = haloBeside(texture(bloom, fragUV)) * push.params.z;
-        float shines = haloShown(seen.a, float(textureSize(scene, 0).y));
+        vec3 beside  = glowBeside(texture(bloom, fragUV)) * push.params.z;
+        float shines = glowShown(seen.a, float(textureSize(scene, 0).y));
         color        = mix(sqrt((color * color) + (beside * beside)), max(color, beside), shines);
     }
 

@@ -200,7 +200,7 @@ def run_prefab_scenario(probe):
     names = {voxel["name"]: voxel for voxel in palette.get("voxels", [])} if ok else {}
     probe.check("palette_list has more than sixty voxels", len(names) > 60, str(len(names)))
     probe.check("palette_list gives white as #rrggbb", names.get("white", {}).get("color", "").startswith("#"), str(names.get("white")))
-    probe.check("palette_list holds colours only", "halo" not in names.get("white", {}), str(names.get("white")))
+    probe.check("palette_list holds colours only", "glow" not in names.get("white", {}), str(names.get("white")))
 
     ok, listed = tool(probe, "material_list")
     rows = {row["name"]: row for row in listed.get("materials", [])} if ok else {}
@@ -208,7 +208,7 @@ def run_prefab_scenario(probe):
     probe.check(
         "material_list says what a material does",
         rows.get("leaves", {}).get("sways") is True and rows.get("lamp", {}).get("light_range", 0) > 0
-        and rows.get("glow", {}).get("halo", 0) > 0 and rows.get("glow", {}).get("light_range") == 0,
+        and rows.get("glow", {}).get("glow", 0) > 0 and rows.get("glow", {}).get("light_range") == 0,
         str(rows),
     )
 

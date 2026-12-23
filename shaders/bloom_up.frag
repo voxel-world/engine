@@ -1,6 +1,6 @@
 #version 450
 
-#include "halo.glsl"
+#include "glow.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D source;
 
@@ -24,5 +24,5 @@ void main() {
     sum += tapAt(vec2(-1.0, -1.0)) + tapAt(vec2(1.0, -1.0)) + tapAt(vec2(-1.0, 1.0)) +
            tapAt(vec2(1.0, 1.0));
 
-    outColor = sum * (HALO_WIDENING / 16.0);
+    outColor = sum * (GLOW_WIDENING / 16.0);
 }
