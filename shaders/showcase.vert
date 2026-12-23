@@ -79,7 +79,7 @@ void main() {
     vec4 shown = piece.placement * vec4(localPos, 1.0);
 
     fragColor  = palette[palette_idx].rgb;
-    fragGlow   = materials[q.data0 >> 24].x;
+    fragGlow   = materials[q.data0 >> 24].x > 0.0 ? 1.0 : 0.0;
     fragNormal = mat3(piece.facing) * NORMALS[normal_id];
     fragCell   = piece.cell;
 

@@ -33,7 +33,7 @@ struct GSurface {
     uint rayFlags;
     float occlusion;
     float exposure;
-    float glow;
+    float halo;
     uint material;
 };
 
@@ -50,7 +50,7 @@ GTexels encodeSurface(GSurface s) {
         encodeNormal(s.normal), float(s.state) / GBUFFER_NORMAL_STEPS,
         float(s.rayFlags) / GBUFFER_RAY_STEPS
     );
-    t.shading = vec4(s.occlusion, s.exposure, s.glow, float(s.material) / GBUFFER_BYTE);
+    t.shading = vec4(s.occlusion, s.exposure, s.halo, float(s.material) / GBUFFER_BYTE);
     return t;
 }
 
@@ -63,7 +63,7 @@ GSurface decodeSurface(GTexels t) {
     s.rayFlags  = uint(round(t.normal.w * GBUFFER_RAY_STEPS));
     s.occlusion = t.shading.r;
     s.exposure  = t.shading.g;
-    s.glow      = t.shading.b;
+    s.halo      = t.shading.b;
     s.material  = uint(round(t.shading.a * GBUFFER_BYTE));
     return s;
 }

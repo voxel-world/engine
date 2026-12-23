@@ -449,7 +449,7 @@ auto post_process::blur_into_(
     vk::DescriptorSet source,
     vk::Extent2D source_extent,
     bool upward,
-    bool takes_glow_share
+    uint32 depth
 ) const -> void {
     vk::RenderPassBeginInfo pass_info{};
     pass_info.renderPass        = upward ? bloom_up_pass_ : bloom_down_pass_;
@@ -468,7 +468,7 @@ auto post_process::blur_into_(
         .params = vec4f{
             1.0f / static_cast<float32>(source_extent.width),
             1.0f / static_cast<float32>(source_extent.height),
-            takes_glow_share ? 1.0f : 0.0f,
+            static_cast<float32>(depth),
             0.0f,
         },
     };
@@ -483,16 +483,16 @@ auto post_process::blur_into_(
 auto post_process::record_bloom(
     vk::CommandBuffer cmd
 ) const -> void {
-    blur_into_(cmd, levels_[0], scene_sampled_as_, scene_extent_, false, true);
+    blur_into_(cmd, levels_[0], scene_sampled_as_, scene_extent_, false, 0);
 
     for (uint32 level = 1; level < bloom_level_count; ++level) {
         const auto& source = levels_[level - 1];
-        blur_into_(cmd, levels_[level], source.sampled_as, source.extent, false, false);
+        blur_into_(cmd, levels_[level], source.sampled_as, source.extent, false, level);
     }
 
     for (uint32 level = bloom_level_count - 1; level > 0; --level) {
         const auto& source = levels_[level];
-        blur_into_(cmd, levels_[level - 1], source.sampled_as, source.extent, true, false);
+        blur_into_(cmd, levels_[level - 1], source.sampled_as, source.extent, true, level - 1);
     }
 }
 

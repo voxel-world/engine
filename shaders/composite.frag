@@ -1,6 +1,7 @@
 #version 450
 
 #include "tonemap.glsl"
+#include "halo.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D scene;
 layout(set = 1, binding = 0) uniform sampler2D bloom;
@@ -56,7 +57,8 @@ vec3 dithered(vec3 display) {
 }
 
 void main() {
-    vec3 color = texture(scene, fragUV).rgb;
+    vec4 seen  = texture(scene, fragUV);
+    vec3 color = seen.rgb;
 
     if (push.params.w > 0.0) {
         outColor = vec4(color.r > push.params.w ? vec3(1.0) : heat(color.r / push.params.w), 1.0);
@@ -64,7 +66,9 @@ void main() {
     }
 
     if (push.params.z > 0.0) {
-        color += texture(bloom, fragUV).rgb * push.params.z;
+        vec3 beside  = haloBeside(texture(bloom, fragUV)) * push.params.z;
+        float shines = haloShown(seen.a, float(textureSize(scene, 0).y));
+        color        = mix(sqrt((color * color) + (beside * beside)), max(color, beside), shines);
     }
 
     outColor = vec4(dithered(displayFromScene(color, push.params.xy)), 1.0);

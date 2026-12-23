@@ -23,7 +23,7 @@ public:
     static constexpr uint32 sampled_image_count = bloom_level_count + 1;
 
     static constexpr vk::Format scene_format = vk::Format::eR16G16B16A16Sfloat;
-    static constexpr vk::Format bloom_format = vk::Format::eB10G11R11UfloatPack32;
+    static constexpr vk::Format bloom_format = vk::Format::eR16G16B16A16Sfloat;
 
     post_process(
         vulkan_context& context,
@@ -74,7 +74,7 @@ private:
         vk::DescriptorSet source,
         vk::Extent2D source_extent,
         bool upward,
-        bool takes_glow_share
+        uint32 depth
     ) const -> void;
 
     vulkan_context* context_;

@@ -290,7 +290,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "the three glowing materials differ in emission and glow", "[voxels][material]"
+    "the three glowing materials differ in light range and halo", "[voxels][material]"
 ) {
     const material_catalog table;
 
@@ -299,15 +299,16 @@ TEST_CASE(
     const material_def& fire = table.get(material_ids::fire);
 
     REQUIRE(glow.light_range == 0);
-    REQUIRE(glow.glow > 0);
+    REQUIRE(glow.halo > 0);
     REQUIRE(lamp.light_range == 14);
     REQUIRE(fire.light_range == light_range_max);
-    REQUIRE(fire.glow > lamp.glow);
+    REQUIRE(fire.halo > lamp.halo);
     REQUIRE(table.get(material_ids::lava).light_range == 12);
     REQUIRE(table.find("lava") == material_ids::lava);
 
     for (const material_def& row : table.all()) {
-        REQUIRE((row.light_range == 0 || row.glow > 0));
+        REQUIRE((row.light_range == 0 || row.halo > 0));
+        REQUIRE(row.halo <= halo_max);
     }
 }
 
@@ -372,7 +373,7 @@ TEST_CASE(
     const auto materials = std::array{material_def{
         .id          = material_id{200},
         .name        = "custom.material",
-        .glow        = 128,
+        .halo        = 6,
         .light_range = 9,
         .sways       = true
     }};
@@ -383,7 +384,7 @@ TEST_CASE(
     CHECK(catalog.colors.known(color_id{200}));
     CHECK(catalog.materials.known(material_id{200}));
     CHECK(catalog.colors.get(color_id{200}).value == vw::colors::blue_10);
-    CHECK(catalog.materials.get(material_id{200}).glow == 128);
+    CHECK(catalog.materials.get(material_id{200}).halo == 6);
     CHECK(catalog.materials.emission()[200] == light_level_of(9.0F));
     CHECK(catalog.materials.swaying().test(200));
 }

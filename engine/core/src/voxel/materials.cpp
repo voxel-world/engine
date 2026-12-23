@@ -21,7 +21,7 @@ material_catalog::material_catalog(
             material_def{
                 material_id{entry.id},
                 std::string{entry.name},
-                entry.glow,
+                entry.halo,
                 entry.light_range,
                 entry.sways
             }

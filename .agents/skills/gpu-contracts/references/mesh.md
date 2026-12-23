@@ -101,13 +101,13 @@
 - **C++:** `palette_buffer` (`resource/palette_buffer.cpp`) — запись
   `palette_entry` на тип в порядке `color_catalog::all()`: `color` — цвет через
   `palette_gamma`, `w` не читается. Рядом — запись `material_entry` на строку
-  `material_catalog::all()`: `look.x` — `glow / 255`, остальное свободно.
+  `material_catalog::all()`: `look.x` — `halo / halo_max`, остальное свободно.
 - **GLSL:** `PaletteBuffer` (`set = 2`, привязка 0) из `PaletteEntry`
   (`vec4 color`) в `voxel.vert` и `grass.vert` по индексу
   `(data1 >> 14) & 0xFF`, то есть по вокселю; `MaterialBuffer` (привязка 1) из
   `MaterialEntry` (`vec4 look`) по индексу `data0 >> 24`. `look.x` уходит в
-  `fragGlow` (location 2, component 3); `voxel.frag` кладёт его в канал b
-  shading G-buffer (восемь бит), `lighting.comp` умножает его на `glow_params.x`.
+  `fragHalo` (location 2, component 3); `voxel.frag` кладёт его в канал b
+  shading G-buffer (восемь бит), `lighting.comp` считает из него ширину ореола, а сама грань светится цветом `haloFace` с силой `glow_params.x`: тёмные цвета подняты до `HALO_DIMMEST`.
 - **Номер материала в кваде** пишет `quad::pack` сдвигом `quad::material_shift`
   (24); биты `31:26` второго слова (`quad::state_shift`) несут код состояния (см.
   «Квад: упаковка»). Номер в кваде мешер берёт из слоя материала модели,

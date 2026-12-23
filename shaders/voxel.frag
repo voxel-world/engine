@@ -2,7 +2,7 @@
 
 layout(location = 1) in vec3 fragNormal;
 layout(location = 2) in vec3 fragColor;
-layout(location = 2, component = 3) in float fragGlow;
+layout(location = 2, component = 3) in float fragHalo;
 layout(location = 4) in vec4 fragClipNow;
 layout(location = 5) in vec4 fragClipBefore;
 layout(location = 7) flat in uint fragConvexMask;
@@ -150,7 +150,7 @@ void main() {
                        (abs(fragInstanceLight.z) > 0.5 ? RAY_OFF_GRID : 0u);
     surface.occlusion = pow(corners.x * corners.z, ubo.corner_shading.ao_curve);
     surface.exposure  = pow(corners.y * corners.z, ubo.corner_shading.convex_curve);
-    surface.glow      = fragGlow;
+    surface.halo      = fragHalo;
     surface.material  = (fragConvexMask >> MATERIAL_SHIFT) & 255u;
 
     GTexels texels = encodeSurface(surface);

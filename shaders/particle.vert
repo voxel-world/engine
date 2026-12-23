@@ -22,7 +22,7 @@ layout(set = 2, binding = 0, std430) readonly buffer PaletteBuffer {
 
 layout(location = 1) out vec3 fragNormal;
 layout(location = 2) out vec3 fragColor;
-layout(location = 2, component = 3) out float fragGlow;
+layout(location = 2, component = 3) out float fragHalo;
 layout(location = 4) out vec4 fragClipNow;
 layout(location = 5) out vec4 fragClipBefore;
 layout(location = 7) flat out uint fragConvexMask;
@@ -66,7 +66,7 @@ void main() {
     fragNormal        = NORMALS[face];
     fragInstanceLight = vec4(0.0, 0.0, NO_CORNER_SHADING, 0.0);
     fragColor         = palette[uint(shown.look.x)].color.rgb;
-    fragGlow          = shown.look.y;
+    fragHalo          = shown.look.y;
     fragConvexMask    = face << FACE_SHIFT;
 
     fragClipNow    = ubo.proj * ubo.view * worldPos;

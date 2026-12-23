@@ -170,7 +170,7 @@ struct tonemap_settings {
 
 struct bloom_settings {
     bool enabled      = true;
-    float32 intensity = 0.6f;
+    float32 intensity = 1.0f;
 };
 
 enum class debug_view : uint32 {
