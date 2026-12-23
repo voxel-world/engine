@@ -15,7 +15,6 @@ struct directional_light_data {
     alignas(16) vec3f direction;
     alignas(16) vec3f color;
     alignas(4) float32 intensity;
-
     alignas(4) float32 wrap;
 };
 
@@ -45,42 +44,28 @@ struct uniform_buffer_object {
     alignas(16) vec3f view_pos;
 
     alignas(16) directional_light_data directional_light;
-
     alignas(16) vec4f ambient_sky;
     alignas(16) vec4f ambient_ground;
-
     alignas(16) corner_shading_data corner_shading;
-
     alignas(16) vec4f cave_ambient;
-
     alignas(16) vec4f sky_params;
 
     alignas(16) vec4f lamp_params;
-
     alignas(16) vec4f glow_params;
-
     alignas(16) vec4f tonemap_params;
-
     alignas(4) uint32 debug_view{0};
 
     alignas(16) fog_data fog;
 
     alignas(16) vec4f occupancy_eye;
-
     alignas(16) vec4<int32> occupancy_base{};
-
     alignas(16) vec4f voxel_grid;
-
     alignas(16) vec4<int32> sky_window{};
-
     alignas(16) vec4<uint32> shading_skips{};
 
     alignas(16) float32 inverse_projection[16]{};
-
     alignas(16) float32 inverse_view[16]{};
-
     alignas(16) float32 previous_view_projection[16]{};
-
     alignas(16) vec4f jitter;
 
     alignas(16) vec4f wind;
