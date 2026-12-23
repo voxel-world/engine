@@ -468,16 +468,6 @@ auto surface_emitters::collect_world_(
     const vec3i centre   = math::floor_to_int(eye / static_cast<float32>(side));
     for (int32 z = -chunks_across; z <= chunks_across; ++z) {
         for (int32 x = -chunks_across; x <= chunks_across; ++x) {
-            placed_.clear();
-            system.get_placed_lights().collect({centre.x + x, centre.z + z}, placed_);
-            for (const ecs::placed_light& light : placed_) {
-                records_.push_back({
-                    .position  = vec3f{light.at} + vec3f{0.5F},
-                    .range     = static_cast<float32>(light.level),
-                    .half_size = vec3f{0.5F},
-                    .kind      = surface_emitter_kind::placed,
-                });
-            }
             for (int32 y = -chunks_up; y <= chunks_up; ++y) {
                 const vec3i at     = centre + vec3i{x, y, z};
                 const auto* placed = grid.find_chunk(at);

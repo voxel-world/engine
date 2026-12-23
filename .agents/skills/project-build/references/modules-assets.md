@@ -12,7 +12,7 @@ target_sources(vw_world
             src/components/light_component.cppm
     PRIVATE
         src/world.cpp
-        src/systems/placed_light_system.cpp
+        src/systems/world_grid_system.cpp
 )
 ```
 

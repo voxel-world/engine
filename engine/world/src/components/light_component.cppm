@@ -14,9 +14,4 @@ struct light_component final {
     bool cast_by_self = false;
 };
 
-struct placed_light_component final {
-    float32 range = 0.0F;
-    vec3f offset{0.0F, 0.0F, 0.0F};
-};
-
 }  // namespace vw::ecs

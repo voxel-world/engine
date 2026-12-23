@@ -1,6 +1,5 @@
 const uint EMITTER_SOLID        = 0u;
 const uint EMITTER_CARRIED      = 1u;
-const uint EMITTER_PLACED       = 2u;
 const float SURFACE_NEAR_SHARE  = 0.25;
 const float SURFACE_FACE_FILL   = 0.98;
 const float SURFACE_FACE_LIFT   = 0.02;
@@ -110,7 +109,7 @@ float emitterShown(SurfaceEmitter emitter, vec3 point, vec3 normal, vec3 base, f
     }
     float apart = length(toward);
     vec3 along  = toward / max(apart, 1.0e-4);
-    float reach = apart - (emitter.kind == EMITTER_PLACED ? 1.2 : solid ? 0.0 : 0.05);
+    float reach = apart - (solid ? 0.0 : 0.05);
     if (reach <= 0.0) {
         emitterOpen = true;
         return 1.0;

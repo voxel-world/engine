@@ -7,9 +7,8 @@
 
 ```text
 небо:   CPU-заливка sky ──► light_map (один канал) ──► lighting, sun_rays
-огни:   light_component ──► point_light_set ─────┐
-        placed_light_component ──► placed_lights ├─► surface_light ──► ray_denoise ──► lighting
-        светящиеся воксели чанков ───────────────┘
+огни:   light_component ──► point_light_set ─┬─► surface_light ──► ray_denoise ──► lighting
+        светящиеся воксели чанков ───────────┘
 солнце: sun_rays ──► ray_denoise ──► lighting
 ```
 
@@ -23,18 +22,18 @@
 | Канал блоков на CPU | `light_channel::block`: заливка в `light_column`, досветка в `light_relight`, хранение в `light_fields` |
 | Канал блоков на GPU | `blockTable`, `blockAtlas` в `light_map` — около 36 МБ видеопамяти |
 | Сшивка двух законов | `lightsJoined`, `POINTS_SURFACE`, степень кривой `lamp_params.w`, `block_light_settings::curve` |
+| Второй компонент света | `placed_light_component`, `placed_light_system`, `placed_lights`: жаровни светят обычным `light_component` |
 | Настройки и ключи | `surface_light_settings::enabled`, `--old-light`, `--light-bounce`, `point_light_settings::bounce`, счётчики плиток, стадия `gpu_point_lights` |
 
 ## Что остаётся
 
 - `point_light_set`: отбор до 256 огней и слияние по вокселю; без маски плиток и `bounce`.
-- `placed_lights`: только список жаровен для `surface_light`, без заливки.
 - Списки моделей по огням в `model_ray_set`: ими пользуется луч к факелу.
 - `light_kernel.glsl`: нужен полю неба.
 - `lamp_light_settings`: цвет, яркость и свечение, общие для всех огней.
 
 Имена после удаления приведены к содержанию отдельным коммитом 23.12.2026: `surface_light_target_`,
-`placed_lights`, `lamp_light_settings`, `point_light_record`.
+`lamp_light_settings`, `point_light_record`.
 
 ## Что изменится на экране
 

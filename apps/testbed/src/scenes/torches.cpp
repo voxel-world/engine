@@ -441,13 +441,13 @@ auto torch_scene::place_brazier_(
             .with<ecs::transform_component>()
             .with<ecs::spatial_component>()
             .with<ecs::model_component>()
-            .with<ecs::placed_light_component>()
+            .with<ecs::light_component>()
             .get_entity();
     world.system<ecs::model_system>().assign_static(brazier, brazier_model_).value();
     world.edit<ecs::transform_component>(brazier).set_position(world_at_(
         {static_cast<float32>(foot.x), static_cast<float32>(foot.y), static_cast<float32>(foot.z)}
     ));
-    world.edit<ecs::placed_light_component>(brazier) = {
+    world.edit<ecs::light_component>(brazier) = {
         .range  = brazier_range,
         .offset = brazier_flame - world.get<ecs::model_component>(brazier).get_pivot(),
     };

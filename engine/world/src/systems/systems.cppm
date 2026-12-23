@@ -6,7 +6,6 @@ export import :systems.resources;
 export import :systems.hierarchy;
 export import :systems.transform;
 export import :systems.model;
-export import :systems.placed_light;
 export import :systems.spatial;
 export import :systems.physics;
 export import :systems.socket;

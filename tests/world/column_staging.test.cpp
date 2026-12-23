@@ -1137,100 +1137,12 @@ TEST_CASE(
     CHECK(sky_at(grid, hall) == 0);
 }
 
-auto place_brazier(
-    world& w, vec3i voxel, float32 range
-) -> entity {
-    const int32 unit = w.system<world_grid_system>().grid()->world_units_per_voxel();
-    const entity brazier =
-        w.create().with<transform_component>().with<placed_light_component>().get_entity();
-    w.edit<transform_component>(brazier).set_position(
-        vec3f{
-            static_cast<float32>(voxel.x),
-            static_cast<float32>(voxel.y),
-            static_cast<float32>(voxel.z)
-        } * static_cast<float32>(unit) +
-        vec3f{static_cast<float32>(unit) * 0.5F}
-    );
-    w.edit<placed_light_component>(brazier).range = range;
-    return brazier;
-}
-
 auto top_air(
     world_grid& grid
 ) -> vec3i {
     const auto levels = grid.column_levels(vec2i{0, 0});
     REQUIRE_FALSE(levels.empty());
     return {32, (levels.back() * 64) + 60, 32};
-}
-
-auto seeds_of(
-    world& w, vec3i voxel
-) -> std::vector<placed_light> {
-    std::vector<placed_light> found;
-    w.system<world_grid_system>().get_placed_lights().collect(placed_light_column(voxel), found);
-    return found;
-}
-
-TEST_CASE(
-    "braziers are listed by column with their level and leave the list one by one",
-    "[world][grid][placed_light]"
-) {
-    task_executor jobs;
-    world w;
-    settled_grid streamed{w, jobs};
-    settle_sky(w);
-
-    const vec3i first       = top_air(*w.system<world_grid_system>().grid());
-    const vec3i other       = first + vec3i{4, 0, 0};
-    constexpr float32 range = 6.0F;
-
-    const entity near = place_brazier(w, first, range);
-    place_brazier(w, other, range);
-    w.step();
-
-    REQUIRE(seeds_of(w, first).size() == 2);
-    CHECK(w.system<world_grid_system>().get_placed_lights().size() == 2);
-
-    w.destroy(near);
-    w.step();
-
-    const auto left = seeds_of(w, first);
-    REQUIRE(left.size() == 1);
-    CHECK(left[0].at == other);
-    CHECK(left[0].level == light_level_of(range));
-}
-
-TEST_CASE(
-    "a moved brazier changes its column and a dimmed one its level", "[world][grid][placed_light]"
-) {
-    task_executor jobs;
-    world w;
-    settled_grid streamed{w, jobs};
-    settle_sky(w);
-
-    const auto& grid  = *w.system<world_grid_system>().grid();
-    const vec3i first = top_air(*w.system<world_grid_system>().grid());
-    const vec3i moved = first + vec3i{40, 0, 0};
-    REQUIRE(placed_light_column(first) != placed_light_column(moved));
-
-    const entity brazier = place_brazier(w, first, 6.0F);
-    w.step();
-    REQUIRE(seeds_of(w, first).size() == 1);
-
-    const auto unit = static_cast<float32>(grid.world_units_per_voxel());
-    w.edit<transform_component>(brazier).set_position((vec3f{moved} + vec3f{0.5F}) * unit);
-    w.edit<placed_light_component>(brazier).range = 3.0F;
-    w.step();
-
-    CHECK(seeds_of(w, first).empty());
-    const auto held = seeds_of(w, moved);
-    REQUIRE(held.size() == 1);
-    CHECK(held[0].at == moved);
-    CHECK(held[0].level == light_level_of(3.0F));
-
-    w.edit<placed_light_component>(brazier).range = 0.0F;
-    w.step();
-    CHECK(seeds_of(w, moved).empty());
 }
 
 TEST_CASE(

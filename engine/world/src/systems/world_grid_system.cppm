@@ -93,9 +93,6 @@ public:
     }
     [[nodiscard]] auto get_light_latency() const -> std::pair<float32, float32>;
     [[nodiscard]] auto light_settled() const -> bool;
-    [[nodiscard]] auto get_placed_lights() -> placed_lights& {
-        return placed_lights_;
-    }
 
 private:
     friend class world_grid;
@@ -219,6 +216,5 @@ private:
 
     world_grid_system_stats stats_;
     light_settings light_settings_;
-    placed_lights placed_lights_;
 };
 }  // namespace vw::ecs

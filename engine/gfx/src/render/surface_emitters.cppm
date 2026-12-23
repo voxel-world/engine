@@ -16,7 +16,7 @@ export namespace vw::gfx {
 inline constexpr uint32 surface_emitter_capacity = 1024;
 inline constexpr int32 surface_emitter_side      = 8;
 
-enum class surface_emitter_kind : uint32 { solid = 0, carried = 1, placed = 2 };
+enum class surface_emitter_kind : uint32 { solid = 0, carried = 1 };
 
 struct gpu_surface_emitter {
     alignas(16) vec3f position;
@@ -189,7 +189,6 @@ private:
     std::unordered_map<vec3i, uint64> around_;
     std::vector<gpu_surface_emitter*> joined_;
     std::vector<::vw::content::emitting_voxel> found_;
-    std::vector<ecs::placed_light> placed_;
     std::vector<gpu_surface_emitter> records_;
     std::vector<gpu_surface_emitter> before_;
     surface_emitter_change change_;
