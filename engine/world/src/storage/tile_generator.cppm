@@ -34,7 +34,7 @@ struct tile_generator_stats {
     uint64 columns_deferred = 0;
     float32 last_tile_ms    = 0.0F;
     float32 max_tile_ms     = 0.0F;
-    column_cache_stats cache;
+    column_cache_stats cache{};
 };
 
 class tile_generator final : public column_source {

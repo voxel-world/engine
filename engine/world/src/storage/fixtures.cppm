@@ -12,7 +12,7 @@ class world;
 
 // см. docs/architecture/world.md#хранилище-мира
 struct stored_fixture_component final {
-    ::vw::content::fixture_record record;
+    ::vw::content::fixture_record record{};
     vec3i chunk{};
 };
 
@@ -37,7 +37,7 @@ private:
 };
 
 struct fixture_state_codec {
-    std::string tag;
+    std::string tag{};
     uint16 version   = 1;
     uint32 component = 0;
     std::function<std::optional<std::vector<uint8>>(const registry&, entity)> write;

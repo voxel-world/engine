@@ -10,14 +10,14 @@ export namespace vw::content {
 
 struct stored_slot {
     uint16 slot = 0;
-    encoded_chunk chunk;
+    encoded_chunk chunk{};
 
     auto operator==(const stored_slot&) const -> bool = default;
 };
 
 struct raw_tile_section {
     uint32 tag = 0;
-    std::vector<uint8> bytes;
+    std::vector<uint8> bytes{};
 
     auto operator==(const raw_tile_section&) const -> bool = default;
 };
@@ -27,9 +27,9 @@ inline constexpr std::array<uint8, 4> tile_magic{'V', 'W', 'T', 'F'};
 struct tile_image {
     tile_coord coord{};
     tile_format_version version = tile_format_current;
-    std::vector<catalog_entry> catalogs;
-    std::vector<stored_slot> chunks;
-    std::vector<raw_tile_section> other_sections;
+    std::vector<catalog_entry> catalogs{};
+    std::vector<stored_slot> chunks{};
+    std::vector<raw_tile_section> other_sections{};
 
     [[nodiscard]] auto find(uint16 slot) const -> const stored_slot*;
     auto put(uint16 slot, encoded_chunk chunk) -> void;

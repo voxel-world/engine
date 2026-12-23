@@ -65,7 +65,7 @@ inline constexpr std::string_view chest_fixture = "arena.chest";
 inline constexpr std::string_view altar_fixture = "arena.altar";
 
 struct arena_fixture_spot final {
-    std::string_view kind;
+    std::string_view kind{};
     vec2i offset{};
 };
 

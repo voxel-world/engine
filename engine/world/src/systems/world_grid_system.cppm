@@ -172,7 +172,7 @@ private:
         uint64 faced_since = 0;
         std::unique_ptr<light_baker> baker;
         std::unordered_set<vec2i> unlit_columns;
-        std::vector<vec2i> lit_arrivals;
+        std::vector<vec2i> lit_arrivals{};
         light_relight relight;
         uint64 light_since = 0;
         std::vector<vec2i> demotions;

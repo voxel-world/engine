@@ -21,7 +21,7 @@ struct chest_component final {
     uint32 tier = 1;
     bool opened = false;
     bool rolled = false;
-    std::optional<uint64> loot_seed;
+    std::optional<uint64> loot_seed{};
 };
 
 inline constexpr std::string_view chest_state_tag = "chest";

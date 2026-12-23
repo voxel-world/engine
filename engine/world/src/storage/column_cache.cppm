@@ -9,7 +9,7 @@ export namespace vw::ecs {
 
 struct cached_chunk {
     int32 y = 0;
-    ::vw::content::encoded_chunk chunk;
+    ::vw::content::encoded_chunk chunk{};
 };
 
 struct column_cache_stats {

@@ -11,7 +11,7 @@ enum class column_load_status : uint8 { ready, deferred };
 
 struct column_load_result {
     column_load_status status = column_load_status::ready;
-    std::unique_ptr<terrain_column_draft> column;
+    std::unique_ptr<terrain_column_draft> column{};
 };
 
 // см. docs/architecture/world.md#хранилище-мира

@@ -415,7 +415,7 @@ template <typename T>
 struct draft_channel {
     T uniform{};
     std::unique_ptr<std::array<T, voxel_page_volume>> dense;
-    std::unique_ptr<page_dictionary<T>> coded;
+    std::unique_ptr<page_dictionary<T>> coded{};
 
     [[nodiscard]] auto read() const -> voxel_channel_view<T> {
         return {uniform, dense ? std::span<const T>{*dense} : std::span<const T>{}, coded.get()};

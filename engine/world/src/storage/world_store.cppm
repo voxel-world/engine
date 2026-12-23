@@ -30,8 +30,8 @@ inline constexpr std::string_view world_tiles_folder  = "tiles";
 
 struct world_manifest {
     tile_format_version format = tile_format_current;
-    std::string generator;
-    json::value generator_settings;
+    std::string generator{};
+    json::value generator_settings{};
 
     auto operator==(const world_manifest&) const -> bool = default;
 };

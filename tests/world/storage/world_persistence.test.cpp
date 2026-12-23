@@ -137,8 +137,8 @@ auto voxel_at(
 }
 
 struct dig_site {
-    vec3i low;
-    vec3i high;
+    vec3i low{};
+    vec3i high{};
 };
 
 auto require_edits(

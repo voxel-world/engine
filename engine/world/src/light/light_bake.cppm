@@ -32,9 +32,9 @@ struct light_bake_result {
 };
 
 struct sky_bake_scratch {
-    std::array<std::vector<::vw::content::voxel_occupancy>, 9> held;
-    std::array<std::vector<const ::vw::content::voxel_occupancy*>, 9> pointers;
-    light_column_scratch flood;
+    std::array<std::vector<::vw::content::voxel_occupancy>, 9> held{};
+    std::array<std::vector<const ::vw::content::voxel_occupancy*>, 9> pointers{};
+    light_column_scratch flood{};
 };
 
 [[nodiscard]] auto bake_sky_stacks(

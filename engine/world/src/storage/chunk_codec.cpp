@@ -45,7 +45,7 @@ auto put_channel(
 template <typename T>
 struct channel_buffer {
     T uniform{};
-    page_dictionary<T> coded;
+    page_dictionary<T> coded{};
     std::array<T, voxel_page_volume> dense{};
     uint8 mode = page_uniform;
 

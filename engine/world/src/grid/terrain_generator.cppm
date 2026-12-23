@@ -13,15 +13,15 @@ struct chunk_data {
     vec3i coord;
     std::shared_ptr<::vw::content::chunk_volume> volume;
     ::vw::content::model_owner owner{};
-    std::vector<::vw::content::fixture_record> fixtures;
+    std::vector<::vw::content::fixture_record> fixtures{};
 };
 
 struct terrain_chunk_draft {
     vec3i coord;
     ::vw::content::model_draft voxels;
     ::vw::content::cover_layer cover;
-    std::optional<::vw::content::light_field> sky;
-    std::vector<::vw::content::fixture_record> fixtures;
+    std::optional<::vw::content::light_field> sky{};
+    std::vector<::vw::content::fixture_record> fixtures{};
 
     [[nodiscard]] auto publish(
         ::vw::content::model_store& store

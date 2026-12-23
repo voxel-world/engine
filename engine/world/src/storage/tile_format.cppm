@@ -108,25 +108,25 @@ enum class store_error : uint8 {
 [[nodiscard]] auto describe(store_error error) -> std::string_view;
 
 struct fixture_block {
-    std::string tag;
+    std::string tag{};
     uint16 version = 1;
-    std::vector<uint8> bytes;
+    std::vector<uint8> bytes{};
 
     auto operator==(const fixture_block&) const -> bool = default;
 };
 
 struct fixture_record {
-    std::string kind;
+    std::string kind{};
     vec3i cell{};
     uint8 rotation = 0;
     uint8 variant  = 0;
-    std::vector<fixture_block> blocks;
+    std::vector<fixture_block> blocks{};
 
     auto operator==(const fixture_record&) const -> bool = default;
 };
 
 struct catalog_entry {
-    std::string name;
+    std::string name{};
     catalog_version version{};
 
     auto operator==(const catalog_entry&) const -> bool = default;
