@@ -9,20 +9,18 @@ import vw.gfx;
 
 import :args;
 import :camera;
-import :probes.clusters;
 import :probes.pipeline;
 import :probes.streaming;
 import :scene;
 
 export namespace vw::testbed {
 
-inline constexpr float32 round_reach = 0.8f;
-
 enum class edit_tool : int32 {
     none = 0,
     place,
     remove,
     state,
+    torch,
 };
 
 struct voxel_choice {
@@ -30,13 +28,14 @@ struct voxel_choice {
     voxel id;
 };
 
-constexpr std::array<voxel_choice, 14> voxel_menu{{
-    {"glowstone (emits 14)", voxel{color_ids::amber[8], material_ids::lamp}},
-    {"blue lamp", voxel{color_ids::blue[8], material_ids::lamp}},
-    {"green lamp", voxel{color_ids::green[8], material_ids::lamp}},
-    {"purple lamp", voxel{color_ids::purple[8], material_ids::lamp}},
-    {"white lamp", voxel{color_ids::white, material_ids::lamp}},
-    {"lava (emits 15)", voxel{color_ids::red[8], material_ids::fire}},
+constexpr std::array<voxel_choice, 15> voxel_menu{{
+    {"amber lamp (light 14)", voxel{color_ids::amber[8], material_ids::lamp}},
+    {"blue lamp (light 14)", voxel{color_ids::blue[8], material_ids::lamp}},
+    {"green lamp (light 14)", voxel{color_ids::green[8], material_ids::lamp}},
+    {"purple lamp (light 14)", voxel{color_ids::purple[8], material_ids::lamp}},
+    {"white lamp (light 14)", voxel{color_ids::white, material_ids::lamp}},
+    {"fire (light 16)", voxel{color_ids::amber[9], material_ids::fire}},
+    {"lava (light 12)", voxel{color_ids::red[8], material_ids::lava}},
     {"crystal (glows)", voxel{color_ids::blue[8], material_ids::glow}},
     {"leaves (sway)", voxel{color_ids::green[4], material_ids::leaves}},
     {"stone", color_ids::gray[10]},
@@ -126,6 +125,14 @@ public:
         return fly_speed_;
     }
 
+    [[nodiscard]] auto ring_radius_chunks() const -> float32 {
+        return ring_radius_chunks_;
+    }
+
+    [[nodiscard]] auto ring_voxels_per_frame() const -> float32 {
+        return ring_voxels_per_frame_;
+    }
+
     auto drop_emitter(voxel id, int32 radius) -> void;
 
 private:
@@ -137,11 +144,14 @@ private:
     auto tick_day_night_(float32 delta_time) -> void;
 
     auto set_torch_(bool on) -> void;
+    auto place_torch_(vec3i cell) -> void;
+    auto clear_placed_torches_() -> void;
     auto tick_torch_(const vec3f& at) -> void;
 
     [[nodiscard]] auto pick_voxel_() const -> std::optional<voxel_pick>;
     auto update_hovered_() -> void;
     auto draw_hover_() -> void;
+    auto mark_lights_() -> void;
     auto apply_tool_() -> void;
 
     auto render_ui() -> void;
@@ -163,11 +173,13 @@ private:
 
     std::string drop_status_;
     ecs::entity torch_ = ecs::invalid_entity;
+    std::vector<ecs::entity> placed_torches_;
+    float32 placed_range_ = 16.0F;
 
     edit_tool tool_     = edit_tool::none;
     int32 place_choice_ = 0;
     int32 state_bits_   = 1;
-    int32 reach_voxels_ = 12;
+    int32 reach_voxels_ = 48;
     int32 edit_clicks_  = 0;
     std::optional<voxel_pick> hovered_;
 
@@ -181,12 +193,14 @@ private:
     bool world_ready_         = false;
     bool benching_            = false;
     bool skips_fog_           = false;
+    bool shows_lights_        = false;
 
-    float32 fly_speed_          = 10000.0f;
-    float32 quit_after_seconds_ = 0.0f;
-    float32 run_seconds_        = 0.0f;
+    float32 fly_speed_             = 10000.0f;
+    float32 ring_radius_chunks_    = 4.0f;
+    float32 ring_voxels_per_frame_ = 2.0f;
+    float32 quit_after_seconds_    = 0.0f;
+    float32 run_seconds_           = 0.0f;
 
-    cluster_probe clusters_;
     pipeline_probe pipeline_;
     streaming_probe streaming_;
 
@@ -197,6 +211,8 @@ private:
     int32 shot_frames_          = 0;
     int32 shot_frame_           = 0;
     int32 shot_requested_frame_ = 0;
+    int32 shot_count_           = 1;
+    int32 shots_taken_          = 0;
     bool shot_requested_        = false;
 
     std::unique_ptr<scene> scene_;

@@ -241,9 +241,8 @@ add_executable(world_tests
     world/grass_tuft.test.cpp
     world/trees.test.cpp
     world/terrain_step.test.cpp
-    world/sky_light.test.cpp
+    world/light_column.test.cpp
     world/emission.test.cpp
-    world/block_light.test.cpp
     world/caves.test.cpp
     world/chunk_links.test.cpp
     world/chunk_walk.test.cpp
@@ -259,7 +258,6 @@ add_executable(world_tests
     world/world_edit.test.cpp
     world/fixture_transaction.test.cpp
     world/simulation_boundary.test.cpp
-    world/blob_shadow.test.cpp
     world/fixture.test.cpp
     world/structure.test.cpp
     world/variant.test.cpp
@@ -382,7 +380,6 @@ if(VW_BUILD_GFX)
         gfx/lod_levels.test.cpp
         gfx/particle.test.cpp
         gfx/voxel_state.test.cpp
-        gfx/cluster_grid.test.cpp
         gfx/occupancy_march.test.cpp
         gfx/occupancy_bricks.test.cpp
         gfx/mesher.test.cpp
@@ -398,6 +395,10 @@ if(VW_BUILD_GFX)
         gfx/motion_ledger.test.cpp
         gfx/temporal_aa.test.cpp
         gfx/voxel_rays.test.cpp
+        gfx/model_ray_set.test.cpp
+        gfx/point_light_set.test.cpp
+        gfx/light_map.test.cpp
+        gfx/surface_light.test.cpp
     )
 
     target_link_libraries(gfx_tests PRIVATE

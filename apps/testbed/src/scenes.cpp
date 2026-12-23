@@ -20,13 +20,12 @@ constexpr auto entry_for(
             }};
 }
 
-const std::array<scene_entry, 15> scene_table{{
+const std::array<scene_entry, 19> scene_table{{
     entry_for<terrain_scene>("terrain"),
     entry_for<voxel_edits_scene>("voxel-edits"),
     entry_for<lamp_edits_scene>("lamp-edits"),
     entry_for<standing_lights_scene>("standing-lights"),
     entry_for<clustered_lights_scene>("clustered-lights"),
-    entry_for<blob_shadows_scene>("blob-shadows"),
     entry_for<model_dormancy_scene>("model-dormancy"),
     entry_for<particle_storm_scene>("particle-storm"),
     entry_for<animated_crowd_scene>("animated-crowd"),
@@ -35,7 +34,11 @@ const std::array<scene_entry, 15> scene_table{{
     entry_for<terrain_lab_scene>("terrain-lab"),
     entry_for<visual_bounds_scene>("visual-bounds"),
     entry_for<corridors_scene>("corridors"),
+    entry_for<lit_corridor_scene>("lit-corridor"),
     entry_for<turning_model_scene>("turning-model"),
+    entry_for<torch_room_scene>("torch-room"),
+    entry_for<torch_street_scene>("torch-street"),
+    entry_for<torch_crowd_scene>("torch-crowd"),
 }};
 
 }  // namespace

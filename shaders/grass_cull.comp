@@ -1,0 +1,52 @@
+#version 460 core
+
+layout(local_size_x = 64) in;
+
+#include "cull_view.glsl"
+
+struct GrassChunk {
+    vec4 low;
+    vec4 high;
+};
+
+struct DrawCommand {
+    uint index_count;
+    uint instance_count;
+    uint first_index;
+    int  vertex_offset;
+    uint first_instance;
+};
+
+layout(set = 1, binding = 0, std430) readonly buffer Chunks {
+    GrassChunk chunks[];
+};
+
+layout(set = 1, binding = 1, std430) readonly buffer CommandChunks {
+    uint command_chunks[];
+};
+
+layout(set = 1, binding = 2, std430) readonly buffer Staged {
+    DrawCommand staged[];
+};
+
+layout(set = 1, binding = 3, std430) writeonly buffer Draws {
+    DrawCommand draws[];
+};
+
+layout(push_constant) uniform GrassCull {
+    uint command_count;
+};
+
+void main() {
+    uint index = gl_GlobalInvocationID.x;
+    if (index >= command_count) {
+        return;
+    }
+
+    DrawCommand command = staged[index];
+    GrassChunk chunk    = chunks[command_chunks[index]];
+    if (occlusion_mode() == OCCLUSION_CULL && behind_occluders(chunk.low.xyz, chunk.high.xyz)) {
+        command.instance_count = 0u;
+    }
+    draws[index] = command;
+}

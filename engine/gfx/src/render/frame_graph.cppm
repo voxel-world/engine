@@ -215,8 +215,16 @@ public:
         vk::CommandBuffer cmd, const frame_pass& pass, Body&& body
     ) -> void {
         record(cmd, plan(pass));
+        begin_label(cmd, pass.name);
         std::forward<Body>(body)();
+        end_label(cmd);
     }
+
+    auto label_passes(bool on) -> void {
+        labels_ = on;
+    }
+    auto begin_label(vk::CommandBuffer cmd, std::string_view name) const -> void;
+    auto end_label(vk::CommandBuffer cmd) const -> void;
 
     [[nodiscard]] auto state_of(image_handle handle) const -> const resource_state&;
     [[nodiscard]] auto state_of(buffer_handle handle) const -> const resource_state&;
@@ -231,6 +239,7 @@ private:
     std::vector<tracked_image> images_;
     std::vector<resource_state> buffers_;
     frame_barriers barriers_;
+    bool labels_ = false;
 };
 
 }  // namespace vw::gfx

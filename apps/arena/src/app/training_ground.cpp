@@ -43,6 +43,17 @@ training_ground::training_ground(
     post(-40, -49);
     ally_posts_.push_back(post_of_(-4, -3));
     ally_posts_.push_back(post_of_(4, -3));
+    const auto torch = [&](int32 x, int32 z) { torch_posts_.push_back(post_of_(x, z)); };
+    torch(-8, 12);
+    torch(8, 12);
+    torch(-6, 6);
+    torch(19, -10);
+    torch(19, 10);
+    torch(18, -26);
+    torch(-4, -30);
+    torch(-22, 1);
+    torch(-35, 25);
+    torch(53, 32);
 }
 
 auto training_ground::post_of_(
@@ -68,6 +79,10 @@ auto training_ground::skeleton_posts() const -> std::span<const vec2f> {
 
 auto training_ground::ally_posts() const -> std::span<const vec2f> {
     return ally_posts_;
+}
+
+auto training_ground::torch_posts() const -> std::span<const vec2f> {
+    return torch_posts_;
 }
 
 auto training_ground::is_archer_post(
@@ -112,7 +127,7 @@ auto training_ground::plan_(
     int32 floor_y
 ) -> void {
     const int32 top = floor_y + 1;
-    const auto put  = [&](vec3i low, vec3i high, color_id with, bool only_empty = false) {
+    const auto put  = [&](vec3i low, vec3i high, voxel with, bool only_empty = false) {
         for (int32 z = low.z; z <= high.z; z += piece_side) {
             for (int32 x = low.x; x <= high.x; x += piece_side) {
                 fills_.push_back({
@@ -193,7 +208,70 @@ auto training_ground::plan_(
     raise(-46, -50, -45, -48, 4, step_stone);
     raise(-44, -52, -36, -46, 4, step_stone);
 
+    plan_light_corner_(floor_y);
+    plan_static_lights_(floor_y);
+
     planned_ = true;
+}
+
+auto training_ground::plan_light_corner_(
+    int32 floor_y
+) -> void {
+    const int32 top = floor_y + 1;
+    const auto put  = [&](vec3i low, vec3i high, voxel with) {
+        fills_.push_back({
+            {centre_.x + low.x, low.y, centre_.y + low.z},
+            {centre_.x + high.x, high.y, centre_.y + high.z},
+            with,
+        });
+    };
+    const voxel stone{wall_stone};
+    const voxel air{color_ids::air};
+
+    put({4, top, 2}, {12, top + 5, 12}, stone);
+    put({5, top, 3}, {11, top + 4, 11}, air);
+    put({4, top, 5}, {4, top + 3, 8}, air);
+    put({8, top, 3}, {8, top + 4, 8}, stone);
+    put({11, top + 2, 3}, {11, top + 2, 3}, voxel{color_ids::red[6], material_ids::fire});
+
+    const voxel rune{color_ids::blue[7], material_ids::glow};
+    put({4, top + 2, 10}, {4, top + 2, 12}, rune);
+    put({4, top + 1, 11}, {4, top + 3, 11}, rune);
+
+    put({5, floor_y, 0}, {11, floor_y, 1}, voxel{color_ids::red[8], material_ids::lava});
+    put({8, top, -1}, {8, top + 2, -1}, stone);
+}
+
+auto training_ground::plan_static_lights_(
+    int32 floor_y
+) -> void {
+    const int32 top = floor_y + 1;
+    const auto put  = [&](vec3i low, vec3i high, voxel with) {
+        fills_.push_back({
+            {centre_.x + low.x, low.y, centre_.y + low.z},
+            {centre_.x + high.x, high.y, centre_.y + high.z},
+            with,
+        });
+    };
+    const voxel stone{wall_stone};
+    const voxel fire{color_ids::amber[8], material_ids::fire};
+    const voxel lamp{color_ids::amber[10], material_ids::lamp};
+
+    const auto brazier = [&](int32 x, int32 z) {
+        put({x, top, z}, {x, top + 1, z}, stone);
+        put({x, top + 2, z}, {x, top + 2, z}, fire);
+    };
+    brazier(-12, -12);
+    brazier(30, 18);
+    brazier(-18, 16);
+    brazier(-6, -38);
+
+    put({-18, top + wall_height - 1, 3}, {-18, top + wall_height - 1, 3}, lamp);
+    put({-27, top + wall_height - 1, -6}, {-27, top + wall_height - 1, -6}, lamp);
+
+    put({24, top + 1, -6}, {24, top + 1, -6}, lamp);
+    put({24, top + 1, 0}, {24, top + 1, 0}, lamp);
+    put({14, top + 1, -10}, {14, top + 1, -8}, voxel{color_ids::blue[7], material_ids::glow});
 }
 
 auto training_ground::build_some() -> void {

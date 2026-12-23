@@ -1,5 +1,7 @@
 #version 450
 
+#include "glow.glsl"
+
 layout(set = 0, binding = 0) uniform sampler2D source;
 
 layout(push_constant) uniform PostPush {
@@ -10,29 +12,41 @@ layout(location = 0) in vec2 fragUV;
 
 layout(location = 0) out vec4 outColor;
 
-const float GLOW_CEILING = 64.0;
+const float GLOW_FINITE = 1.0e30;
 
-vec3 glowOf(vec2 uv) {
-    vec4 texel = texture(source, uv);
-    if (push.params.z < 0.5) {
-        return texel.rgb;
+vec4 glowOf(vec4 texel) {
+    float peak = glowStrongest(texel.rgb);
+    if (texel.a <= 0.0 || !(peak < GLOW_FINITE)) {
+        return vec4(0.0);
     }
+    float height = float(textureSize(source, 0).y);
+    return vec4(texel.rgb, peak * glowDepth(texel.a, height)) * glowShown(texel.a, height);
+}
 
-    vec3 glow = texel.rgb * texel.a;
-    if (any(isnan(glow)) || any(isinf(glow))) {
-        return vec3(0.0);
-    }
-    return clamp(glow, 0.0, GLOW_CEILING);
+vec4 glowAt(vec2 offset) {
+    vec4 texel = texture(source, fragUV + (offset * push.params.xy));
+    return push.params.z < 0.5 ? glowOf(texel) : texel;
 }
 
 void main() {
-    vec2 half_texel = push.params.xy * 0.5;
+    vec4 a = glowAt(vec2(-2.0, 2.0));
+    vec4 b = glowAt(vec2(0.0, 2.0));
+    vec4 c = glowAt(vec2(2.0, 2.0));
+    vec4 d = glowAt(vec2(-1.0, 1.0));
+    vec4 e = glowAt(vec2(1.0, 1.0));
+    vec4 f = glowAt(vec2(-2.0, 0.0));
+    vec4 g = glowAt(vec2(0.0, 0.0));
+    vec4 h = glowAt(vec2(2.0, 0.0));
+    vec4 i = glowAt(vec2(-1.0, -1.0));
+    vec4 j = glowAt(vec2(1.0, -1.0));
+    vec4 k = glowAt(vec2(-2.0, -2.0));
+    vec4 l = glowAt(vec2(0.0, -2.0));
+    vec4 m = glowAt(vec2(2.0, -2.0));
 
-    vec3 sum = glowOf(fragUV) * 4.0;
-    sum += glowOf(fragUV + vec2(-half_texel.x, -half_texel.y));
-    sum += glowOf(fragUV + vec2(half_texel.x, -half_texel.y));
-    sum += glowOf(fragUV + vec2(-half_texel.x, half_texel.y));
-    sum += glowOf(fragUV + vec2(half_texel.x, half_texel.y));
+    vec4 sum = ((d + e + i + j) * 0.125) + (g * 0.125) + ((b + f + h + l) * 0.0625) +
+               ((a + c + k + m) * 0.03125);
 
-    outColor = vec4(sum / 8.0, 1.0);
+    float held = glowStrongest(sum.rgb);
+    float left = push.params.z < 0.5 || held <= 0.0 ? 1.0 : clamp((sum.a / held) - push.params.z, 0.0, 1.0);
+    outColor   = sum * left;
 }

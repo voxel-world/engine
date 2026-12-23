@@ -141,22 +141,20 @@ auto standing_lights_scene::place_emitters_() -> void {
 auto standing_lights_scene::drive_lights_(
     float32 delta_time
 ) -> void {
+    if (stand().is_bench_ready()) {
+        const gfx::point_light_stats points = stand().renderer().get_point_light_stats();
+        const uint32 sources                = points.considered + points.merged;
+        sources_peak_                       = std::max(sources_peak_, sources);
+        sources_sum_ += sources;
+        ++sources_frames_;
+    }
+
     if (lights_.empty()) {
         return;
     }
 
-    if (stand().is_bench_ready()) {
-        const uint32 visible = stand().renderer().get_visible_light_count();
-        visible_peak_        = std::max(visible_peak_, visible);
-        visible_sum_ += visible;
-        ++visible_frames_;
-
-        capped_frames_ += (visible >= stand().renderer().get_max_visible_lights()) ? 1 : 0;
-    }
-
     auto& world = stand().world();
 
-    const auto& lamp = stand().renderer().get_block_light_settings();
     const auto scale = static_cast<float32>(stand().world_units_per_voxel());
     const auto phase = static_cast<float32>(phase_);
 
@@ -188,12 +186,7 @@ auto standing_lights_scene::drive_lights_(
             .set_position({at_x * scale, y, at_z * scale});
 
         world.edit<ecs::light_component>(lights_[i]) = {
-            .color =
-                {lamp.color.x * lamp.intensity,
-                 lamp.color.y * lamp.intensity,
-                 lamp.color.z * lamp.intensity},
-            .intensity = 14.0f / 15.0f,
-            .range     = 14.0f * round_reach * scale,
+            .range = static_cast<float32>(light_range_max),
         };
     }
 }
@@ -208,11 +201,9 @@ auto standing_lights_scene::tick(
 auto standing_lights_scene::collect_report(
     gfx::report& out
 ) const -> void {
-    if (visible_frames_ == 0) {
+    if (sources_frames_ == 0) {
         return;
     }
-
-    const uint32 cap = stand().renderer().get_max_visible_lights();
 
     auto& section = out.section(name());
 
@@ -222,27 +213,22 @@ auto standing_lights_scene::collect_report(
         .value("layout", layout_text())
         .value("radius_voxels", static_cast<int64>(radius))
         .value(
-            "visible_mean",
-            static_cast<float64>(visible_sum_) / static_cast<float64>(visible_frames_),
+            "sources_mean",
+            static_cast<float64>(sources_sum_) / static_cast<float64>(sources_frames_),
             1
         )
-        .value("visible_peak", static_cast<uint64>(visible_peak_))
-        .value("frames", visible_frames_);
-
-    if (cap != gfx::light_buffer::no_cap) {
-        section.value("frames_at_cap", static_cast<uint64>(capped_frames_))
-            .value("cap", static_cast<uint64>(cap));
-    }
+        .value("sources_peak", static_cast<uint64>(sources_peak_))
+        .value("frames", sources_frames_);
 }
 
 auto standing_lights_scene::ui() -> void {
     ImGui::Text(
-        "%s: %llu of %d emitters, %zu moving, %u visible",
+        "%s: %llu of %d emitters, %zu moving, %u point lights chosen",
         std::string{name()}.c_str(),
         static_cast<unsigned long long>(placed_),
         static_lights_,
         lights_.size(),
-        stand().renderer().get_visible_light_count()
+        stand().renderer().get_point_light_stats().selected
     );
 }
 

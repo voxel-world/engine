@@ -12,7 +12,7 @@ target_sources(vw_world
             src/components/light_component.cppm
     PRIVATE
         src/world.cpp
-        src/systems/light_system.cpp
+        src/systems/world_grid_system.cpp
 )
 ```
 
@@ -41,6 +41,7 @@ Include path — `shaders/include`; depfiles обеспечивают перес
 Новая стадия shader требует изменения glob. Самостоятельный .glsl не компилируется.
 `vw_setup_shaders(exe)` копирует результат в каталог shaders рядом с приложением.
 POST_BUILD недостаточен: shader-only правка не обязана перелинковывать exe.
+Копия обновляется только сборкой цели приложения; режим runner `shaders` её не трогает.
 Приложение зависит от custom target доставки; копируется готовый каталог целиком.
 
 `vw_setup_assets(exe)` очищает и копирует assets целиком: старые переименованные

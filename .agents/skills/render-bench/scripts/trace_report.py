@@ -3,7 +3,8 @@ import csv
 import math
 
 COUNTERS = {
-    "index", "elapsed_ms", "since_last_ms", "light_bricks", "light_waiting", "occupancy_packed",
+    "index", "elapsed_ms", "since_last_ms", "light_bricks", "light_waiting", "sky_uploads",
+    "sky_waiting", "occupancy_packed",
     "meshes_pending", "cascades drawn", "jobs_terrain", "jobs_mesh", "grid_staged", "grid_requests",
     "grid_pending",
 }

@@ -15,8 +15,8 @@ struct frame_sample {
     render_timing_stats render{};
     ecs::world_grid_system_stats grid{};
 
-    uint32 light_bricks     = 0;
-    uint32 light_waiting    = 0;
+    uint32 sky_uploads      = 0;
+    uint32 sky_waiting      = 0;
     uint32 occupancy_packed = 0;
     uint32 meshes_pending   = 0;
 };

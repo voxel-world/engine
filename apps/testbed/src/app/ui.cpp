@@ -61,6 +61,7 @@ auto testbed_app::render_ui() -> void {
         ImGui::TextUnformatted("F1 - toggle cursor");
         ImGui::TextUnformatted("LMB - use the tool, cursor captured");
         ImGui::TextUnformatted("N - pause the sun, [ ] - move it");
+        ImGui::TextUnformatted("L - mark point lights");
         ImGui::TextUnformatted("CTRL+F12 - engine debug tool");
         ImGui::TextUnformatted("ESC - exit");
     }
@@ -90,7 +91,9 @@ auto testbed_app::render_ui() -> void {
     }
 
     if (ImGui::CollapsingHeader("Editing")) {
-        static constexpr std::array<const char*, 4> tool_names{"none", "place", "remove", "state"};
+        static constexpr std::array<const char*, 5> tool_names{
+            "none", "place", "remove", "state", "torch"
+        };
 
         auto tool = static_cast<int32>(tool_);
         if (ImGui::Combo("Tool", &tool, tool_names.data(), static_cast<int32>(tool_names.size()))) {
@@ -109,7 +112,17 @@ auto testbed_app::render_ui() -> void {
             ImGui::SliderInt("State", &state_bits_, 0, 63);
         }
 
-        ImGui::SliderInt("Reach (voxels)", &reach_voxels_, 2, 32);
+        if (tool_ == edit_tool::torch) {
+            ImGui::SliderFloat(
+                "Torch range", &placed_range_, 1.0F, static_cast<float32>(light_range_max), "%.0f"
+            );
+            ImGui::Text("placed torches: %d", static_cast<int32>(placed_torches_.size()));
+            if (ImGui::Button("Remove placed torches")) {
+                clear_placed_torches_();
+            }
+        }
+
+        ImGui::SliderInt("Reach (voxels)", &reach_voxels_, 2, 128);
 
         if (tool_ == edit_tool::none) {
             ImGui::TextUnformatted("pick a tool, capture the cursor with F1, left click");
@@ -130,6 +143,7 @@ auto testbed_app::render_ui() -> void {
         if (ImGui::Checkbox("Carry a torch", &torch)) {
             set_torch_(torch);
         }
+        ImGui::Checkbox("Mark point lights", &shows_lights_);
 
         if (world_grid_ != nullptr) {
             if (ImGui::Button("Drop lamp")) {
@@ -137,7 +151,7 @@ auto testbed_app::render_ui() -> void {
             }
             ImGui::SameLine();
             if (ImGui::Button("Pour lava")) {
-                drop_emitter(voxel{color_ids::red[8], material_ids::fire}, 3);
+                drop_emitter(voxel{color_ids::red[8], material_ids::lava}, 3);
             }
 
             if (!drop_status_.empty()) {
@@ -159,6 +173,9 @@ auto testbed_app::handle_key_press(
         case plat::keyboard::keys::F1:
             camera_controller_->toggle_mouse_captured();
             camera_controller_->toggle_keyboard_control_enabled();
+            break;
+        case plat::keyboard::keys::L:
+            shows_lights_ = !shows_lights_;
             break;
         case plat::keyboard::keys::N:
             day_night_.set_running(!day_night_.is_running());

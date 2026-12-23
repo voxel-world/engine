@@ -1,7 +1,6 @@
-const int OCCUPANCY_LEVELS       = 3;
 const int OCCUPANCY_CHUNK_SHIFT  = 6;
 const float OCCUPANCY_CHUNK      = 64.0;
-const ivec3 OCCUPANCY_FINE_MASK  = ivec3(511, 255, 511);
+const ivec3 OCCUPANCY_FINE_MASK  = ivec3(511, 511, 511);
 const int OCCUPANCY_TEXTURE_MASK = 255;
 const int OCCUPANCY_COARSE_MASK  = 127;
 const int OCCUPANCY_STEP_LIMIT   = 192;
@@ -9,7 +8,7 @@ const float OCCUPANCY_NUDGE      = 1.0e-3;
 
 layout(set = OCCUPANCY_SET, binding = 0) uniform OccupancyParams {
     ivec4 origin[3];
-    uvec4 valid[80];
+    uvec4 valid[96];
 } occupancy;
 
 layout(set = OCCUPANCY_SET, binding = 1) uniform usampler3D occupancyBricks[3];
@@ -17,6 +16,8 @@ layout(set = OCCUPANCY_SET, binding = 1) uniform usampler3D occupancyBricks[3];
 layout(std430, set = OCCUPANCY_SET, binding = 2) readonly buffer ModelOccupancy {
     uint words[];
 } modelOccupancy;
+
+layout(set = OCCUPANCY_SET, binding = 3) uniform usampler3D occupancySway;
 
 struct ModelVolume {
     ivec3 size;
@@ -57,24 +58,22 @@ struct OccupancyHit {
     int level;
     int entryAxis;
     float distance;
-    int steps;
 };
 
 int occupancyFirstValidBit(int level) {
-    return level == 0 ? 0 : (level == 1 ? 2048 : 6144);
+    return level == 0 ? 0 : (level == 1 ? 4096 : 8192);
 }
 
 bool occupancyKnows(ivec3 chunk, int level) {
-    ivec3 side  = level == 0 ? ivec3(16, 8, 16) : ivec3(16);
-    ivec3 local = chunk - occupancy.origin[level].xyz;
-    if (any(lessThan(local, ivec3(0))) || any(greaterThanEqual(local, side))) {
+    uvec3 local = uvec3(chunk - occupancy.origin[level].xyz);
+    if (any(greaterThanEqual(local, uvec3(16u)))) {
         return false;
     }
 
-    ivec3 slot = chunk & (side - 1);
-    int bit    = occupancyFirstValidBit(level) + slot.x + (side.x * (slot.y + (side.y * slot.z)));
-    uint word  = occupancy.valid[bit >> 7][(bit >> 5) & 3];
-    return ((word >> uint(bit & 31)) & 1u) != 0u;
+    ivec3 slot = chunk & 15;
+    uint bit   = uint(occupancyFirstValidBit(level) + (slot.x | (slot.y << 4) | (slot.z << 8)));
+    uint word  = occupancy.valid[bit >> 7u][(bit >> 5u) & 3u];
+    return ((word >> (bit & 31u)) & 1u) != 0u;
 }
 
 uint occupancyBrickAt(ivec3 voxel, int level) {
@@ -87,8 +86,20 @@ uint occupancyBrickAt(ivec3 voxel, int level) {
     return texelFetch(occupancyBricks[2], (voxel >> 3) & OCCUPANCY_COARSE_MASK, 0).r;
 }
 
+uint occupancySwayAt(ivec3 voxel) {
+    return texelFetch(occupancySway, (voxel >> 3) & OCCUPANCY_COARSE_MASK, 0).r;
+}
+
 uint occupancyBrickBit(ivec3 cell) {
     return uint((cell.x & 1) | ((cell.y & 1) << 1) | ((cell.z & 1) << 2));
+}
+
+bool occupancyNear(ivec3 voxel) {
+    return occupancyKnows(voxel >> OCCUPANCY_CHUNK_SHIFT, 0);
+}
+
+bool occupancySolid(ivec3 voxel) {
+    return ((occupancyBrickAt(voxel, 0) >> occupancyBrickBit(voxel)) & 1u) != 0u;
 }
 
 struct OccupancyBricks {
@@ -97,27 +108,50 @@ struct OccupancyBricks {
     uint parityV;
 };
 
-OccupancyBricks occupancyBricksAround(ivec3 centre, int u, int v) {
-    ivec3 corner = centre;
-    corner[u] -= 1;
-    corner[v] -= 1;
+int faceAxisOf(vec3 normal) {
+    vec3 along = abs(normal);
+    return along.x > along.y ? (along.x > along.z ? 0 : 2) : (along.y > along.z ? 1 : 2);
+}
 
-    ivec3 brick   = corner >> 1;
-    ivec3 brickU  = brick;
-    brickU[u]    += 1;
-    ivec3 brickV  = brick;
-    brickV[v]    += 1;
-    ivec3 brickUV = brickU;
-    brickUV[v]   += 1;
+uint faceSideOf(vec3 normal) {
+    int axis = faceAxisOf(normal);
+    return (uint(axis) * 2u) + (normal[axis] > 0.0 ? 1u : 0u);
+}
+
+ivec3 faceAcrossOf(int axis) {
+    return axis == 0 ? ivec3(0, 1, 0) : (axis == 1 ? ivec3(0, 0, 1) : ivec3(1, 0, 0));
+}
+
+ivec3 faceDownOf(int axis) {
+    return axis == 0 ? ivec3(0, 0, 1) : (axis == 1 ? ivec3(1, 0, 0) : ivec3(0, 1, 0));
+}
+
+vec3 faceSpaceOf(vec3 position, int axis) {
+    return axis == 0 ? position.yzx : (axis == 1 ? position.zxy : position);
+}
+
+int faceDepthOf(ivec3 position, int axis) {
+    return axis == 0 ? position.x : (axis == 1 ? position.y : position.z);
+}
+
+uint occupancyParityAlong(ivec3 odd, ivec3 unit) {
+    ivec3 held = odd & unit;
+    return uint(held.x | held.y | held.z);
+}
+
+OccupancyBricks occupancyBricksAround(ivec3 centre, ivec3 across, ivec3 down) {
+    ivec3 corner = centre - across - down;
+    ivec3 brick  = corner >> 1;
 
     uint low       = texelFetch(occupancyBricks[0], brick & OCCUPANCY_FINE_MASK, 0).r;
-    uint alongU    = texelFetch(occupancyBricks[0], brickU & OCCUPANCY_FINE_MASK, 0).r;
-    uint alongV    = texelFetch(occupancyBricks[0], brickV & OCCUPANCY_FINE_MASK, 0).r;
-    uint alongBoth = texelFetch(occupancyBricks[0], brickUV & OCCUPANCY_FINE_MASK, 0).r;
+    uint alongU    = texelFetch(occupancyBricks[0], (brick + across) & OCCUPANCY_FINE_MASK, 0).r;
+    uint alongV    = texelFetch(occupancyBricks[0], (brick + down) & OCCUPANCY_FINE_MASK, 0).r;
+    uint alongBoth = texelFetch(occupancyBricks[0], (brick + across + down) & OCCUPANCY_FINE_MASK, 0).r;
 
+    ivec3 odd = corner & 1;
     return OccupancyBricks(
         low | (alongU << 8u) | (alongV << 16u) | (alongBoth << 24u),
-        uint(corner[u] & 1), uint(corner[v] & 1)
+        occupancyParityAlong(odd, across), occupancyParityAlong(odd, down)
     );
 }
 
@@ -154,6 +188,32 @@ uint occupancyPatch(OccupancyBricks held, int layer, int axis) {
            (((grid >> (first + 8u)) & 7u) << 6u);
 }
 
+uint occupancyWindow(ivec3 first, ivec3 across, ivec3 down, int layer, int axis) {
+    ivec3 brick = first >> 1;
+    ivec3 odd   = first & 1;
+    int oddU    = int(occupancyParityAlong(odd, across));
+    int oddV    = int(occupancyParityAlong(odd, down));
+    uint window = 0u;
+    for (int j = 0; j < 2 + oddV; ++j) {
+        ivec3 row   = brick + (down * j);
+        uint packed = texelFetch(occupancyBricks[0], row & OCCUPANCY_FINE_MASK, 0).r |
+                      (texelFetch(occupancyBricks[0], (row + across) & OCCUPANCY_FINE_MASK, 0).r << 8u);
+        if (oddU != 0) {
+            packed |= texelFetch(occupancyBricks[0], (row + (across * 2)) & OCCUPANCY_FINE_MASK, 0).r << 16u;
+        }
+        uint held = occupancyLayerCells(packed, layer, axis);
+        int line  = (2 * j) - oddV;
+        for (int i = 0; i < 2 + oddU; ++i) {
+            uint cells = (held >> uint(8 * i)) & 15u;
+            uint upper = (((cells & 3u) << uint(2 * i)) >> uint(oddU)) & 15u;
+            uint lower = ((((cells >> 2u) & 3u) << uint(2 * i)) >> uint(oddU)) & 15u;
+            window |= line >= 0 ? upper << uint(4 * line) : 0u;
+            window |= line < 3 ? lower << uint(4 * (line + 1)) : 0u;
+        }
+    }
+    return window;
+}
+
 OccupancyHit marchOccupancy(
     ivec3 baseChunk, vec3 origin, vec3 direction, float maxDistance, int finestLevel
 ) {
@@ -163,12 +223,16 @@ OccupancyHit marchOccupancy(
 
     float travelled = 0.0;
     int entryAxis   = -1;
+    bvec3 moving    = notEqual(direction, vec3(0.0));
+    vec3 inverse    = 1.0 / mix(vec3(1.0), direction, moving);
+    vec3 ahead      = vec3(greaterThan(direction, vec3(0.0)));
 
     ivec3 knownChunk = ivec3(-2147483647);
     bvec3 known      = bvec3(false);
     int finest       = -1;
 
-    for (int taken = 0; taken < OCCUPANCY_STEP_LIMIT; ++taken) {
+    int taken = 0;
+    for (; taken < OCCUPANCY_STEP_LIMIT; ++taken) {
         vec3 at     = origin + (direction * travelled);
         ivec3 voxel = baseVoxel + ivec3(floor(at));
 
@@ -185,43 +249,31 @@ OccupancyHit marchOccupancy(
 
         float box = OCCUPANCY_CHUNK;
         if (finest >= 0) {
-            bool crossed = false;
-            for (int level = OCCUPANCY_LEVELS - 1; level > finest; --level) {
-                if (known[level] && occupancyBrickAt(voxel, level) == 0u) {
-                    box     = float(2 << level);
-                    crossed = true;
-                    break;
-                }
-            }
-
-            if (!crossed) {
-                uint brick = occupancyBrickAt(voxel, finest);
+            uint coarse = known.z ? occupancyBrickAt(voxel, 2) : 1u;
+            uint middle = known.y && finest <= 1 ? occupancyBrickAt(voxel, 1) : 1u;
+            uint fine   = finest == 0 ? occupancyBrickAt(voxel, 0) : 1u;
+            if (finest < 2 && coarse == 0u) {
+                box = float(2 << 2);
+            } else if (finest < 1 && middle == 0u) {
+                box = float(2 << 1);
+            } else {
+                uint brick = finest == 0 ? fine : finest == 1 ? middle : coarse;
                 ivec3 cell = voxel >> finest;
                 if (brick == 0u) {
                     box = float(2 << finest);
                 } else if (((brick >> occupancyBrickBit(cell)) & 1u) != 0u) {
-                    return OccupancyHit(true, voxel, finest, entryAxis, travelled, taken);
+                    return OccupancyHit(true, voxel, finest, entryAxis, travelled);
                 } else {
                     box = float(1 << finest);
                 }
             }
         }
 
-        float leavesAt = never;
-        for (int axis = 0; axis < 3; ++axis) {
-            float along = direction[axis];
-            if (along == 0.0) {
-                continue;
-            }
-
-            float low  = floor(at[axis] / box) * box;
-            float wall = along > 0.0 ? low + box : low;
-
-            float reaches = (wall - origin[axis]) / along;
-            if (reaches < leavesAt) {
-                leavesAt  = reaches;
-                entryAxis = axis;
-            }
+        vec3 wall      = (floor(at * (1.0 / box)) + ahead) * box;
+        vec3 reaches   = mix(vec3(never), (wall - origin) * inverse, moving);
+        float leavesAt = min(reaches.x, min(reaches.y, reaches.z));
+        if (leavesAt < never) {
+            entryAxis = reaches.x == leavesAt ? 0 : (reaches.y == leavesAt ? 1 : 2);
         }
 
         travelled = max(leavesAt, travelled) + OCCUPANCY_NUDGE;
@@ -230,5 +282,5 @@ OccupancyHit marchOccupancy(
         }
     }
 
-    return OccupancyHit(false, ivec3(0), 0, -1, maxDistance, OCCUPANCY_STEP_LIMIT);
+    return OccupancyHit(false, ivec3(0), 0, -1, maxDistance);
 }

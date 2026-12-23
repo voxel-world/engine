@@ -233,17 +233,20 @@ auto debug_window::render_panel_body(
         case panel::animation:
             render_animation_panel();
             break;
-        case panel::view:
-            render_view_panel();
+        case panel::frame:
+            render_frame_panel();
             break;
-        case panel::lighting:
-            render_lighting_panel();
+        case panel::sun:
+            render_sun_panel();
             break;
-        case panel::lights:
-            render_lights_panel();
+        case panel::ambient:
+            render_ambient_panel();
             break;
-        case panel::fog:
-            render_fog_panel();
+        case panel::local_light:
+            render_local_light_panel();
+            break;
+        case panel::post:
+            render_post_panel();
             break;
         case panel::lod:
             render_lod_panel();

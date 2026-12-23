@@ -6,10 +6,9 @@
 | Culling/поворот | terrain:spin или orbit | gpu_compute_cull, world_pass_geometry, gpu_frame; одинаковая фактическая дуга |
 | Стриминг | terrain:walk | frame, grid_stage/integrate, terrain, очереди; readiness=active |
 | Редактирование геометрии | voxel-edits:parked | meshing, frame, очереди; редактируемый объём внутри кадра |
-| Запись излучателей | lamp-edits:parked | gpu_light_cache, frame; контроль --inert с той же геометрией |
-| Установившийся свет | standing-lights | gpu_light_cull, gpu_world_geometry, gpu_frame; фактические источники |
-| Распределение по глубине | clustered-lights | те же стадии; clustered против --cluster-slices=1 |
-| Пятна | blob-shadows | blob_grid, gpu_world_geometry; --bodies, геометрия и свет неизменны |
+| Запись излучателей | lamp-edits:parked | light_gather, sky_light, frame; строка `light map` отчёта (страницы поля и задержка запекания); контроль --inert с той же геометрией |
+| Установившийся свет | standing-lights | gpu_surface_light, gpu_world_geometry, gpu_frame; строка `point lights` отчёта; огни сущностей (`sources_mean`, `sources_peak`) |
+| Распределение по глубине | clustered-lights | gpu_surface_light, gpu_world_geometry, gpu_frame; строка `surface light` отчёта |
 | Физика | physics-pile:parked | systems.physics, frame; things/tossed/walkers/zones/standing, frozen=0 |
 | Анимация/ECS | animated-crowd:parked | systems.animation/transform/physics, frame; bodies, bones, entities, grounded, drift |
 | Отсев и свет в подземелье | corridors:parked, corridors:spin | gpu_frame, gpu_world_geometry, gpu_compute_cull; `-WorkloadPaths corridors.voxels_written,corridors.lamps`, `corridors.built=true` |
@@ -34,6 +33,12 @@ frozen должно быть 0, иначе ускорение может озн�
 цепочки проёмов; `spin` вращает её на месте. Сцена готова, когда подземелье
 построено и его меши собраны; `built=false` в отчёте означает, что рельеф не загрузился.
 
+`lit-corridor` — визуальная сцена источников под рельефом, не замерная. Коридор
+длиной 48 вокселей поворачивает к огню, стоящему за углом; у поворота колонна.
+Сбоку от коридора комната с полосой лавы и колонной перед ней, на противоположной
+стене руна из `glow` без излучения. `--lit-view=hall|turn|lava|rune` выбирает
+ракурс: коридор до поворота, огонь за поворотом, лава с тенью колонны, руна.
+
 `turning-model` ставит у начала координат столб из вокселей модели (32×40×32, с полкой и
 выступом для самотени) передней гранью ровно поперёк солнца и после готовности сцены
 плавно покачивает его вокруг вертикали: `--swing` градусов в обе стороны (3) за период
@@ -43,15 +48,15 @@ frozen должно быть 0, иначе ускорение может озн�
 `--still-camera` оставляет её на месте. Кадр N детерминирован. Сцена — для раскадровки
 медленного входа грани в собственную тень и выхода из неё, не для замера стоимости.
 
-Радиус источника в standing-lights — `14 × round_reach`. В clustered-lights
-источники удерживаются в своих хуторах, поэтому кластеризация по глубине имеет
-работу; равномерный редкий свет этого не доказывает. `--no-clusters` — визуальный
-контроль правильности и отдельный алгоритмический контроль, а не обычный baseline.
+В clustered-lights источники удерживаются в своих хуторах, поэтому свет распределён
+по глубине неравномерно; равномерный редкий свет этого случая не проверяет.
 
 ## Камера и readiness
 
 `parked` даёт устойчивый кадр; `spin` вращает, `walk` стримит, `orbit` облетает
-цель. `cave` ищет действительную подземную полость, `nod` попеременно смотрит
+цель. `ring` летит по кругу радиусом `--ring-radius` колонок вокруг старта со
+скоростью `--ring-speed` вокселей за кадр и пересекает границы колонок: так
+меряют рывки стриминга (p99, max и кадры дольше порога в `--bench-series`). `cave` ищет действительную подземную полость, `nod` попеременно смотрит
 на сцену/небо. `fly` использует реальные часы и диагностический прибор дыр;
 `free` зависит от пользователя. Они не подходят для парного bench comparator.
 В bench движущиеся источники шагают по номеру кадра; вне bench — по времени.

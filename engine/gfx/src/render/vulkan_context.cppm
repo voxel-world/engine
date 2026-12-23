@@ -12,6 +12,12 @@ using namespace ::vw::plat;
 
 export namespace vw::gfx {
 
+[[nodiscard]] constexpr auto compute_groups(
+    uint32 size, uint32 group
+) -> uint32 {
+    return (size + group - 1) / group;
+}
+
 class memory_blocks;
 
 struct queue_family_indices {
@@ -62,6 +68,10 @@ public:
         return counts_pipeline_statistics_;
     }
 
+    [[nodiscard]] auto labels_passes() const -> bool {
+        return labels_passes_;
+    }
+
 private:
     auto create_instance_() -> void;
     auto create_surface_() -> void;
@@ -81,6 +91,7 @@ private:
     std::unique_ptr<native_state> native_;
     queue_family_indices queue_families_;
     bool counts_pipeline_statistics_ = false;
+    bool labels_passes_              = false;
     bool counts_samples_exactly_     = false;
 
     std::vector<const char*> device_extensions_;

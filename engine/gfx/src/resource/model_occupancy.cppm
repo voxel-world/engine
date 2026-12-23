@@ -29,6 +29,12 @@ struct instance_corners {
     auto operator==(const instance_corners&) const -> bool = default;
 };
 
+struct model_volume_instance {
+    mat4f transform;
+    instance_corners corners;
+    uint32 tag = 0;
+};
+
 struct model_occupancy_stats {
     uint32 volumes    = 0;
     uint32 words_used = 0;

@@ -165,6 +165,7 @@ auto gbuffer::create_(
         vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled;
     constexpr vk::ImageAspectFlags aspect = vk::ImageAspectFlagBits::eColor;
 
+    extent_  = extent;
     albedo_  = make_render_target(*context_, extent, gbuffer_formats::albedo, usage, aspect);
     normal_  = make_render_target(*context_, extent, gbuffer_formats::normal, usage, aspect);
     shading_ = make_render_target(*context_, extent, gbuffer_formats::shading, usage, aspect);

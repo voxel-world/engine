@@ -49,15 +49,17 @@ constexpr auto entry_for(
             }};
 }
 
-const std::array<camera_entry, 9> camera_table{{
+const std::array<camera_entry, 11> camera_table{{
     entry_for<parked_rig>("parked"),
     entry_for<spin_rig>("spin"),
     entry_for<walk_rig>("walk"),
     entry_for<fly_rig>("fly"),
+    entry_for<ring_rig>("ring"),
     entry_for<orbit_rig>("orbit"),
     entry_for<cave_rig>("cave"),
     entry_for<rise_rig>("rise"),
     entry_for<nod_rig>("nod"),
+    entry_for<sway_rig>("sway"),
     entry_for<free_rig>("free"),
 }};
 
@@ -143,6 +145,25 @@ auto fly_rig::drive(
     auto& camera = stand().camera();
     camera.set_position({x, *height_, from.z});
     camera.set_rotation(hint.pitch, 90.0f);
+}
+
+auto ring_rig::drive(
+    const camera_hint& hint, float32
+) -> void {
+    const auto unit         = static_cast<float32>(stand().world_units_per_voxel());
+    const float32 radius    = stand().ring_radius_chunks() * static_cast<float32>(ecs::chunk::size);
+    const float32 travelled = static_cast<float32>(frame_) * stand().ring_voxels_per_frame();
+    const float32 angle     = radius > 0.0f ? travelled / radius : 0.0f;
+    const vec3f centre      = eye(stand(), hint);
+
+    auto& camera = stand().camera();
+    camera.set_position(
+        centre + (vec3f{std::cos(angle) * radius, lift_voxels, std::sin(angle) * radius} * unit)
+    );
+    camera.set_rotation(pitch, math::degrees(std::atan2(-std::sin(angle), std::cos(angle))));
+    if (stand().is_bench_ready()) {
+        ++frame_;
+    }
 }
 
 auto fly_rig::ground_ahead_(
@@ -323,6 +344,24 @@ auto nod_rig::drive(
     auto& camera = stand().camera();
     camera.set_position(risen_eye(stand(), hint, seconds_));
     camera.set_rotation(pitch, hint.yaw);
+}
+
+auto sway_rig::drive(
+    const camera_hint& hint, float32
+) -> void {
+    auto& camera = stand().camera();
+    camera.set_rotation(hint.pitch, hint.yaw);
+    const float32 along =
+        back_and_forth(static_cast<float32>(frame_) * voxels_per_frame, 2.0f * span_voxels) -
+        span_voxels;
+    const auto unit = static_cast<float32>(stand().world_units_per_voxel());
+    camera.set_position(
+        eye(stand(), hint) + (camera.get_right() * (along * unit)) -
+        (camera.get_forward() * (back_voxels * unit))
+    );
+    if (stand().is_bench_ready()) {
+        ++frame_;
+    }
 }
 
 auto free_rig::drive(

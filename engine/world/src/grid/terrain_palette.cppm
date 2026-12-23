@@ -24,11 +24,10 @@ inline constexpr auto ice        = color_span{color_ids::blue[6].value, 5};
 inline constexpr auto ore_gold   = color_span{color_ids::amber[6].value, 5};
 inline constexpr auto ore_iron   = color_span{color_ids::gray[10].value, 5};
 
-inline constexpr auto bedrock   = color_ids::gray[0];
-inline constexpr auto water     = color_ids::blue[4];
-inline constexpr auto crystal   = voxel{color_ids::blue[8], material_ids::glow};
-inline constexpr auto glowstone = voxel{color_ids::amber[8], material_ids::lamp};
-inline constexpr auto magma     = voxel{color_ids::red[8], material_ids::lamp};
-inline constexpr auto lava      = voxel{color_ids::red[8], material_ids::fire};
+inline constexpr auto bedrock = color_ids::gray[0];
+inline constexpr auto water   = color_ids::blue[4];
+inline constexpr auto crystal = voxel{color_ids::blue[8], material_ids::glow};
+inline constexpr auto magma   = voxel{color_ids::red[8], material_ids::lamp};
+inline constexpr auto lava    = voxel{color_ids::red[8], material_ids::lava};
 
 }  // namespace vw::ecs::terrain

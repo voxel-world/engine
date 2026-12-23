@@ -12,6 +12,7 @@ namespace vw::gfx {
 namespace {
 
 constexpr uint32 max_tuft_quads     = 2048;
+constexpr uint32 initial_chunks     = 64;
 constexpr uint32 initial_instances  = 1024;
 constexpr uint32 initial_quads      = 4096;
 constexpr uint32 initial_commands   = 64;
@@ -53,6 +54,7 @@ grass_renderer::grass_renderer(
     const target_formats& targets,
     const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage,
+    vk::DescriptorSetLayout view_layout,
     model_occupancy_buffer& model_volumes,
     const voxel_catalog& catalog
 )
@@ -81,6 +83,7 @@ grass_renderer::grass_renderer(
     );
 
     create_pipeline_(targets, layouts, fragment_stage);
+    create_cull_pipeline_(view_layout);
 
     std::vector<uint32> pattern;
     pattern.reserve(static_cast<std::size_t>(max_tuft_quads) * 6);
@@ -92,19 +95,23 @@ grass_renderer::grass_renderer(
     }
     indices_ = std::make_unique<index_buffer>(*context_, pattern);
 
-    std::array<vk::DescriptorSetLayout, frames_in_flight> set_layouts{};
-    set_layouts.fill(set_layout_);
+    std::array<vk::DescriptorSetLayout, frames_in_flight * 2> set_layouts{};
+    for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
+        set_layouts[frame * 2]       = set_layout_;
+        set_layouts[(frame * 2) + 1] = cull_set_layout_;
+    }
     const auto sets = vk_must(
         context_->get_device().allocateDescriptorSets({
             .descriptorPool     = descriptor_pool_,
-            .descriptorSetCount = frames_in_flight,
+            .descriptorSetCount = static_cast<uint32>(set_layouts.size()),
             .pSetLayouts        = set_layouts.data(),
         }),
         "allocate grass descriptor sets"
     );
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
-        frames_[frame].set = sets[frame];
-        ensure_frame_buffers_(frames_[frame], initial_instances, initial_commands);
+        frames_[frame].set      = sets[frame * 2];
+        frames_[frame].cull_set = sets[(frame * 2) + 1];
+        ensure_frame_buffers_(frames_[frame], initial_chunks, initial_instances, initial_commands);
     }
 }
 
@@ -114,7 +121,13 @@ grass_renderer::~grass_renderer() {
         if (frame.set != nullptr) {
             static_cast<void>(device.freeDescriptorSets(descriptor_pool_, frame.set));
         }
+        if (frame.cull_set != nullptr) {
+            static_cast<void>(device.freeDescriptorSets(descriptor_pool_, frame.cull_set));
+        }
     }
+    device.destroyPipeline(cull_pipeline_);
+    device.destroyPipelineLayout(cull_pipeline_layout_);
+    device.destroyDescriptorSetLayout(cull_set_layout_);
     device.destroyPipeline(pipeline_);
     device.destroyPipelineLayout(pipeline_layout_);
     device.destroyDescriptorSetLayout(set_layout_);
@@ -125,14 +138,8 @@ auto grass_renderer::create_pipeline_(
     const lit_pass_layouts& layouts,
     const vk::PipelineShaderStageCreateInfo& fragment_stage
 ) -> void {
-    const std::array<vk::DescriptorSetLayout, 7> set_layouts{
-        layouts.uniform,
-        set_layout_,
-        layouts.vacant,
-        layouts.lights,
-        layouts.palette,
-        layouts.occupancy,
-        layouts.light_cache
+    const std::array<vk::DescriptorSetLayout, 4> set_layouts{
+        layouts.uniform, set_layout_, layouts.palette, layouts.occupancy
     };
     const vk::PushConstantRange push_range{
         .stageFlags = vk::ShaderStageFlagBits::eVertex,
@@ -207,30 +214,96 @@ auto grass_renderer::create_pipeline_(
     );
 }
 
-auto grass_renderer::ensure_frame_buffers_(
-    frame_buffers& buffers, uint32 instances, uint32 commands
+auto grass_renderer::create_cull_pipeline_(
+    vk::DescriptorSetLayout view_layout
 ) -> void {
+    cull_shader_ =
+        std::make_unique<shader>(*context_, "shaders/grass_cull.comp.spv", shader_type::COMPUTE);
+
+    std::array<vk::DescriptorSetLayoutBinding, 4> bindings{};
+    for (uint32 i = 0; i < bindings.size(); ++i) {
+        bindings[i] = {
+            .binding         = i,
+            .descriptorType  = vk::DescriptorType::eStorageBuffer,
+            .descriptorCount = 1,
+            .stageFlags      = vk::ShaderStageFlagBits::eCompute,
+        };
+    }
+    cull_set_layout_ = vk_must(
+        context_->get_device().createDescriptorSetLayout({
+            .bindingCount = static_cast<uint32>(bindings.size()),
+            .pBindings    = bindings.data(),
+        }),
+        "create grass cull descriptor set layout"
+    );
+
+    const std::array set_layouts{view_layout, cull_set_layout_};
+    const vk::PushConstantRange push_range{
+        .stageFlags = vk::ShaderStageFlagBits::eCompute,
+        .offset     = 0,
+        .size       = sizeof(uint32),
+    };
+    cull_pipeline_layout_ = vk_must(
+        context_->get_device().createPipelineLayout({
+            .setLayoutCount         = static_cast<uint32>(set_layouts.size()),
+            .pSetLayouts            = set_layouts.data(),
+            .pushConstantRangeCount = 1,
+            .pPushConstantRanges    = &push_range,
+        }),
+        "create grass cull pipeline layout"
+    );
+    cull_pipeline_ = vk_must(
+        context_->get_device().createComputePipeline(
+            nullptr,
+            {
+                .stage  = cull_shader_->get_stage_info(),
+                .layout = cull_pipeline_layout_,
+            }
+        ),
+        "create grass cull pipeline"
+    );
+}
+
+auto grass_renderer::ensure_frame_buffers_(
+    frame_buffers& buffers, uint32 chunks, uint32 instances, uint32 commands
+) -> void {
+    const auto grown = [](uint32 held, uint32 initial, uint32 wanted) -> uint32 {
+        uint32 capacity = std::max(held, initial);
+        while (capacity < wanted) {
+            capacity *= 2;
+        }
+        return capacity;
+    };
+
     bool rebound = false;
 
     if (commands > buffers.command_capacity) {
-        uint32 capacity = std::max(buffers.command_capacity, initial_commands);
-        while (capacity < commands) {
-            capacity *= 2;
-        }
-        buffers.commands = std::make_unique<storage_buffer>(
-            *context_,
-            static_cast<vk::DeviceSize>(capacity) * sizeof(vk::DrawIndexedIndirectCommand),
-            vk::BufferUsageFlagBits::eIndirectBuffer
+        const uint32 capacity = grown(buffers.command_capacity, initial_commands, commands);
+        const auto bytes =
+            static_cast<vk::DeviceSize>(capacity) * sizeof(vk::DrawIndexedIndirectCommand);
+        buffers.staged_commands = std::make_unique<storage_buffer>(*context_, bytes);
+        buffers.commands        = std::make_unique<device_storage_buffer>(
+            *context_, bytes, vk::BufferUsageFlagBits::eIndirectBuffer
+        );
+        buffers.command_chunks = std::make_unique<storage_buffer>(
+            *context_, static_cast<vk::DeviceSize>(capacity) * sizeof(uint32)
         );
         buffers.command_capacity = capacity;
+        rebound                  = true;
+    }
+
+    if (chunks > buffers.chunk_capacity) {
+        const uint32 capacity = grown(buffers.chunk_capacity, initial_chunks, chunks);
+        buffers.chunks        = std::make_unique<storage_buffer>(
+            *context_, static_cast<vk::DeviceSize>(capacity) * sizeof(grass_cull_chunk)
+        );
+        buffers.chunk_capacity = capacity;
+        rebound                = true;
     }
 
     if (instances > buffers.instance_capacity) {
-        uint32 capacity = std::max(buffers.instance_capacity, initial_instances);
-        while (capacity < instances) {
-            capacity *= 2;
-        }
-        buffers.instances = std::make_unique<storage_buffer>(
+        const uint32 capacity = grown(buffers.instance_capacity, initial_instances, instances);
+        buffers.instances     = std::make_unique<storage_buffer>(
             *context_, static_cast<vk::DeviceSize>(capacity) * sizeof(grass_instance)
         );
         buffers.instance_capacity = capacity;
@@ -239,11 +312,8 @@ auto grass_renderer::ensure_frame_buffers_(
 
     const auto wanted_quads = static_cast<uint32>(quads_.size());
     if (buffers.quads == nullptr || wanted_quads > buffers.quad_capacity) {
-        uint32 capacity = std::max(buffers.quad_capacity, initial_quads);
-        while (capacity < wanted_quads) {
-            capacity *= 2;
-        }
-        buffers.quads = std::make_unique<storage_buffer>(
+        const uint32 capacity = grown(buffers.quad_capacity, initial_quads, wanted_quads);
+        buffers.quads         = std::make_unique<storage_buffer>(
             *context_, static_cast<vk::DeviceSize>(capacity) * sizeof(quad)
         );
         buffers.quad_capacity = capacity;
@@ -260,22 +330,33 @@ auto grass_renderer::ensure_frame_buffers_(
         return;
     }
 
-    const std::array infos{
-        vk::DescriptorBufferInfo{
-            .buffer = buffers.instances->get_buffer(), .offset = 0, .range = vk::WholeSize
-        },
-        vk::DescriptorBufferInfo{
-            .buffer = buffers.quads->get_buffer(), .offset = 0, .range = vk::WholeSize
-        },
+    const auto whole = [](const buffer& held) -> vk::DescriptorBufferInfo {
+        return {.buffer = held.get_buffer(), .offset = 0, .range = vk::WholeSize};
     };
-    std::array<vk::WriteDescriptorSet, 2> writes{};
-    for (uint32 i = 0; i < writes.size(); ++i) {
+    const std::array drawn{whole(*buffers.instances), whole(*buffers.quads)};
+    const std::array culled{
+        whole(*buffers.chunks),
+        whole(*buffers.command_chunks),
+        whole(*buffers.staged_commands),
+        whole(*buffers.commands),
+    };
+    std::array<vk::WriteDescriptorSet, drawn.size() + culled.size()> writes{};
+    for (uint32 i = 0; i < drawn.size(); ++i) {
         writes[i] = {
             .dstSet          = buffers.set,
             .dstBinding      = i,
             .descriptorCount = 1,
             .descriptorType  = vk::DescriptorType::eStorageBuffer,
-            .pBufferInfo     = &infos[i],
+            .pBufferInfo     = &drawn[i],
+        };
+    }
+    for (uint32 i = 0; i < culled.size(); ++i) {
+        writes[drawn.size() + i] = {
+            .dstSet          = buffers.cull_set,
+            .dstBinding      = i,
+            .descriptorCount = 1,
+            .descriptorType  = vk::DescriptorType::eStorageBuffer,
+            .pBufferInfo     = &culled[i],
         };
     }
     context_->get_device().updateDescriptorSets(writes, nullptr);
@@ -370,6 +451,15 @@ auto grass_renderer::refresh_chunk_(
     std::ranges::sort(fresh_instances_, {}, &std::pair<uint16, grass_instance>::first);
     entry.instances.assign(fresh_instances_.begin(), fresh_instances_.end());
 
+    constexpr float32 never = std::numeric_limits<float32>::max();
+    entry.lowest            = vec3f{never, never, never};
+    entry.highest           = vec3f{-never, -never, -never};
+    for (const auto& [mesh, instance] : entry.instances) {
+        const vec3f at{instance.place.x, instance.place.y, instance.place.z};
+        entry.lowest  = math::min(entry.lowest, at);
+        entry.highest = math::max(entry.highest, at);
+    }
+
     entry.revision      = cover.revision();
     entry.look_revision = cover.look_revision();
     return true;
@@ -397,6 +487,11 @@ auto grass_renderer::prepare(
     const float32 col_units = static_cast<float32>(column_side) * vs;
     const float32 fade_end  = static_cast<float32>(settings.radius_columns) * col_units;
     const float32 fade_from = fade_end * std::clamp(settings.fade_share, 0.0F, 0.99F);
+    const float32 tuft_rise = vs * static_cast<float32>(ecs::grass_tuft_max_height) /
+        static_cast<float32>(ecs::grass_tuft_footprint);
+    const float32 tuft_side = (vs * 0.5F) + std::abs(wind.grass_bend);
+    const vec3f tuft_below{tuft_side, 0.0F, tuft_side};
+    const vec3f tuft_above{tuft_side, tuft_rise, tuft_side};
 
     const vec3f eye = camera.get_position();
     const int32 ex  = floor_div(eye.x, col_units);
@@ -451,12 +546,14 @@ auto grass_renderer::prepare(
                 }
                 entry.seen = frame_number_;
 
-                const vec3f low{x0, static_cast<float32>(cy * column_side) * vs, z0};
-                const spatial::aabb bounds{low, low + vec3f{col_units, col_units + vs, col_units}};
+                if (entry.instances.empty()) {
+                    continue;
+                }
+                const spatial::aabb bounds{entry.lowest - tuft_below, entry.highest + tuft_above};
                 if (!camera.get_frustum().intersects(bounds)) {
                     continue;
                 }
-                visible.push_back(&entry);
+                visible.push_back({.grass = &entry, .bounds = bounds});
             }
         }
     }
@@ -464,45 +561,66 @@ auto grass_renderer::prepare(
     tufts_.reset();
     std::erase_if(chunks_, [this](const auto& item) { return item.second.seen != frame_number_; });
 
-    mesh_counts_.assign(meshes_.size(), 0);
     uint32 total = 0;
-    for (const chunk_grass* entry : visible) {
-        for (const auto& [mesh, instance] : entry->instances) {
-            ++mesh_counts_[mesh];
-            ++total;
-        }
+    for (const visible_chunk& chunk : visible) {
+        total += static_cast<uint32>(chunk.grass->instances.size());
     }
 
-    auto& cursor = cursor_;
-    cursor.assign(meshes_.size(), 0);
-    uint32 running = 0;
-    for (uint32 m = 0; m < meshes_.size(); ++m) {
-        cursor[m]             = running;
-        const tuft_mesh& tuft = meshes_[m];
-        if (mesh_counts_[m] > 0 && tuft.quad_count > 0) {
-            commands_.push_back({
-                .indexCount    = tuft.quad_count * 6,
-                .instanceCount = mesh_counts_[m],
-                .firstIndex    = 0,
-                .vertexOffset  = static_cast<int32>(tuft.quad_offset * 4),
-                .firstInstance = running,
-            });
-        }
-        running += mesh_counts_[m];
-    }
-
+    chunk_records_.clear();
+    command_chunks_.clear();
     auto& buffers = frames_[frame];
-    ensure_frame_buffers_(buffers, std::max(total, 1U), static_cast<uint32>(commands_.size()));
-    buffers.commands->copy_from(
+    ensure_frame_buffers_(buffers, 1, std::max(total, 1U), 1);
+    auto* instances = static_cast<grass_instance*>(buffers.instances->map());
+    uint32 written  = 0;
+    for (const visible_chunk& chunk : visible) {
+        const auto chunk_index = static_cast<uint32>(chunk_records_.size());
+        const auto first_draw  = commands_.size();
+        uint32 last_mesh       = std::numeric_limits<uint32>::max();
+        for (const auto& [mesh, instance] : chunk.grass->instances) {
+            const tuft_mesh& tuft = meshes_[mesh];
+            if (tuft.quad_count == 0) {
+                continue;
+            }
+            if (mesh != last_mesh) {
+                last_mesh = mesh;
+                commands_.push_back({
+                    .indexCount    = tuft.quad_count * 6,
+                    .instanceCount = 0,
+                    .firstIndex    = 0,
+                    .vertexOffset  = static_cast<int32>(tuft.quad_offset * 4),
+                    .firstInstance = written,
+                });
+                command_chunks_.push_back(chunk_index);
+            }
+            ++commands_.back().instanceCount;
+            instances[written++] = instance;
+        }
+        if (commands_.size() == first_draw) {
+            continue;
+        }
+        const vec3f low  = chunk.bounds.min;
+        const vec3f high = chunk.bounds.max;
+        chunk_records_.push_back({
+            .low  = vec4f{low.x, low.y, low.z, 0.0F},
+            .high = vec4f{high.x, high.y, high.z, 0.0F},
+        });
+    }
+
+    ensure_frame_buffers_(
+        buffers,
+        std::max(static_cast<uint32>(chunk_records_.size()), 1U),
+        std::max(total, 1U),
+        std::max(static_cast<uint32>(commands_.size()), 1U)
+    );
+    buffers.staged_commands->copy_from(
         commands_.data(), commands_.size() * sizeof(vk::DrawIndexedIndirectCommand)
     );
-
-    auto* out = static_cast<grass_instance*>(buffers.instances->map());
-    for (const chunk_grass* entry : visible) {
-        for (const auto& [mesh, instance] : entry->instances) {
-            out[cursor[mesh]++] = instance;
-        }
-    }
+    buffers.command_chunks->copy_from(
+        command_chunks_.data(), command_chunks_.size() * sizeof(uint32)
+    );
+    buffers.chunks->copy_from(
+        chunk_records_.data(), chunk_records_.size() * sizeof(grass_cull_chunk)
+    );
 
     const vec2f dir   = wind.direction;
     const float32 len = std::max(std::sqrt((dir.x * dir.x) + (dir.y * dir.y)), 0.0001F);
@@ -519,10 +637,27 @@ auto grass_renderer::prepare(
         wind.speed
     };
 
-    stats_.instances = total;
+    stats_.instances = written;
     stats_.meshes    = static_cast<uint32>(meshes_.size());
     stats_.draws     = static_cast<uint32>(commands_.size());
-    stats_.chunks    = static_cast<uint32>(visible.size());
+    stats_.chunks    = static_cast<uint32>(chunk_records_.size());
+}
+
+auto grass_renderer::cull(
+    vk::CommandBuffer cmd, uint32 frame, vk::DescriptorSet view
+) -> void {
+    if (commands_.empty()) {
+        return;
+    }
+
+    const auto count = static_cast<uint32>(commands_.size());
+    cmd.bindPipeline(vk::PipelineBindPoint::eCompute, cull_pipeline_);
+    const std::array bound{view, frames_[frame].cull_set};
+    cmd.bindDescriptorSets(
+        vk::PipelineBindPoint::eCompute, cull_pipeline_layout_, 0, bound, nullptr
+    );
+    cmd.pushConstants<uint32>(cull_pipeline_layout_, vk::ShaderStageFlagBits::eCompute, 0, count);
+    cmd.dispatch((count + 63) / 64, 1, 1);
 }
 
 auto grass_renderer::draw(
@@ -533,15 +668,7 @@ auto grass_renderer::draw(
     }
 
     cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_);
-    const std::array bound{
-        sets.uniform,
-        frames_[frame].set,
-        sets.vacant,
-        sets.lights,
-        sets.palette,
-        sets.occupancy,
-        sets.light_cache
-    };
+    const std::array bound{sets.uniform, frames_[frame].set, sets.palette, sets.occupancy};
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_, 0, bound, nullptr);
     cmd.pushConstants(
         pipeline_layout_, vk::ShaderStageFlagBits::eVertex, 0, sizeof(grass_push_constants), &push_

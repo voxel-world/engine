@@ -869,9 +869,10 @@ TEST_CASE(
 TEST_CASE(
     "custom catalog voxel ids survive a voxm round trip", "[serial][catalog]"
 ) {
-    const auto colors = std::array{color_def{color_id{200}, "custom.color", vw::colors::red_6}};
-    const auto materials =
-        std::array{material_def{.id = material_id{201}, .name = "custom.material", .emission = 7}};
+    const auto colors    = std::array{color_def{color_id{200}, "custom.color", vw::colors::red_6}};
+    const auto materials = std::array{
+        material_def{.id = material_id{201}, .name = "custom.material", .light_range = 7}
+    };
     const voxel_catalog catalog{colors, materials};
     auto source = vw::content::model_draft::create(vec3i{2, 1, 1});
     const voxel expected{color_id{200}, material_id{201}};

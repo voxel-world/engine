@@ -17,16 +17,6 @@ namespace {
 constexpr float32 day_length_seconds = 300.0f;
 constexpr uint64 arena_seed          = 0x5EED0A2E4AULL;
 
-auto player_shadow() -> ecs::blob_shadow_component {
-    return ecs::blob_shadow_component{
-        .radius   = 10.0F,
-        .fall     = 48.0F,
-        .strength = 0.6F,
-        .anchor   = {0.0F, -0.5F, 0.0F},
-        .height   = 28.0F,
-    };
-}
-
 }  // namespace
 
 arena_app::arena_app(
@@ -158,7 +148,6 @@ arena_app::arena_app(
         }
     );
     world.system<game::outfit_system>().grant(session_->body());
-    world.modify(session_->body()).with(player_shadow());
     register_debug_panels(get_engine(), session_->body(), session_->camera(), day_night_);
 
     const float32 draw_reach = static_cast<float32>(ecs::default_view_distance) *
@@ -202,12 +191,10 @@ auto arena_app::forward_input_() -> void {
         }
         return true;
     });
-    window.sub<plat::key_release_event>(
-        [&mapper](const plat::key_release_event& event) -> bool {
-            mapper.key(event.key, false);
-            return false;
-        }
-    );
+    window.sub<plat::key_release_event>([&mapper](const plat::key_release_event& event) -> bool {
+        mapper.key(event.key, false);
+        return false;
+    });
     window.sub<plat::mouse_move_event>(
         [this, &mapper](const plat::mouse_move_event& event) -> bool {
             ui_pointer_       = {static_cast<float32>(event.x), static_cast<float32>(event.y)};
@@ -296,7 +283,6 @@ auto arena_app::staff_ground_() -> void {
     const auto skeleton = fighters.spawn_at(
         archer ? game::skeleton_archer_recipe : game::skeleton_recipe, post, 1.0f
     );
-    world.modify(skeleton).with(player_shadow());
     brains.grant(
         skeleton, {.behavior = archer ? game::brain_behavior::ranged : game::brain_behavior::melee}
     );
@@ -337,6 +323,9 @@ struct prop_spot final {
 };
 
 constexpr std::string_view chest_prefab = "p_chest";
+constexpr std::string_view torch_prefab = "p_torch";
+constexpr float32 torch_range           = 12.0f;
+constexpr vec3f torch_flame{0.0f, 30.0f, 0.0f};
 
 constexpr std::array<prop_spot, 2> prop_spots{{
     {.prefab = "p_chest", .child = "lid", .aside = -40.0f, .ahead = 40.0f},
@@ -360,7 +349,6 @@ auto arena_app::spawn_allies_() -> void {
         const vec2f post = posts[index];
         const auto ally  = fighters.spawn_at({}, post, 1.0f);
         world.system<game::outfit_system>().grant(ally);
-        world.modify(ally).with(player_shadow());
         fighters.become(ally, ally_class(world, index).kind);
         auto& brains               = world.system<game::brain_system>();
         game::brain_profile mind   = ally_class(world, index).brain;
@@ -803,6 +791,10 @@ auto arena_app::load_assets() -> game::item_catalog {
             vw::content::asset_ref{std::format("prefabs/{}.vox", prop.prefab)}
         );
     }
+    assets_.load_prefab(
+        std::string{torch_prefab},
+        vw::content::asset_ref{std::format("prefabs/{}.vox", torch_prefab)}
+    );
     ui_shapes_.clear();
     for (const game::item_template& kind : items.kinds()) {
         ui_shapes_.push_back(client::shape_showcase(assets_, kind.looks.showcase));
@@ -834,6 +826,19 @@ auto arena_app::place_props_() -> void {
         if (!prop.child.empty()) {
             world.system<ecs::hierarchy_system>().set_parent(node(prop.prefab, prop.child), made);
         }
+    }
+    for (const vec2f at : ground_->torch_posts()) {
+        const auto torch =
+            world.create()
+                .with<ecs::hierarchy_component>()
+                .with<ecs::transform_component>()
+                .with<ecs::spatial_component>()
+                .with<ecs::light_component>()
+                .get_entity();
+        ecs::apply_node(world, torch, assets_.get_entity(torch_prefab, "root"), assets_.library());
+        world.edit<ecs::light_component>(torch) = {.range = torch_range, .offset = torch_flame};
+        world.edit<ecs::transform_component>(torch).set_position({at.x, 500.0f, at.y});
+        world.system<game::surface_placement_system>().place_fixture(torch, at, 1.0f);
     }
     place_chest_();
     props_placed_ = true;
@@ -1011,9 +1016,12 @@ auto arena_app::aim_shot_() -> void {
 auto arena_app::tick_shot_() -> void {
     constexpr log::log_category lc{"arena"};
 
-    auto& renderer = get_engine().get_renderer();
-    if (!model_memory_scene_ready() || renderer.has_pending_meshes() ||
-        renderer.get_stats().light_cache.waiting > 0) {
+    auto& renderer     = get_engine().get_renderer();
+    const auto backlog = renderer.get_mesh_backlog();
+    const bool meshing =
+        !backlog.waiting.empty() || !backlog.meshing.empty() || !backlog.writing.empty();
+    if (!model_memory_scene_ready() || renderer.has_pending_meshes() || meshing ||
+        !get_engine().get_world().system<ecs::world_grid_system>().light_settled()) {
         shot_frames_ = 0;
         return;
     }

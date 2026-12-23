@@ -36,11 +36,16 @@ public:
         return voxels_per_cell_;
     }
 
+    [[nodiscard]] auto executor() const -> task_executor& {
+        return *jobs_;
+    }
+
 private:
     auto generate_(vec2i coord) -> void;
     auto record_column_(uint64 elapsed_ns, uint64 chunks) -> void;
 
     std::unique_ptr<terrain_generator> generator_;
+    task_executor* jobs_;
     task_group<vec2i> generation_jobs_;
     int32 voxels_per_cell_ = 1;
     std::queue<std::unique_ptr<terrain_column_draft>> completed_queue_;

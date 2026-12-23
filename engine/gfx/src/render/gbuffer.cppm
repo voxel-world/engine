@@ -66,6 +66,9 @@ public:
     [[nodiscard]] auto motion() const -> const render_target& {
         return motion_;
     }
+    [[nodiscard]] auto extent() const -> vk::Extent2D {
+        return extent_;
+    }
 
     [[nodiscard]] static auto targets(vk::Format depth) -> target_formats;
 
@@ -78,6 +81,7 @@ private:
     render_target normal_;
     render_target shading_;
     render_target motion_;
+    vk::Extent2D extent_{};
 };
 
 }  // namespace vw::gfx

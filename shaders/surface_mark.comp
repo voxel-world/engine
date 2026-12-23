@@ -1,0 +1,35 @@
+#version 460 core
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+#include "frame_uniform.glsl"
+#include "gbuffer.glsl"
+
+#define OCCUPANCY_SET 2
+#include "occupancy.glsl"
+#include "voxel_ray_zone.glsl"
+
+#define SURFACE_LIGHT_CLAIMS
+#include "surface_light.glsl"
+
+void main() {
+    uint turn   = push.extent.z * 7u;
+    ivec2 pixel = (ivec2(gl_GlobalInvocationID.xy) * 4) + ivec2(turn & 3u, (turn >> 2u) & 3u);
+    if (any(greaterThanEqual(uvec2(pixel), push.extent.xy))) {
+        return;
+    }
+    RaySurface surface = raySurfaceAt(pixel);
+    if (!surface.present || detailFade(surface.viewDepth) <= 0.0 ||
+        !surfaceLitAt(surface.voxels + baseVoxels())) {
+        return;
+    }
+    SurfacePatch patchAt = surfacePatchOf(surfaceRested(surface));
+    for (int tap = 0; tap < 9; ++tap) {
+        SurfacePlace place = surfaceTap(patchAt, tap);
+        if (tap == 4) {
+            surfaceClaimHost(place, (surface.rayFlags & RAY_SWAYS) != 0u);
+        } else if (!surfaceSolid(place.cell)) {
+            surfaceClaim(place, true);
+        }
+    }
+}

@@ -16,7 +16,7 @@ struct PaletteEntry {
     vec4 color;
 };
 
-layout(set = 4, binding = 0, std430) readonly buffer PaletteBuffer {
+layout(set = 2, binding = 0, std430) readonly buffer PaletteBuffer {
     PaletteEntry palette[];
 };
 
@@ -38,7 +38,6 @@ const vec3 NORMALS[6] = vec3[6](
     vec3( 0,  0, -1)
 );
 
-const uint FLAT_ONLY  = 1u << 8u;
 const uint FACE_SHIFT = 9u;
 
 const vec3 FACE_VERTS[6][4] = vec3[6][4](
@@ -68,7 +67,7 @@ void main() {
     fragInstanceLight = vec4(0.0, 0.0, NO_CORNER_SHADING, 0.0);
     fragColor         = palette[uint(shown.look.x)].color.rgb;
     fragGlow          = shown.look.y;
-    fragConvexMask    = FLAT_ONLY | (face << FACE_SHIFT);
+    fragConvexMask    = face << FACE_SHIFT;
 
     fragClipNow    = ubo.proj * ubo.view * worldPos;
     fragClipBefore = ubo.previous_view_projection * worldBefore;

@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import :grid.cover_layer;
+import :light.field;
 
 export namespace vw::content {
 
@@ -80,6 +81,21 @@ public:
     auto set_cover_payload(cover_layer payload) -> void;
     [[nodiscard]] auto clone_terrain() const -> chunk_volume;
 
+    auto set_light(
+        light_field sky
+    ) -> void {
+        light_ = std::make_unique<light_field>(std::move(sky));
+    }
+    [[nodiscard]] auto is_lit() const -> bool {
+        return light_ != nullptr;
+    }
+    [[nodiscard]] auto light() -> light_field* {
+        return light_.get();
+    }
+    [[nodiscard]] auto light() const -> const light_field* {
+        return light_.get();
+    }
+
 private:
     chunk_volume(const chunk_volume& other, std::nullptr_t);
     model voxels_;
@@ -87,6 +103,7 @@ private:
     cover_layer cover_payload_;
     std::shared_ptr<model_boundary> boundary_;
     uint64 boundary_revision_ = 0;
+    std::unique_ptr<light_field> light_;
 };
 
 }  // namespace vw::content

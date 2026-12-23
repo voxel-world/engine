@@ -817,6 +817,33 @@ auto combined_buffer_pool::rewrite_swapped_(
     );
 }
 
+auto combined_buffer_pool::collect_model_volumes(
+    const world_type& world, std::vector<model_volume_instance>& out
+) const -> void {
+    out.clear();
+    const auto& holders = entity_buffer_infos_.entities();
+    const auto* infos   = entity_buffer_infos_.data();
+    for (std::size_t i = 0; i < holders.size(); ++i) {
+        const entity_buffer_info& info = infos[i];
+        if (!info.corners.has_volume()) {
+            continue;
+        }
+        const entity ent   = holders[i];
+        const auto* shown  = world.try_get<model_component>(ent);
+        const auto* bounds = world.try_get<model_bounds_component>(ent);
+        if (shown == nullptr || bounds == nullptr || !bounds->valid) {
+            continue;
+        }
+        out.push_back(
+            model_volume_instance{
+                .transform = model_matrix(shown_matrix_of(world, ent), *shown),
+                .corners   = info.corners,
+                .tag       = ent.index + 1,
+            }
+        );
+    }
+}
+
 auto combined_buffer_pool::get_stats() const -> const combined_buffer_pool_stats& {
     stats_.quad_load_min     = 0.0f;
     stats_.quad_load_max     = 0.0f;

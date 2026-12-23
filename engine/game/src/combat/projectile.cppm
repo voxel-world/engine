@@ -73,6 +73,7 @@ struct projectile_component final {
     vec3f velocity{0.0f, 0.0f, 0.0f};
     vec3f held_at{0.0f, 0.0f, 0.0f};
     vec3f held_heading{0.0f, 0.0f, 1.0f};
+    vec3f held_side{1.0f, 0.0f, 0.0f};
     strike_weight weight;
     std::optional<uint32> leaves;
     float32 keep_in_ground = 0.0f;

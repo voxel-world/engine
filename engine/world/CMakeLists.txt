@@ -8,7 +8,6 @@ target_sources(vw_world_content
             src/grid/cover_layer.cppm
             src/grid/chunk_links.cppm
             src/grid/model_lod.cppm
-            src/light/light_channel.cppm
             src/light/light_field.cppm
             src/content/serial.cppm
             src/content/version.cppm
@@ -24,6 +23,7 @@ target_sources(vw_world_content
         src/grid/chunk_volume.cpp
         src/grid/cover_layer.cpp
         src/grid/chunk_links.cpp
+        src/light/light_field.cpp
         src/content/serial.cpp
         src/content/voxm.cpp
         src/content/voxf.cpp
@@ -75,6 +75,7 @@ target_sources(vw_world
             src/components/world_view_component.cppm
             src/light/light.cppm
             src/light/light_column.cppm
+            src/light/light_bake.cppm
             src/spatial/spatial.cppm
             src/spatial/collision_catalog.cppm
             src/grid/terrain.cppm
@@ -106,7 +107,6 @@ target_sources(vw_world
             src/systems/hierarchy_system.cppm
             src/systems/transform_system.cppm
             src/systems/model_system.cppm
-            src/systems/light_system.cppm
             src/systems/spatial_system.cppm
             src/systems/physics_system.cppm
             src/systems/socket_system.cppm
@@ -137,7 +137,8 @@ target_sources(vw_world
         src/tick_events/tick_events.cpp
         src/scene/scene_codecs.cpp
         src/scene/scene_serial.cpp
-        src/light/light.cpp
+        src/light/light_column.cpp
+        src/light/light_bake.cpp
         src/grid/terrain.cpp
         src/grid/plants_gen.cpp
         src/grid/region_map.cpp
@@ -160,7 +161,6 @@ target_sources(vw_world
         src/systems/structure_system.cpp
         src/systems/animation_system.cpp
         src/systems/hierarchy_system.cpp
-        src/systems/light_system.cpp
         src/systems/model_system.cpp
         src/systems/physics_system.cpp
         src/systems/socket_system.cpp

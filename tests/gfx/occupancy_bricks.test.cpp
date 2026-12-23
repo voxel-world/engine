@@ -75,3 +75,48 @@ TEST_CASE(
         }
     }
 }
+
+TEST_CASE(
+    "a grown brick bit says whether its cell or a cell next to it holds anything", "[occupancy]"
+) {
+    auto sparse = std::make_unique<vw::content::voxel_occupancy>();
+    for (const vec3i voxel :
+         {vec3i{0, 0, 0}, vec3i{17, 30, 45}, vec3i{63, 40, 8}, vec3i{33, 63, 63}}) {
+        sparse->set_row(voxel.y, voxel.z, uint64{1} << voxel.x);
+    }
+    const auto dense = std::make_unique<vw::content::voxel_occupancy>(scattered());
+
+    for (const auto* solid : {sparse.get(), dense.get()}) {
+        for (const int32 level : {0, 2}) {
+            std::vector<uint8> bricks(vw::content::occupancy_brick_count(level));
+            vw::content::pack_grown_occupancy_bricks(*solid, level, bricks);
+
+            const int32 cells  = side >> level;
+            const int32 across = cells / 2;
+            for (int32 z = 0; z < cells; ++z) {
+                for (int32 y = 0; y < cells; ++y) {
+                    for (int32 x = 0; x < cells; ++x) {
+                        bool near = false;
+                        for (int32 dz = -1; dz <= 1; ++dz) {
+                            for (int32 dy = -1; dy <= 1; ++dy) {
+                                for (int32 dx = -1; dx <= 1; ++dx) {
+                                    const vec3i next{x + dx, y + dy, z + dz};
+                                    const bool inside = next.x >= 0 && next.y >= 0 && next.z >= 0 &&
+                                        next.x < cells && next.y < cells && next.z < cells;
+                                    near = near || (inside && any_in(*solid, next, level));
+                                }
+                            }
+                        }
+                        const auto brick = static_cast<std::size_t>(
+                            (x / 2) + (across * ((y / 2) + (across * (z / 2))))
+                        );
+                        const bool packed =
+                            ((bricks[brick] >> gfx::occupancy_brick_bit({x, y, z})) & 1U) != 0;
+
+                        REQUIRE(packed == near);
+                    }
+                }
+            }
+        }
+    }
+}

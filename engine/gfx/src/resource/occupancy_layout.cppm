@@ -11,7 +11,7 @@ struct occupancy_clipmap_layout {
     static constexpr int32 chunk_voxels = 64;
     static constexpr int32 chunk_shift  = 6;
     static constexpr std::array<vec3i, level_count> window_chunks_at{{
-        {16, 8, 16},
+        {16, 16, 16},
         {16, 16, 16},
         {16, 16, 16},
     }};
@@ -68,7 +68,7 @@ struct occupancy_clipmap_layout {
             std::has_single_bit(static_cast<uint32>(extent.z));
     }
 
-    static constexpr int32 valid_bit_count  = 2048 + 4096 + 4096;
+    static constexpr int32 valid_bit_count  = 4096 + 4096 + 4096;
     static constexpr int32 valid_word_count = valid_bit_count / 32;
 };
 
@@ -168,11 +168,7 @@ template <typename BrickAt>
             origin.y + (direction.y * travelled),
             origin.z + (direction.z * travelled),
         };
-        const vec3i local{
-            static_cast<int32>(std::floor(at.x)),
-            static_cast<int32>(std::floor(at.y)),
-            static_cast<int32>(std::floor(at.z)),
-        };
+        const vec3i local = math::floor_to_int(at);
         const vec3i position{
             base_voxel.x + local.x, base_voxel.y + local.y, base_voxel.z + local.z
         };
@@ -254,7 +250,7 @@ inline constexpr float32 voxel_ray_lift_growth = 2.0e-4F;
 inline constexpr float32 voxel_ray_snap        = 0.04F;
 inline constexpr float32 voxel_ray_axial       = 0.999F;
 inline constexpr float32 voxel_ray_sway_skip   = 1.5F;
-inline constexpr vec3f voxel_ray_reach{416.0F, 224.0F, 416.0F};
+inline constexpr vec3f voxel_ray_reach{416.0F, 480.0F, 416.0F};
 inline constexpr vec3f voxel_ray_fade{32.0F, 16.0F, 32.0F};
 
 struct voxel_ray {
@@ -294,42 +290,6 @@ struct voxel_ray {
         zone *= std::clamp((voxel_ray_reach[axis] - apart) / voxel_ray_fade[axis], 0.0F, 1.0F);
     }
     return zone;
-}
-
-[[nodiscard]] inline auto voxel_ray_turned(
-    const vec3f& axis, const vec3f& local
-) -> vec3f {
-    const vec3f helper =
-        std::abs(axis.y) < 0.99F ? vec3f{0.0F, 1.0F, 0.0F} : vec3f{1.0F, 0.0F, 0.0F};
-    const vec3f across = math::normalize(math::cross(helper, axis));
-    const vec3f upward = math::cross(axis, across);
-    return vec3f{
-        (across.x * local.x) + (upward.x * local.y) + (axis.x * local.z),
-        (across.y * local.x) + (upward.y * local.y) + (axis.y * local.z),
-        (across.z * local.x) + (upward.z * local.y) + (axis.z * local.z),
-    };
-}
-
-inline constexpr float32 voxel_ray_tau = 6.28318530718F;
-
-[[nodiscard]] inline auto disc_direction(
-    const vec3f& axis, float32 cos_radius, vec2f xi
-) -> vec3f {
-    const float32 cos_theta = 1.0F - (xi.x * (1.0F - cos_radius));
-    const float32 sin_theta = std::sqrt(std::max(1.0F - (cos_theta * cos_theta), 0.0F));
-    const float32 phi       = voxel_ray_tau * xi.y;
-    return voxel_ray_turned(
-        axis, vec3f{std::cos(phi) * sin_theta, std::sin(phi) * sin_theta, cos_theta}
-    );
-}
-
-[[nodiscard]] inline auto cosine_direction(
-    const vec3f& normal, vec2f xi
-) -> vec3f {
-    const float32 radius = std::sqrt(xi.x);
-    const float32 phi    = voxel_ray_tau * xi.y;
-    const float32 up     = std::sqrt(std::max(1.0F - xi.x, 0.0F));
-    return voxel_ray_turned(normal, vec3f{std::cos(phi) * radius, std::sin(phi) * radius, up});
 }
 
 template <typename BrickAt>

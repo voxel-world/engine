@@ -120,13 +120,14 @@ struct ambient_settings {
     vec3f ground{0.16f, 0.14f, 0.13f};
     float32 strength{1.15f};
 
-    float32 ao_strength = 0.65f;
-    float32 ao_curve    = 2.0f;
+    float32 ao_strength = 0.6f;
+    float32 ao_curve    = 1.0f;
 
     float32 convex_strength = 0.35f;
     float32 convex_curve    = 2.0f;
 
-    vec3f cave{0.05f, 0.055f, 0.07f};
+    vec3f cave{0.004f, 0.0045f, 0.006f};
+    float32 cave_reach = 6.0f;
 
     float32 sky_curve = 1.0f;
 
@@ -167,14 +168,9 @@ struct tonemap_settings {
     return {channel(display.x), channel(display.y), channel(display.z)};
 }
 
-struct light_cache_settings {
-    uint32 bricks_per_frame  = 1024;
-    float32 gpu_ms_per_frame = 0.15f;
-};
-
 struct bloom_settings {
     bool enabled      = true;
-    float32 intensity = 0.6f;
+    float32 intensity = 1.0f;
 };
 
 enum class debug_view : uint32 {
@@ -183,10 +179,6 @@ enum class debug_view : uint32 {
     normals,
     sky_light,
     convexity,
-    block_light,
-    blob_shadow,
-    light_complexity,
-    blob_complexity,
     occupancy,
     sun_light,
     state,
@@ -194,19 +186,17 @@ enum class debug_view : uint32 {
     overdraw,
     motion,
     sun_shadow,
-    ray_occlusion,
+    source_light,
+    point_light,
+    point_shadow,
 };
 
-inline constexpr std::array<std::string_view, 17> debug_view_names{
+inline constexpr std::array<std::string_view, 15> debug_view_names{
     "off",
     "ambient occlusion",
     "normals",
     "sky light",
     "convexity",
-    "block light",
-    "blob shadow",
-    "light complexity",
-    "blob complexity",
     "occupancy",
     "sun-light",
     "state",
@@ -214,10 +204,12 @@ inline constexpr std::array<std::string_view, 17> debug_view_names{
     "overdraw",
     "motion",
     "sun shadow",
-    "ray occlusion",
+    "source light",
+    "point light",
+    "point shadow",
 };
 
-static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::ray_occlusion) + 1);
+static_assert(debug_view_names.size() == static_cast<std::size_t>(debug_view::point_shadow) + 1);
 
 inline constexpr float32 overdraw_view_full_scale = 8.0f;
 
@@ -235,39 +227,24 @@ struct occlusion_settings {
 
 struct shading_parts {
     bool corners      = true;
-    bool light_cache  = true;
+    bool sky_light    = true;
     bool point_lights = true;
-    bool blob_shadows = true;
 
     static constexpr uint32 skips_corners      = 1U << 0U;
-    static constexpr uint32 skips_light_cache  = 1U << 1U;
+    static constexpr uint32 skips_sky_light    = 1U << 1U;
     static constexpr uint32 skips_point_lights = 1U << 2U;
-    static constexpr uint32 skips_blob_shadows = 1U << 3U;
 
     [[nodiscard]] constexpr auto skips() const -> uint32 {
-        return (corners ? 0U : skips_corners) | (light_cache ? 0U : skips_light_cache) |
-            (point_lights ? 0U : skips_point_lights) | (blob_shadows ? 0U : skips_blob_shadows);
+        return (corners ? 0U : skips_corners) | (sky_light ? 0U : skips_sky_light) |
+            (point_lights ? 0U : skips_point_lights);
     }
 };
 
-struct block_light_settings {
+struct lamp_light_settings {
     vec3f color{1.0f, 0.86f, 0.62f};
     float32 intensity{1.0f};
 
-    float32 curve{2.0f};
-
     float32 glow{1.0f};
-
-    float32 tint_saturation{0.6f};
-};
-
-struct cluster_settings {
-    uint32 tile_size = 32;
-    uint32 slices    = 24;
-    uint32 cap       = 32;
-
-    uint32 blob_cap = 16;
-    bool enabled    = true;
 };
 
 struct fog_settings {
@@ -275,6 +252,18 @@ struct fog_settings {
     float32 near_distance{256.0f};
     float32 far_distance{512.0f};
     bool enabled{true};
+    float32 detail_share{0.5f};
+    bool fades_details{true};
+
+    [[nodiscard]] auto detail_near() const -> float32 {
+        return enabled && fades_details ? near_distance : std::numeric_limits<float32>::max();
+    }
+
+    [[nodiscard]] auto detail_far() const -> float32 {
+        return enabled && fades_details ?
+            near_distance + (std::max(far_distance - near_distance, 1.0f) * detail_share) :
+            std::numeric_limits<float32>::max();
+    }
 };
 
 struct grass_settings {

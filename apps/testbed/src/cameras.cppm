@@ -73,6 +73,23 @@ private:
     float32 travelled_ = 0.0f;
 };
 
+class ring_rig final : public camera_rig {
+public:
+    using camera_rig::camera_rig;
+
+    [[nodiscard]] auto name() const -> std::string_view override {
+        return "ring";
+    }
+
+    auto drive(const camera_hint& hint, float32 delta_time) -> void override;
+
+private:
+    static constexpr float32 lift_voxels = 40.0f;
+    static constexpr float32 pitch       = -12.0f;
+
+    uint64 frame_ = 0;
+};
+
 class orbit_rig final : public camera_rig {
 public:
     using camera_rig::camera_rig;
@@ -144,6 +161,24 @@ private:
     static constexpr float32 degrees_per_second = 60.0f;
 
     float32 seconds_ = 0.0f;
+};
+
+class sway_rig final : public camera_rig {
+public:
+    using camera_rig::camera_rig;
+
+    [[nodiscard]] auto name() const -> std::string_view override {
+        return "sway";
+    }
+
+    auto drive(const camera_hint& hint, float32 delta_time) -> void override;
+
+private:
+    static constexpr float32 span_voxels      = 6.0f;
+    static constexpr float32 voxels_per_frame = 0.1f;
+    static constexpr float32 back_voxels      = 8.0f;
+
+    uint64 frame_ = 0;
 };
 
 class free_rig final : public camera_rig {

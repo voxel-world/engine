@@ -39,6 +39,33 @@ auto testbed_app::set_torch_(
         world.create().with<ecs::transform_component>().with<ecs::light_component>().get_entity();
 }
 
+auto testbed_app::place_torch_(
+    vec3i cell
+) -> void {
+    auto& world      = get_engine().get_world();
+    const auto scale = static_cast<float32>(generator_params_.world_units_per_voxel);
+    const auto torch =
+        world.create().with<ecs::transform_component>().with<ecs::light_component>().get_entity();
+    world.edit<ecs::transform_component>(torch).set_position(
+        vec3f{
+            static_cast<float32>(cell.x) + 0.5F,
+            static_cast<float32>(cell.y) + 0.5F,
+            static_cast<float32>(cell.z) + 0.5F,
+        } *
+        scale
+    );
+    world.edit<ecs::light_component>(torch) = {.range = placed_range_};
+    placed_torches_.push_back(torch);
+}
+
+auto testbed_app::clear_placed_torches_() -> void {
+    auto& world = get_engine().get_world();
+    for (const ecs::entity torch : placed_torches_) {
+        world.destroy(torch);
+    }
+    placed_torches_.clear();
+}
+
 auto testbed_app::tick_torch_(
     const vec3f& at
 ) -> void {
@@ -49,16 +76,8 @@ auto testbed_app::tick_torch_(
     auto& world = get_engine().get_world();
     world.edit<ecs::transform_component>(torch_).set_position(at);
 
-    const auto& lamp = get_engine().get_renderer().get_block_light_settings();
-    const auto scale = static_cast<float32>(generator_params_.world_units_per_voxel);
-
     world.edit<ecs::light_component>(torch_) = {
-        .color =
-            {lamp.color.x * lamp.intensity,
-             lamp.color.y * lamp.intensity,
-             lamp.color.z * lamp.intensity},
-        .intensity = 14.0f / 15.0f,
-        .range     = 14.0f * round_reach * scale,
+        .range = static_cast<float32>(light_range_max),
     };
 }
 

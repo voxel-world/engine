@@ -25,6 +25,16 @@ auto facing_along(
     return math::normalize(quat{axis.x, axis.y, axis.z, 1.0f + cosine});
 }
 
+auto facing_along(
+    const vec3f& direction, const vec3f& side
+) -> quat {
+    const quat facing  = facing_along(direction);
+    const vec3f across = turned(facing, {1.0f, 0.0f, 0.0f});
+    const vec3f above  = turned(facing, {0.0f, 1.0f, 0.0f});
+    const float32 half = std::atan2(math::dot(side, above), math::dot(side, across)) * 0.5f;
+    return math::normalize(facing * quat{0.0f, 0.0f, std::sin(half), std::cos(half)});
+}
+
 auto tip_reach(
     const ecs::model_component& shape
 ) -> float32 {
@@ -270,8 +280,10 @@ auto projectile_system::stick_(
         math::inverse_matrix(ecs::world_matrix_of(*world_, shot.carried_by))
             .value_or(math::identity_matrix());
     const vec3f ahead = turned(own.get_rotation(), {0.0f, 0.0f, 1.0f});
+    const vec3f side  = turned(own.get_rotation(), {1.0f, 0.0f, 0.0f});
     shot.held_at      = back * own.get_position();
     shot.held_heading = (back * (own.get_position() + ahead)) - shot.held_at;
+    shot.held_side    = (back * (own.get_position() + side)) - shot.held_at;
 
     stuck_.push_back(ent);
     while (stuck_.size() > tuning_.stuck_limit) {
@@ -309,9 +321,10 @@ auto projectile_system::hold_(
     const mat4f& placing = ecs::world_matrix_of(*world_, shot.carried_by);
     const vec3f at       = placing * shot.held_at;
     world_->edit<ecs::transform_component>(ent).set_position(at);
-    world_->edit<ecs::transform_component>(ent).set_rotation(
-        facing_along((placing * (shot.held_at + shot.held_heading)) - at)
-    );
+    world_->edit<ecs::transform_component>(ent).set_rotation(facing_along(
+        (placing * (shot.held_at + shot.held_heading)) - at,
+        (placing * (shot.held_at + shot.held_side)) - at
+    ));
 }
 
 auto projectile_system::drop_(

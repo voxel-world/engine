@@ -139,6 +139,34 @@ private:
 
 }  // namespace
 
+namespace {
+
+using vw::content::light_field;
+
+auto settle_sky(
+    world& w
+) -> void {
+    auto& gs = w.system<world_grid_system>();
+    w.update(0.016F);
+    for (int32 frame = 0; frame < 2000 && !gs.light_settled(); ++frame) {
+        w.update(0.016F);
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }
+}
+
+auto sky_at(
+    world_grid& grid, vec3i cell
+) -> int32 {
+    const vec3i chunk{cell.x >> 6, cell.y >> 6, cell.z >> 6};
+    const auto* held = grid.get_chunk(chunk);
+    if (held == nullptr || held->get_volume()->light() == nullptr) {
+        return -1;
+    }
+    return held->get_volume()->light()->level_at(cell.x & 63, cell.y & 63, cell.z & 63);
+}
+
+}  // namespace
+
 TEST_CASE(
     "a placed chunk is never reissued", "[world][grid]"
 ) {
@@ -188,6 +216,7 @@ TEST_CASE(
     const entity previous_owner  = placed->get_entity();
     const auto previous_resource = placed->get_model();
     const auto previous_bridge   = placed->get_volume();
+    settle_sky(w);
     const auto leases = ::vw::content::model_diagnostics::inspect(models.store()).active_leases;
 
     streamed.move_to({3, 0, 0});
@@ -977,4 +1006,225 @@ TEST_CASE(
     }
     CHECK(completed == 3);
     CHECK(loader.pending_count() == 0);
+}
+
+TEST_CASE(
+    "every streamed chunk is lit by the sky and its open top is full", "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    const auto& grid = streamed.grid();
+    REQUIRE(w.system<world_grid_system>().light_settled());
+
+    std::size_t unlit = 0;
+    std::size_t tops  = 0;
+    grid.for_each_chunk([&](vec3i coord, const chunk& c) {
+        if (c.get_volume()->light() == nullptr) {
+            ++unlit;
+            return;
+        }
+        const auto levels = grid.column_levels(vec2i{coord.x, coord.z});
+        if (!levels.empty() && coord.y == levels.back() &&
+            c.get_volume()->read_voxels().voxel_at({32, 63, 32}).is_empty()) {
+            ++tops;
+            CHECK(c.get_volume()->light()->level_at(32, 63, 32) == light_field::max_level);
+        }
+    });
+
+    CHECK(unlit == 0);
+    CHECK(tops > 0);
+}
+
+TEST_CASE(
+    "a voxel put under open sky shades the air below and lifting it restores the light",
+    "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& grid        = *w.system<world_grid_system>().grid();
+    const auto levels = grid.column_levels(vec2i{0, 0});
+    REQUIRE_FALSE(levels.empty());
+
+    const vec3i roof{32, (levels.back() * 64) + 63, 32};
+    const vec3i below = roof - vec3i{0, 1, 0};
+    REQUIRE(sky_at(grid, roof) == light_field::max_level);
+    REQUIRE(sky_at(grid, below) == light_field::max_level);
+
+    grid.set_voxel(roof * grid.world_units_per_voxel(), color_ids::gray[8]);
+    REQUIRE_FALSE(
+        grid.get_chunk({0, levels.back(), 0})
+            ->get_volume()
+            ->read_voxels()
+            .voxel_at({32, 63, 32})
+            .is_empty()
+    );
+    settle_sky(w);
+
+    CHECK(sky_at(grid, roof) == 0);
+    CHECK(sky_at(grid, below) == light_field::max_level - ecs::light_column::sky_falloff);
+
+    grid.set_voxel(roof * grid.world_units_per_voxel(), color_ids::air);
+    settle_sky(w);
+
+    CHECK(sky_at(grid, roof) == light_field::max_level);
+    CHECK(sky_at(grid, below) == light_field::max_level);
+}
+
+TEST_CASE(
+    "a cave sealed by a filled box loses all sky light", "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& grid        = *w.system<world_grid_system>().grid();
+    const int32 units = grid.world_units_per_voxel();
+    const auto levels = grid.column_levels(vec2i{0, 0});
+    REQUIRE_FALSE(levels.empty());
+
+    const int32 top = (levels.back() * chunk::size) + chunk::size - 1;
+    int32 lowest    = top;
+    for (int32 x = 16; x <= 62; x += 2) {
+        for (int32 z = 28; z <= 36; z += 2) {
+            int32 surface = top;
+            while (surface > -150 && grid.get_voxel(vec3i{x, surface, z} * units).is_empty()) {
+                --surface;
+            }
+            lowest = std::min(lowest, surface);
+        }
+    }
+    REQUIRE(lowest > -120);
+
+    const int32 roof  = lowest - 8;
+    const int32 floor = roof - 6;
+    static_cast<void>(grid.fill_voxels({18, floor, 30}, {61, roof, 34}, voxel{}));
+    static_cast<void>(grid.fill_voxels({59, roof, 31}, {61, top, 33}, voxel{}));
+    settle_sky(w);
+
+    const vec3i shaft{60, roof - 1, 32};
+    const vec3i hall{50, floor + 1, 32};
+    REQUIRE(sky_at(grid, shaft) == light_field::max_level);
+    REQUIRE(sky_at(grid, hall) > 0);
+
+    static_cast<void>(
+        grid.fill_voxels({58, roof + 2, 30}, {62, roof + 4, 34}, voxel{color_ids::gray[8]})
+    );
+    settle_sky(w);
+
+    CHECK(sky_at(grid, shaft) == 0);
+    CHECK(sky_at(grid, hall) == 0);
+    CHECK(sky_at(grid, {60, roof + 1, 32}) == 0);
+
+    static_cast<void>(grid.fill_voxels({59, roof, 31}, {61, top, 33}, voxel{}));
+    settle_sky(w);
+    REQUIRE(sky_at(grid, hall) > 0);
+
+    for (int32 z = 31; z <= 33; ++z) {
+        for (int32 x = 59; x <= 61; ++x) {
+            grid.set_voxel(vec3i{x, roof + 3, z} * units, color_ids::gray[8]);
+        }
+    }
+    settle_sky(w);
+
+    CHECK(sky_at(grid, shaft) == 0);
+    CHECK(sky_at(grid, hall) == 0);
+}
+
+auto top_air(
+    world_grid& grid
+) -> vec3i {
+    const auto levels = grid.column_levels(vec2i{0, 0});
+    REQUIRE_FALSE(levels.empty());
+    return {32, (levels.back() * 64) + 60, 32};
+}
+
+TEST_CASE(
+    "a glowing voxel leaves the sky light around it alone", "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& grid          = *w.system<world_grid_system>().grid();
+    const vec3i lamp_at = top_air(grid);
+    grid.set_voxel(
+        lamp_at * grid.world_units_per_voxel(), voxel{color_ids::amber[8], material_ids::lamp}
+    );
+    settle_sky(w);
+
+    CHECK(sky_at(grid, lamp_at) == 0);
+    CHECK(sky_at(grid, lamp_at + vec3i{1, 0, 0}) == light_field::max_level);
+    CHECK(w.catalog().materials.emission()[material_ids::lamp.value] > 0);
+    CHECK(w.catalog().materials.emission()[material_ids::glow.value] == 0);
+}
+
+TEST_CASE(
+    "a new loader lights the columns whose baking it cut short", "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& gs         = w.system<world_grid_system>();
+    auto& grid       = *gs.grid();
+    const vec3i roof = top_air(grid);
+    REQUIRE(sky_at(grid, roof) == light_field::max_level);
+
+    grid.fill_voxels(roof - vec3i{4, 0, 4}, roof + vec3i{4, 0, 4}, voxel{color_ids::gray[4]});
+    w.update(0.016F);
+    REQUIRE(gs.get_stats().light_baking > 0);
+    REQUIRE(sky_at(grid, roof) == light_field::max_level);
+
+    gs.set_loader(
+        std::make_unique<chunk_loader>(
+            std::make_unique<perlin_terrain_generator>(shallow_params()), jobs
+        )
+    );
+    settle_sky(w);
+
+    CHECK(gs.light_settled());
+    CHECK(sky_at(grid, roof) == 0);
+}
+
+TEST_CASE(
+    "a relight wave keeps to its budget each tick and still settles", "[world][grid][sky_light]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    settle_sky(w);
+
+    auto& gs                                = w.system<world_grid_system>();
+    gs.get_light_settings().voxels_per_tick = 16;
+
+    auto& grid        = *gs.grid();
+    const auto levels = grid.column_levels(vec2i{0, 0});
+    REQUIRE_FALSE(levels.empty());
+    const vec3i roof{32, (levels.back() * 64) + 63, 32};
+
+    grid.set_voxel(roof * grid.world_units_per_voxel(), color_ids::gray[8]);
+
+    int32 ticks = 0;
+    w.update(0.016F);
+    for (; ticks < 4000 && !gs.light_settled(); ++ticks) {
+        CHECK(gs.get_stats().light_relit <= 16);
+        w.update(0.016F);
+    }
+
+    CHECK(ticks > 1);
+    CHECK(gs.light_settled());
+    CHECK(sky_at(grid, roof) == 0);
+    CHECK(
+        sky_at(grid, roof - vec3i{0, 1, 0}) ==
+        light_field::max_level - ecs::light_column::sky_falloff
+    );
 }

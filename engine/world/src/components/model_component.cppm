@@ -13,7 +13,6 @@ export namespace vw::ecs {
 class animation_fsm_system;
 class animation_system;
 class hierarchy_system;
-class light_system;
 class model_system;
 class physics_system;
 class socket_system;

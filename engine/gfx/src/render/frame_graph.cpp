@@ -151,6 +151,26 @@ auto frame_graph::record(
     cmd.pipelineBarrier2(dependency);
 }
 
+auto frame_graph::begin_label(
+    vk::CommandBuffer cmd, std::string_view name
+) const -> void {
+    if (!labels_) {
+        return;
+    }
+    std::array<char, 64> text{};
+    const std::size_t length = std::min(name.size(), text.size() - 1);
+    std::copy_n(name.data(), length, text.data());
+    cmd.beginDebugUtilsLabelEXT(vk::DebugUtilsLabelEXT{.pLabelName = text.data()});
+}
+
+auto frame_graph::end_label(
+    vk::CommandBuffer cmd
+) const -> void {
+    if (labels_) {
+        cmd.endDebugUtilsLabelEXT();
+    }
+}
+
 auto frame_graph::state_of(
     image_handle handle
 ) const -> const resource_state& {

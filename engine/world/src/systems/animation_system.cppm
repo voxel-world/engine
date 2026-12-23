@@ -9,7 +9,6 @@ import :systems.scheduler;
 import :components;
 import :grid;
 import :spatial;
-import :light;
 import :terrain;
 
 export namespace vw::ecs {

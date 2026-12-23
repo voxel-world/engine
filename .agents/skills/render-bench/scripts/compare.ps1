@@ -53,6 +53,11 @@ function Spread([double[]]$Values) {
 }
 function Load-Report([string]$ReportPath) {
     $report = Get-Content -LiteralPath $ReportPath -Raw | ConvertFrom-Json -AsHashtable
+    if ($report.Contains('shading parts') -and $report['shading parts'] -is [System.Collections.IDictionary] -and $report['shading parts'].Contains('light_cache') -and -not $report['shading parts'].Contains('sky_light')) {
+        $renamed = [ordered]@{}
+        foreach ($part in $report['shading parts'].GetEnumerator()) { $renamed[$(if ($part.Key -eq 'light_cache') { 'sky_light' } else { $part.Key })] = $part.Value }
+        $report['shading parts'] = $renamed
+    }
     foreach ($extension in @('meta.json','csv')) { if (-not (Test-Path -LiteralPath ([IO.Path]::ChangeExtension($ReportPath, $extension)) -PathType Leaf)) { Incomparable "missing companion $extension for $ReportPath" } }
     $meta = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($ReportPath, 'meta.json')) -Raw | ConvertFrom-Json -AsHashtable
     $rows = @(Import-Csv -LiteralPath ([IO.Path]::ChangeExtension($ReportPath, 'csv')))
@@ -72,7 +77,9 @@ function Load-Report([string]$ReportPath) {
     foreach ($axis in @('x','y','z','pitch','yaw','far')) { $position = Value-At $report "camera pose.$axis"; if ($position -is [string] -or $position -is [bool] -or $null -eq $position -or -not [double]::IsFinite([double]$position)) { Incomparable "invalid camera $axis" } }
     if ($report['camera pose'].Contains('bounds_corners_inside_frustum') -and $report['camera pose']['bounds_corners_inside_frustum'] -ne 8) { Incomparable 'workload bounds outside current camera' }
     if ((Value-At $meta 'readiness') -eq 'settled') {
-        foreach ($counter in @('grid_pending','meshes_pending','light_bricks','light_waiting','occupancy_packed')) {
+        $lightCounters = @('sky_uploads','sky_waiting')
+        if ($null -ne $rows[0].PSObject.Properties['light_bricks']) { $lightCounters = @('light_bricks','light_waiting') }
+        foreach ($counter in @('grid_pending','meshes_pending','occupancy_packed') + $lightCounters) {
             foreach ($row in $rows) {
                 if ($null -eq $row.PSObject.Properties[$counter]) { Incomparable "missing CSV counter $counter" }
                 $n = [double]::Parse($row.$counter, [Globalization.CultureInfo]::InvariantCulture)

@@ -235,14 +235,6 @@ auto animated_crowd_scene::spawn_() -> void {
                 .with<ecs::rigid_body_component>()
                 .with<ecs::collider_component>()
                 .with<ecs::animation_player_component>()
-                .with(
-                    ecs::blob_shadow_component{
-                        .radius   = 8.0F,
-                        .fall     = 20.0F,
-                        .strength = 0.55F,
-                        .height   = collider_extents.y,
-                    }
-                )
                 .get_entity();
 
         const float32 ground = ground_at_(x, z);

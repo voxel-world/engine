@@ -262,7 +262,7 @@ auto engine::note_hitch_() const -> void {
         "{:.1f}, "
         "app update {:.1f}, track {:.1f}, begin {:.1f}, app render {:.1f}, debug {:.1f}, renderer "
         "{:.1f} "
-        "(mesh sync {:.1f}, pool {:.1f}, grass {:.1f}, light cache {:.1f}), end {:.1f}",
+        "(mesh sync {:.1f}, pool {:.1f}, grass {:.1f}, sky light {:.1f}), end {:.1f}",
         std::chrono::duration<float32>(std::chrono::high_resolution_clock::now() - start_time_)
             .count(),
         frame_index_,
@@ -279,7 +279,7 @@ auto engine::note_hitch_() const -> void {
         render.mesh_sync_ms,
         render.buffer_pool_update_ms,
         render.grass_prepare_ms,
-        render.light_cache_ms,
+        render.light_map_ms,
         stats_.end_frame_ms
     );
 }
@@ -316,14 +316,15 @@ auto engine::bench_tick_(
 
 auto engine::sample_frame_() const -> frame_sample {
     const auto& render = renderer_->get_stats();
+    const auto& grid   = get_world().system<ecs::world_grid_system>().get_stats();
 
     return {
         .engine = stats_,
         .render = render.timing,
-        .grid   = get_world().system<ecs::world_grid_system>().get_stats(),
+        .grid   = grid,
 
-        .light_bricks     = render.light_cache.bricks_frame,
-        .light_waiting    = render.light_cache.waiting,
+        .sky_uploads      = render.light_map.uploaded,
+        .sky_waiting      = grid.light_unlit + grid.light_baking + grid.light_backlog,
         .occupancy_packed = render.occupancy.packed_frame,
         .meshes_pending   = render.combined_buffers.mesh_pending,
     };
@@ -575,15 +576,47 @@ auto engine::write_bench_report_(
         renderer_->get_stats().model_volumes.refused
     );
 
-    const auto& lit = renderer_->get_stats().light_cache;
+    const auto& lit       = renderer_->get_stats().light_map;
+    const auto& lit_grid  = get_world().system<ecs::world_grid_system>().get_stats();
+    const auto light_bake = get_world().system<ecs::world_grid_system>().get_light_latency();
     std::format_to(
         std::back_inserter(report_text),
-        "light cache: {} bricks traced, {} waiting now, {} at most\n",
-        lit.bricks_total,
-        lit.waiting,
-        lit.peak_waiting
+        "light map: {} of {} chunks lit, {} of {} pages, {} chunks uploaded, {} pages overflowed\n"
+        "  {} columns unlit, {} baking, {} relight backlog; bake p50 {:.0f} us, p99 {:.0f} us\n",
+        lit.lit_chunks,
+        lit.chunks,
+        lit.pages,
+        lit.page_limit,
+        lit.uploaded_all,
+        lit.overflowed,
+        lit_grid.light_unlit,
+        lit_grid.light_baking,
+        lit_grid.light_backlog,
+        light_bake.first,
+        light_bake.second
     );
 
+    const auto& model_rays = renderer_->get_stats().model_rays;
+    std::format_to(
+        std::back_inserter(report_text),
+        "model rays: {} models, {} nodes, depth {}, {:.3f} ms\n",
+        model_rays.models,
+        model_rays.nodes,
+        model_rays.depth,
+        renderer_->get_stats().timing.model_rays_ms
+    );
+
+    const point_light_stats points = renderer_->get_point_light_stats();
+    std::format_to(
+        std::back_inserter(report_text),
+        "point lights: {} placed, {} merged, {} in view, {} chosen, {} over, {} reserved\n",
+        points.considered + points.merged,
+        points.merged,
+        points.visible,
+        points.selected,
+        points.overflow,
+        points.reserved
+    );
     const auto& cull = renderer_->get_stats().combined_buffers.chunk_cull;
     std::format_to(
         std::back_inserter(report_text),
@@ -638,6 +671,8 @@ auto engine::write_bench_report_(
 
     const vec2<uint32> extent    = renderer_->get_render_extent();
     const std::string resolution = std::format("{}x{}", extent.x, extent.y);
+    const vec2<uint32> targets   = renderer_->get_gbuffer_extent();
+    const std::string gbuffer    = std::format("{}x{}", targets.x, targets.y);
 
     report structured;
     structured.section("run")
@@ -645,6 +680,7 @@ auto engine::write_bench_report_(
         .value("build", build_info::build_type)
         .value("present_mode", std::string_view{renderer_->get_present_mode_name()})
         .value("resolution", std::string_view{resolution})
+        .value("gbuffer", std::string_view{gbuffer})
         .value("antialiasing", renderer_->get_antialiasing_name())
         .value("rays", renderer_->get_rays_name())
         .value("frames_in_flight", static_cast<uint64>(renderer_type::get_frames_in_flight()))
@@ -655,6 +691,22 @@ auto engine::write_bench_report_(
 
     recorder_->collect(structured);
 
+    const surface_light_stats surfaces = renderer_->get_surface_light_stats();
+    structured.section("surface light")
+        .value("emitters", static_cast<uint64>(surfaces.emitters))
+        .value("dropped", static_cast<uint64>(surfaces.dropped))
+        .value("cells", static_cast<uint64>(surfaces.cells))
+        .value("rays", static_cast<uint64>(surfaces.rays))
+        .value("refused", static_cast<uint64>(surfaces.refused));
+
+    auto& lights = structured.section("lights");
+    lights.value("capacity", static_cast<uint64>(renderer_->get_point_light_settings().capacity))
+        .value("placed", static_cast<uint64>(points.considered + points.merged))
+        .value("merged", static_cast<uint64>(points.merged))
+        .value("in_view", static_cast<uint64>(points.visible))
+        .value("chosen", static_cast<uint64>(points.selected))
+        .value("overflow", static_cast<uint64>(points.overflow))
+        .value("reserved", static_cast<uint64>(points.reserved));
     structured.section("meshing")
         .value("chunks", meshing.chunks)
         .value("quads", meshing.quads)

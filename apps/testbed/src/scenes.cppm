@@ -4,7 +4,6 @@ export import :scenes.terrain;
 export import :scenes.voxel_edits;
 export import :scenes.lamp_edits;
 export import :scenes.standing_lights;
-export import :scenes.blob_shadows;
 export import :scenes.model_dormancy;
 export import :scenes.particle_storm;
 export import :scenes.lod_probe;
@@ -13,7 +12,9 @@ export import :scenes.physics_pile;
 export import :scenes.terrain_lab;
 export import :scenes.visual_bounds;
 export import :scenes.corridors;
+export import :scenes.lit_corridor;
 export import :scenes.turning_model;
+export import :scenes.torches;
 
 import std;
 

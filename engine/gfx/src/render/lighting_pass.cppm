@@ -16,24 +16,21 @@ export namespace vw::gfx {
 struct lighting_push {
     alignas(16) vec4f sky;
     alignas(16) vec4<uint32> extent;
-    alignas(16) vec4f rays;
 };
 
 static_assert(offsetof(lighting_push, extent) == 16);
-static_assert(offsetof(lighting_push, rays) == 32);
-static_assert(sizeof(lighting_push) == 48);
+static_assert(sizeof(lighting_push) == 32);
 
 struct lighting_layouts {
     vk::DescriptorSetLayout uniform;
-    vk::DescriptorSetLayout vacant;
-    vk::DescriptorSetLayout lights;
-    vk::DescriptorSetLayout light_cache;
+    vk::DescriptorSetLayout occupancy;
+    vk::DescriptorSetLayout light_map;
 };
 
 struct lighting_sets {
     vk::DescriptorSet uniform;
-    vk::DescriptorSet lights;
-    vk::DescriptorSet light_cache;
+    vk::DescriptorSet occupancy;
+    vk::DescriptorSet light_map;
 };
 
 struct lighting_inputs {
@@ -44,6 +41,7 @@ struct lighting_inputs {
     vk::ImageView depth;
     vk::ImageView lit;
     vk::ImageView rays;
+    vk::ImageView surface;
 };
 
 class lighting_pass final {
@@ -51,7 +49,7 @@ public:
     static constexpr uint32 group_size     = 8;
     static constexpr uint32 sampled_inputs = 5;
     static constexpr uint32 storage_inputs = 1;
-    static constexpr uint32 ray_inputs     = 1;
+    static constexpr uint32 ray_inputs     = 2;
 
     lighting_pass(
         vulkan_context& context, vk::DescriptorPool descriptor_pool, const lighting_layouts& layouts

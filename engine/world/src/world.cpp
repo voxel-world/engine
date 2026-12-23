@@ -47,13 +47,11 @@ world::world(
 
     registry_.add_change_dep(transform_id, component_id_of<spatial_component>());
     registry_.add_change_dep(transform_id, component_id_of<world_view_component>());
-    registry_.add_change_dep(transform_id, component_id_of<light_component>());
     registry_.add_change_dep(model_id, component_id_of<spatial_component>());
 
     registry_.watch(transform_id);
     registry_.watch(model_id);
     registry_.watch(component_id_of<spatial_component>());
-    registry_.watch(component_id_of<light_component>());
     registry_.watch(component_id_of<world_view_component>());
 }
 
@@ -68,7 +66,6 @@ auto world::add_engine_systems_() -> void {
     add_system<animation_system>(tick_stage::pose);
     add_system<variant_system>(tick_stage::pose);
     add_system<structure_system>(tick_stage::pose);
-    add_system<light_system>(tick_stage::stream);
     add_system<world_grid_system>(tick_stage::stream);
 }
 

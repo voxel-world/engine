@@ -207,8 +207,8 @@ def run_prefab_scenario(probe):
     probe.check("material_list starts with inert", ok and listed["materials"][0]["name"] == "inert", str(listed))
     probe.check(
         "material_list says what a material does",
-        rows.get("leaves", {}).get("sways") is True and rows.get("lamp", {}).get("emission", 0) > 0
-        and rows.get("glow", {}).get("glow", 0) > 0 and rows.get("glow", {}).get("emission") == 0,
+        rows.get("leaves", {}).get("sways") is True and rows.get("lamp", {}).get("light_range", 0) > 0
+        and rows.get("glow", {}).get("glow", 0) > 0 and rows.get("glow", {}).get("light_range") == 0,
         str(rows),
     )
 

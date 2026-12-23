@@ -187,6 +187,18 @@ inline auto max(
     return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
 }
 
+inline auto min(
+    const vec3i& a, const vec3i& b
+) -> vec3i {
+    return {std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)};
+}
+
+inline auto max(
+    const vec3i& a, const vec3i& b
+) -> vec3i {
+    return {std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
+}
+
 inline auto abs(
     const vec3f& v
 ) -> vec3f {
@@ -197,6 +209,12 @@ inline auto floor(
     const vec3f& v
 ) -> vec3f {
     return {std::floor(v.x), std::floor(v.y), std::floor(v.z)};
+}
+
+inline auto floor_to_int(
+    const vec3f& v
+) -> vec3i {
+    return vec3i{floor(v)};
 }
 
 inline auto ceil(

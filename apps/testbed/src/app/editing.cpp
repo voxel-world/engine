@@ -112,8 +112,30 @@ auto testbed_app::draw_hover_() -> void {
 
     outline(hovered_->solid_voxel_pos, colors::white);
 
-    if (tool_ == edit_tool::place && hovered_->empty_voxel_pos != hovered_->solid_voxel_pos) {
+    if ((tool_ == edit_tool::place || tool_ == edit_tool::torch) &&
+        hovered_->empty_voxel_pos != hovered_->solid_voxel_pos) {
         outline(hovered_->empty_voxel_pos, colors::green_8);
+    }
+}
+
+auto testbed_app::mark_lights_() -> void {
+    if (!shows_lights_) {
+        return;
+    }
+
+    const auto scale    = static_cast<float32>(generator_params_.world_units_per_voxel);
+    const float32 cube  = 0.3F * scale;
+    const float32 reach = 0.6F * scale;
+    auto& world         = get_engine().get_world();
+    auto& renderer      = get_engine().get_renderer();
+    for (auto [ent, light, transform] :
+         world.registry().view<ecs::light_component, ecs::transform_component>()) {
+        const vec3f at = ecs::shown_position_of(world, ent);
+        renderer.draw_box(at - vec3f{cube * 0.5F}, vec3f{cube}, colors::amber_8);
+        for (const vec3f along :
+             {vec3f{reach, 0.0F, 0.0F}, vec3f{0.0F, reach, 0.0F}, vec3f{0.0F, 0.0F, reach}}) {
+            renderer.draw_line(at - along, at + along, colors::amber_8);
+        }
     }
 }
 
@@ -136,6 +158,14 @@ auto testbed_app::apply_tool_() -> void {
             voxel_state{static_cast<uint8>(state_bits_)}
         );
         ++edit_clicks_;
+        return;
+    }
+
+    if (tool_ == edit_tool::torch) {
+        if (hovered_->empty_voxel_pos != hovered_->solid_voxel_pos) {
+            place_torch_(hovered_->empty_voxel_pos);
+            ++edit_clicks_;
+        }
         return;
     }
 

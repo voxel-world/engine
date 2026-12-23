@@ -114,6 +114,16 @@ public:
         return buffer_descriptor_set_layout_;
     }
 
+    [[nodiscard]] auto get_view_descriptor_set_layout() const -> vk::DescriptorSetLayout {
+        return frustum_descriptor_set_layout_;
+    }
+
+    [[nodiscard]] auto get_view_descriptor_set(
+        uint32 frame_index
+    ) const -> vk::DescriptorSet {
+        return frustum_descriptor_sets_[frame_index];
+    }
+
 private:
     auto create_descriptor_set_layouts_() -> void;
     auto create_pipeline_() -> void;

@@ -117,8 +117,7 @@ TEST_CASE(
             100.0F + (unit(noise) * 20.0F), 40.0F + error, 100.0F + (unit(noise) * 20.0F)
         };
         const float32 eye = unit(noise) * 300.0F;
-        const vec3f sun =
-            toward_sun(0.05F + (unit(noise) * 1.4F), unit(noise) * gfx::voxel_ray_tau);
+        const vec3f sun   = toward_sun(0.05F + (unit(noise) * 1.4F), unit(noise) * 2.0F * math::pi);
 
         const gfx::voxel_ray ray = gfx::voxel_ray_from(on_face, up, eye, 0);
         CHECK_FALSE(ground.trace(ray, sun, sun_reach).has_value());
@@ -137,7 +136,7 @@ TEST_CASE(
 
             const gfx::voxel_ray ray = gfx::voxel_ray_from(on_top, up, 40.0F, 0);
 
-            const vec3f downhill = toward_sun(0.2F, gfx::voxel_ray_tau * 0.5F);
+            const vec3f downhill = toward_sun(0.2F, math::pi);
             CHECK_FALSE(steps.trace(ray, downhill, sun_reach).has_value());
 
             const vec3f uphill                   = toward_sun(0.2F, 0.0F);
@@ -232,30 +231,6 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "disc directions stay inside the disc and cosine ones above the surface", "[rays]"
-) {
-    const vec3f axis       = math::normalize(vec3f{0.3F, 0.8F, -0.5F});
-    const float32 radius   = 0.0175F;
-    const float32 boundary = std::cos(radius);
-
-    for (int32 y = 0; y < 16; ++y) {
-        for (int32 x = 0; x < 16; ++x) {
-            const vec2f xi{
-                (static_cast<float32>(x) + 0.5F) / 16.0F, (static_cast<float32>(y) + 0.5F) / 16.0F
-            };
-
-            const vec3f disc = gfx::disc_direction(axis, boundary, xi);
-            CHECK(math::length(disc) == Approx(1.0F).margin(1.0e-4F));
-            CHECK(math::dot(disc, axis) >= boundary - 1.0e-5F);
-
-            const vec3f bounce = gfx::cosine_direction(axis, xi);
-            CHECK(math::length(bounce) == Approx(1.0F).margin(1.0e-4F));
-            CHECK(math::dot(bounce, axis) >= 0.0F);
-        }
-    }
-}
-
-TEST_CASE(
     "the ray zone fades out at the edge of the fine window", "[rays]"
 ) {
     const vec3f eye{500.0F, 200.0F, 500.0F};
@@ -263,44 +238,29 @@ TEST_CASE(
     CHECK(gfx::voxel_ray_zone(eye, eye) == Approx(1.0F));
     CHECK(gfx::voxel_ray_zone(vec3f{500.0F + 384.0F, 200.0F, 500.0F}, eye) == Approx(1.0F));
     CHECK(gfx::voxel_ray_zone(vec3f{500.0F + 400.0F, 200.0F, 500.0F}, eye) == Approx(0.5F));
-    CHECK(gfx::voxel_ray_zone(vec3f{500.0F, 200.0F + 230.0F, 500.0F}, eye) == Approx(0.0F));
+    CHECK(gfx::voxel_ray_zone(vec3f{500.0F, 200.0F + 460.0F, 500.0F}, eye) == Approx(1.0F));
+    CHECK(gfx::voxel_ray_zone(vec3f{500.0F, 200.0F - 472.0F, 500.0F}, eye) == Approx(0.5F));
+    CHECK(gfx::voxel_ray_zone(vec3f{500.0F, 200.0F + 486.0F, 500.0F}, eye) == Approx(0.0F));
 }
 
 TEST_CASE(
-    "sun rays trace one pixel of each pair in a checkerboard that flips every frame", "[rays]"
+    "rays trace one pixel of each 2x2 quad and visit every corner in four frames", "[rays]"
 ) {
-    const vec2<uint32> pairs = gfx::sun_pairs_of(vec2<uint32>{9, 7});
-    CHECK(pairs.x == 5);
-    CHECK(pairs.y == 7);
+    const vec2<uint32> quads = gfx::ray_quads_of(vec2<uint32>{9, 7});
+    CHECK(quads.x == 5);
+    CHECK(quads.y == 4);
 
+    std::set<std::pair<uint32, uint32>> seen;
     for (uint32 frame = 0; frame < 4; ++frame) {
-        for (int32 row = 0; row < 4; ++row) {
-            const uint32 side = gfx::sun_traced_side(row, frame);
-            CHECK(side < 2);
-            CHECK(gfx::sun_traced_side(row + 1, frame) != side);
-            CHECK(gfx::sun_traced_side(row, frame + 1) != side);
-        }
-    }
-}
-
-TEST_CASE(
-    "ambient rays visit every pixel of a two by two block in four frames", "[rays]"
-) {
-    const vec2<uint32> extent{9, 7};
-    const vec2<uint32> cells = gfx::ambient_extent_of(extent);
-    CHECK(cells.x == 5);
-    CHECK(cells.y == 4);
-
-    std::set<std::pair<int32, int32>> seen;
-    for (uint32 frame = 0; frame < 4; ++frame) {
-        const vec2i pixel = gfx::ambient_pixel_of(vec2i{1, 2}, frame, extent);
-        seen.insert({pixel.x, pixel.y});
+        const vec2<uint32> turn = gfx::ray_quad_turn(frame);
+        CHECK(turn.x < 2);
+        CHECK(turn.y < 2);
+        CHECK(gfx::ray_quad_turn(frame + 4) == turn);
+        const vec2<uint32> next = gfx::ray_quad_turn(frame + 1);
+        CHECK((turn.x != next.x || turn.y != next.y));
+        seen.insert({turn.x, turn.y});
     }
     CHECK(seen.size() == 4);
-
-    const vec2i clamped = gfx::ambient_pixel_of(vec2i{4, 3}, 1, extent);
-    CHECK(clamped.x == 8);
-    CHECK(clamped.y == 6);
 }
 
 TEST_CASE(
@@ -321,17 +281,18 @@ TEST_CASE(
     CHECK((gfx::voxel_rays_flags(settings, turned) & gfx::ray_flags::sun_fresh) != 0);
 
     settings.sun_shadows = false;
-    CHECK((gfx::voxel_rays_flags(settings, turned) &
-           (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::sun_fresh)) == 0);
+    CHECK(
+        (gfx::voxel_rays_flags(settings, turned) &
+         (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::sun_fresh)) == 0
+    );
 }
 
 TEST_CASE(
     "the key light counts as jumped when it was never traced or turned past the limit", "[rays]"
 ) {
-    const vec3f east = math::normalize(vec3f{1.0F, 0.0F, 0.1F});
-    const vec3f west = math::normalize(vec3f{-1.0F, 0.0F, 0.1F});
-    const vec3f risen =
-        math::normalize(vec3f{std::cos(0.002F), std::sin(0.002F), 0.1F});
+    const vec3f east  = math::normalize(vec3f{1.0F, 0.0F, 0.1F});
+    const vec3f west  = math::normalize(vec3f{-1.0F, 0.0F, 0.1F});
+    const vec3f risen = math::normalize(vec3f{std::cos(0.002F), std::sin(0.002F), 0.1F});
 
     CHECK(gfx::key_light_jumped(std::nullopt, east));
     CHECK_FALSE(gfx::key_light_jumped(east, east));
@@ -355,15 +316,10 @@ TEST_CASE(
     CHECK(push.extent.y == 360);
     CHECK(push.extent.z == 9);
     CHECK(
-        push.extent.w ==
-        (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::ambient |
-         gfx::ray_flags::fresh)
+        push.extent.w == (gfx::ray_flags::sun | gfx::ray_flags::sun_idle | gfx::ray_flags::fresh)
     );
-    CHECK(push.light.w == Approx(std::cos(settings.sun_disc_radius)));
-    CHECK(push.reach.x == Approx(settings.sun_reach));
-    CHECK(push.reach.y == Approx(settings.ao_reach));
-    CHECK(push.reach.z == Approx(static_cast<float32>(gfx::most_history_frames)));
-    CHECK(push.reach.w == Approx(2.0F * std::tan(settings.sun_disc_radius)));
+    CHECK(push.light.w == Approx(settings.sun_reach));
+    CHECK(push.history_frames == Approx(static_cast<float32>(gfx::most_history_frames)));
 }
 
 TEST_CASE(
@@ -424,4 +380,23 @@ TEST_CASE(
     CHECK(dusk.x == Approx(2.0F * 0.3F * 0.5F));
     CHECK(dusk.y == Approx(2.0F * 0.3F * 0.5F * 0.5F));
     CHECK(dusk.z == Approx(2.0F * 0.3F * 0.5F * 0.2F));
+}
+
+TEST_CASE(
+    "details fade from the start of the fog to the share of its band", "[rays][fog]"
+) {
+    gfx::fog_settings fog{};
+    fog.near_distance = 200.0F;
+    fog.far_distance  = 400.0F;
+    fog.detail_share  = 0.5F;
+    CHECK(fog.detail_near() == Approx(200.0F));
+    CHECK(fog.detail_far() == Approx(300.0F));
+
+    fog.fades_details = false;
+    CHECK(fog.detail_near() == std::numeric_limits<float32>::max());
+    CHECK(fog.detail_far() == std::numeric_limits<float32>::max());
+
+    fog.fades_details = true;
+    fog.enabled       = false;
+    CHECK(fog.detail_far() == std::numeric_limits<float32>::max());
 }

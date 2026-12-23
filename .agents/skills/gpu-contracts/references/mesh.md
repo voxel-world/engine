@@ -26,11 +26,11 @@
   биты `25:23` свободны и нулевые, `31:26` — код состояния (`quad::state_shift`,
   шесть бит, `gfx::shown_code`); `voxel.vert` берёт его как `data1 >> 26` и кладёт
   в `fragConvexMask` со сдвига `STATE_SHIFT` = 12, `voxel.frag` кладёт его в канал b
-  нормали G-buffer, `lighting.comp` показывает в виде `state` (`debug_view == 11`). Сторож стороны C++ — `a quad carries the
+  нормали G-buffer, `lighting.comp` показывает в виде `state` (`debug_view == 7`). Сторож стороны C++ — `a quad carries the
   shown code of its voxel's state and zero without one`; чтение в шейдере —
   только вид `state` глазами. Номер материала идёт туда же со сдвига
   `MATERIAL_SHIFT` = 18 (восемь бит) из `voxel.vert` и `grass.vert`; `voxel.frag` кладёт его
-  в канал a shading G-buffer, `lighting.comp` показывает в виде `material` (`debug_view == 12`); сдвиг записан трижды и ничем не
+  в канал a shading G-buffer, `lighting.comp` показывает в виде `material` (`debug_view == 8`); сдвиг записан трижды и ничем не
   сторожится. Весов качания по углам
   больше нет: листва движется вся одинаково, а мешер оставляет грани на её стыке
   с остальным (`docs/architecture/rendering.md`). Затенения, выпуклости и света в кваде нет: их считает фрагмент (см. «Занятость»
@@ -101,13 +101,13 @@
 - **C++:** `palette_buffer` (`resource/palette_buffer.cpp`) — запись
   `palette_entry` на тип в порядке `color_catalog::all()`: `color` — цвет через
   `palette_gamma`, `w` не читается. Рядом — запись `material_entry` на строку
-  `material_catalog::all()`: `look.x` — `glow / 255`, остальное свободно.
-- **GLSL:** `PaletteBuffer` (`set = 4`, привязка 0) из `PaletteEntry`
+  `material_catalog::all()`: `look.x` — `glow / glow_max`, остальное свободно.
+- **GLSL:** `PaletteBuffer` (`set = 2`, привязка 0) из `PaletteEntry`
   (`vec4 color`) в `voxel.vert` и `grass.vert` по индексу
   `(data1 >> 14) & 0xFF`, то есть по вокселю; `MaterialBuffer` (привязка 1) из
   `MaterialEntry` (`vec4 look`) по индексу `data0 >> 24`. `look.x` уходит в
   `fragGlow` (location 2, component 3); `voxel.frag` кладёт его в канал b
-  shading G-buffer (восемь бит), `lighting.comp` умножает его на `glow_params.x`.
+  shading G-buffer (восемь бит), `lighting.comp` считает из него ширину ореола, а сама грань светится цветом `glowFace` с силой `glow_params.x`: тёмные цвета подняты до `GLOW_DIMMEST`.
 - **Номер материала в кваде** пишет `quad::pack` сдвигом `quad::material_shift`
   (24); биты `31:26` второго слова (`quad::state_shift`) несут код состояния (см.
   «Квад: упаковка»). Номер в кваде мешер берёт из слоя материала модели,
