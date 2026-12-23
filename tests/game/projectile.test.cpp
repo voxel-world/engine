@@ -613,3 +613,46 @@ TEST_CASE(
     r.tick();
     REQUIRE_FALSE(r.alive(shot));
 }
+
+TEST_CASE(
+    "an arrow stuck in a body turns with it as one piece, without spinning around its shaft",
+    "[game][projectile]"
+) {
+    range r;
+    r.shots().tuning().gravity_scale = 0.0F;
+    const auto limb                  = r.part({0.0F, 0.0F, 150.0F}, {32, 32, 32});
+    r.tick();
+
+    const auto shot = r.loose({0.0F, 60.0F, 30.0F}, {0.0F, -200.0F, 400.0F});
+    r.run_for(0.6F);
+    REQUIRE(r.world.get<game::projectile_component>(shot).carried_by == limb);
+
+    const std::array axes{
+        vec3f{1.0F, 0.0F, 0.0F}, vec3f{0.0F, 1.0F, 0.0F}, vec3f{0.0F, 0.0F, 1.0F}
+    };
+    const quat at_hit = r.world.get<ecs::transform_component>(shot).get_rotation();
+
+    for (const vec3f degrees : {
+             vec3f{0.0F, 0.0F, 0.0F},
+             vec3f{0.0F, 45.0F, 0.0F},
+             vec3f{0.0F, 90.0F, 0.0F},
+             vec3f{0.0F, 180.0F, 0.0F},
+             vec3f{0.0F, 270.0F, 0.0F},
+             vec3f{0.0F, 0.0F, 120.0F},
+             vec3f{70.0F, -130.0F, 35.0F},
+         }) {
+        const quat turn = math::euler_to_quat(
+            {math::radians(degrees.x), math::radians(degrees.y), math::radians(degrees.z)}
+        );
+        r.world.edit<ecs::transform_component>(limb).set_rotation(turn);
+        r.tick();
+        r.tick();
+
+        const quat now = r.world.get<ecs::transform_component>(shot).get_rotation();
+        INFO("body turned by " << degrees.x << ' ' << degrees.y << ' ' << degrees.z);
+        for (const vec3f& axis : axes) {
+            const vec3f expected = game::turned(turn, game::turned(at_hit, axis));
+            CHECK(math::distance(game::turned(now, axis), expected) < 0.01F);
+        }
+    }
+}
