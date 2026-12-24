@@ -493,9 +493,15 @@ auto world_store::load_plan(
     if (!*present) {
         return std::nullopt;
     }
-    const auto bytes = fs::read_bytes(path, most_bytes);
+    const auto bytes = retry_io([&]() -> std::expected<std::vector<uint8>, store_error> {
+        auto read = fs::read_bytes(path, most_bytes);
+        if (!read) {
+            return std::unexpected(store_error::io);
+        }
+        return std::move(*read);
+    });
     if (!bytes) {
-        return std::unexpected(store_error::io);
+        return std::unexpected(bytes.error());
     }
     auto plan = decode_region_plan(*bytes);
     if (!plan) {
@@ -516,10 +522,12 @@ auto world_store::save_plan(
         return {};
     }
     const auto bytes = encode_region_plan(plan);
-    if (!fs::write_bytes(state_->plan_path(plan.region), bytes, fs::write_mode::replace)) {
-        return std::unexpected(store_error::io);
-    }
-    return {};
+    return retry_io([&]() -> std::expected<void, store_error> {
+        if (!fs::write_bytes(state_->plan_path(plan.region), bytes, fs::write_mode::replace)) {
+            return std::unexpected(store_error::io);
+        }
+        return {};
+    });
 }
 
 auto world_store::hold_writes(

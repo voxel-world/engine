@@ -559,7 +559,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a hundred checkpoints of explosions do not grow the world past its working volume",
+    "a hundred checkpoints of explosions keep the world within its working volume and one copy",
     "[storage][checkpoint]"
 ) {
     const testing::scratch_directory scratch{"world-checkpoint-growth"};
@@ -573,6 +573,9 @@ TEST_CASE(
     const auto written = session.saver().stats().chunks_saved;
     tile_room peak;
     uint64 working = 0;
+    uint64 copy    = 0;
+    uint64 early   = 0;
+    uint64 late    = 0;
     uint64 before  = room_of(root / "tiles" / content::tile_file_name({0, 0})).live;
     for (int32 round = 0; round < 110; ++round) {
         auto fresh = blasts;
@@ -597,14 +600,20 @@ TEST_CASE(
         checkpoint_now(session);
         const auto fresh_bytes = session.saver().store()->stats().bytes_written - put;
         working                = std::max(working, before + fresh_bytes);
+        copy                   = std::max(copy, fresh_bytes);
         const auto room        = room_of(root / "tiles" / content::tile_file_name({0, 0}));
         peak.live              = std::max(peak.live, room.live);
         peak.bytes             = std::max(peak.bytes, room.bytes);
         before                 = room.live;
+        auto& half             = round < 55 ? early : late;
+        half                   = std::max(half, room.bytes);
     }
     CHECK(session.saver().stats().chunks_saved == written + 1100);
     INFO("largest file " << peak.bytes << ", most live " << peak.live << ", working " << working);
-    CHECK(peak.bytes <= working + (blasts.size() * content::tile_page_size));
+    CHECK(peak.bytes <= working + copy + (blasts.size() * content::tile_page_size));
+    REQUIRE(early > 0);
+    REQUIRE(late > 0);
+    CHECK(late <= early + copy);
     CHECK(session.saver().stats().failures == 0);
 }
 
@@ -627,10 +636,13 @@ auto damage(
     for (std::size_t at = from; at < from + count; ++at) {
         bytes[at] ^= 0x5AU;
     }
-    std::ofstream out{file, std::ios::binary | std::ios::trunc};
+    std::fstream out{file, std::ios::binary | std::ios::in | std::ios::out};
+    REQUIRE(out.is_open());
+    out.seekp(static_cast<std::streamoff>(from));
     out.write(
-        reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())
+        reinterpret_cast<const char*>(bytes.data() + from), static_cast<std::streamsize>(count)
     );
+    REQUIRE(out.good());
 }
 
 auto column_place(
@@ -683,6 +695,47 @@ TEST_CASE(
     stored_world after{reopen_store(root), nullptr, jobs};
     CHECK(voxel_at(after.grid(), cells[0]) == tower);
     CHECK(voxel_at(after.grid(), cells[1]) != tower);
+}
+
+TEST_CASE(
+    "a column that was unreadable for a while keeps its sky after an edit in its air",
+    "[storage][damage]"
+) {
+    const testing::scratch_directory scratch{"world-returned-column"};
+    const auto root = scratch.path() / "world";
+    const auto file = root / "tiles" / content::tile_file_name({0, 0});
+    const vec3i cell{84, 3000, 84};
+    task_executor jobs;
+    vec3i open_air{100, 0, 100};
+    std::optional<uint8> expected;
+    {
+        stored_world session{make_store(root), shallow(), jobs};
+        const auto surface = session.grid().get_surface_voxel_y(open_air.x, open_air.z);
+        REQUIRE(surface);
+        open_air.y = *surface + 1;
+        expected   = sky_at(session.grid(), open_air);
+        REQUIRE(expected);
+        REQUIRE(*expected > 0);
+    }
+    const auto place = column_place(file, {1, 1});
+    damage(file, place, 4);
+    {
+        stored_world session{reopen_store(root), nullptr, jobs};
+        CHECK(session.grid().column_levels({1, 1}).empty());
+        damage(file, place, 4);
+        auto edit = session.grid().begin_edit();
+        REQUIRE(edit);
+        REQUIRE(edit->set_voxel(cell, tower));
+        REQUIRE(edit->commit());
+        checkpoint_now(session);
+        REQUIRE(session.saver().stats().failures == 0);
+    }
+    stored_world after{reopen_store(root), nullptr, jobs};
+    CHECK(voxel_at(after.grid(), cell) == tower);
+    CHECK(after.grid().get_surface_voxel_y(open_air.x, open_air.z) == open_air.y - 1);
+    const auto returned = sky_at(after.grid(), open_air);
+    REQUIRE(returned);
+    CHECK(int32{*returned} == int32{*expected});
 }
 
 TEST_CASE(

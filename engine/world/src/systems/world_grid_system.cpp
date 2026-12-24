@@ -1019,13 +1019,21 @@ auto world_grid_system::accept_tops_(
             (record->data() | record->stone()).for_each([&](int32 level) {
                 covered->cover_all(level);
             });
+            record->data().for_each([&](int32 level) { covered->set_unresolved(level); });
             arrival->tops = std::move(covered);
         }
         layer.grid->set_tops(column, std::move(arrival->tops));
-        const auto levels = layer.grid->column_levels(column);
-        for (const int32 level : std::vector<int32>{levels.begin(), levels.end()}) {
-            static_cast<void>(settle_tops_(layer, {column.x, level, column.y}, std::nullopt));
+        ::vw::content::level_set read;
+        for (const int32 level : layer.grid->column_levels(column)) {
+            read.set(level);
         }
+        if (const auto staged = layer.staged_levels.find(column);
+            staged != layer.staged_levels.end()) {
+            read = read | staged->second;
+        }
+        read.for_each([&](int32 level) {
+            static_cast<void>(settle_tops_(layer, {column.x, level, column.y}, std::nullopt));
+        });
         layer.touched.insert(column);
     }
 }
