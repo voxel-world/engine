@@ -292,6 +292,15 @@ struct world_edit_storage {
             return std::unexpected(*error_);
         }
         auto* target = grid_->get_chunk(coord);
+        if (target == nullptr && grid_->chunk_kind(coord) == world_chunk_kind::stone) {
+            target = grid_->bare_stone(coord);
+            if (target == nullptr) {
+                static_cast<void>(fail(world_edit_error::model_failure));
+                return std::unexpected(*error_);
+            }
+            topology_  = grid_->topology_revision();
+            occupancy_ = grid_->occupancy_serial();
+        }
         auto& models = grid_->world_->system<model_system>();
         if (target == nullptr) {
             auto draft =
@@ -336,13 +345,14 @@ struct world_edit_storage {
         vec3i coord, bool needs_terrain
     ) -> std::expected<bool, world_edit_error> {
         if (skip_absent_) {
-            return context_.find_chunk(coord) != nullptr;
+            const auto kind = context_.kind_of(coord);
+            return kind == world_chunk_kind::data || kind == world_chunk_kind::stone;
         }
         if (!context_.chunk_known(coord)) {
             static_cast<void>(fail(world_edit_error::unknown_column));
             return std::unexpected(*error_);
         }
-        if (context_.find_chunk(coord) == nullptr) {
+        if (context_.kind_of(coord) == world_chunk_kind::air) {
             return needs_terrain || index_of(coord) != no_edit;
         }
         return true;
@@ -628,7 +638,7 @@ struct world_edit_storage {
             return view.valid() ? view.voxel_at(local_of(cell)) : voxel{};
         }
         const auto view = source(coord);
-        return view ? view->voxel_at(local_of(cell)) : voxel{};
+        return view ? view->voxel_at(local_of(cell)) : grid_->absent_voxel(coord);
     }
 
     auto read_matter(
@@ -762,7 +772,7 @@ struct world_edit_storage {
         const auto before = source(coord);
         if (error_)
             return std::unexpected(*error_);
-        if ((before ? before->voxel_at(local) : voxel{}) == value) {
+        if ((before ? before->voxel_at(local) : grid_->absent_voxel(coord)) == value) {
             return {};
         }
         const auto index = ensure(coord);
@@ -795,7 +805,9 @@ struct world_edit_storage {
         const auto before = source(coord);
         if (error_)
             return std::unexpected(*error_);
-        if (!before || before->voxel_at(local).is_empty() || before->state_at(local) == state) {
+        const voxel here     = before ? before->voxel_at(local) : grid_->absent_voxel(coord);
+        const voxel_state is = before ? before->state_at(local) : voxel_state{};
+        if (here.is_empty() || is == state) {
             return {};
         }
         const auto index = ensure(coord);
@@ -856,12 +868,13 @@ struct world_edit_storage {
                     auto view = source(coord);
                     if (error_)
                         return std::unexpected(*error_);
-                    uint32 index = index_of(coord);
+                    const voxel absent = view ? voxel{} : grid_->absent_voxel(coord);
+                    uint32 index       = index_of(coord);
                     for (int32 y = from.y; y <= to.y; ++y) {
                         for (int32 z = from.z; z <= to.z; ++z) {
                             for (int32 x = from.x; x <= to.x; ++x) {
                                 const vec3i local{x, y, z};
-                                const voxel before = view ? view->voxel_at(local) : voxel{};
+                                const voxel before = view ? view->voxel_at(local) : absent;
                                 const vec3i cell   = base + local;
                                 const bool fixture = !value.is_empty() && occupied(cell);
                                 if (fixture && !only_empty) {
@@ -1308,7 +1321,7 @@ struct world_edit_storage {
                 levels.insert(position, edit.coord.y);
             }
             if (auto* known = grid_->known_columns_.find({edit.coord.x, edit.coord.z})) {
-                known->set(edit.coord.y);
+                known->set_data(edit.coord.y);
             }
         }
         if (materialized) {
@@ -1356,9 +1369,14 @@ struct world_edit_storage {
                             neighbor->get_volume()->read_voxels(),
                             grid_->world_->catalog().materials.swaying()
                         );
-                    } else if (grid_->chunk_kind(edit.coord + spatial::cube::normal_offset(face)) ==
-                               world_chunk_kind::air) {
-                        volume.set_boundary_air(face);
+                    } else {
+                        const auto kind =
+                            grid_->chunk_kind(edit.coord + spatial::cube::normal_offset(face));
+                        if (kind == world_chunk_kind::air) {
+                            volume.set_boundary_air(face);
+                        } else if (kind == world_chunk_kind::stone) {
+                            volume.set_boundary_stone(face);
+                        }
                     }
                     if (volume.has_boundary_slice(face)) {
                         edit.target->set_known_neighbors(
@@ -1377,6 +1395,23 @@ struct world_edit_storage {
                         neighbor->known_neighbors() | spatial::cube::face_mask(opposite)
                     );
                 }
+            }
+        }
+    }
+
+    auto settle_stone() -> void {
+        for (const auto& edit : chunks_) {
+            if (!edit.geometry && !edit.state) {
+                continue;
+            }
+            edit.target->bared_stone_ = false;
+            if (auto* known = grid_->known_columns_.find({edit.coord.x, edit.coord.z})) {
+                known->set_data(edit.coord.y);
+            }
+            if (edit.geometry) {
+                grid_->bare_stone_around(
+                    edit.coord, edit.materialized ? spatial::cube::all_faces_mask : edit.boundaries
+                );
             }
         }
     }
@@ -1656,6 +1691,7 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
             }
         }
     }
+    storage.settle_stone();
     abort();
     return *result;
 }

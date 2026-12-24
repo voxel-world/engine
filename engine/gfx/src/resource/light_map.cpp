@@ -108,7 +108,8 @@ auto sky_level_around(
         const vec3i chunk{voxel.x >> 6, voxel.y >> 6, voxel.z >> 6};
         const auto* placed = grid->find_chunk(chunk);
         if (placed == nullptr) {
-            return light_field::max_level;
+            return grid->absent_voxel(chunk).is_empty() ? std::optional{light_field::max_level} :
+                                                          std::nullopt;
         }
         const auto& volume = placed->get_volume();
         if (volume == nullptr || !volume->is_lit()) {
@@ -341,7 +342,7 @@ auto light_map::refresh_(
                 field = volume->light();
                 kind  = held_kind::field;
             }
-        } else if (grid->chunk_kind(chunk) == ecs::world_chunk_kind::air) {
+        } else if (grid->chunk_known(chunk)) {
             kind = grid->absent_sky(chunk) == 0 ? held_kind::dark : held_kind::open;
         }
     }

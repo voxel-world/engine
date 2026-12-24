@@ -36,6 +36,7 @@ target_sources(vw_world_content
         src/content/model_library.cpp
         src/storage/chunk_codec.cpp
         src/storage/tile_file.cpp
+        src/storage/tile_format.cpp
         src/storage/world_store.cpp
 )
 

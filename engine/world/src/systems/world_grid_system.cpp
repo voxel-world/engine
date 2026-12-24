@@ -335,6 +335,7 @@ auto world_grid_system::update(
     stats_.request_ms += measure_ms([&] { dispatch_reads_(layer); });
     stats_.stage_ms += measure_ms([&] { stage_arrivals_(layer); });
     stats_.integrate_ms += measure_ms([&] { integrate_ready_(layer); });
+    adopt_bared_(layer);
     settle_retired_(layer);
     if (saver_) {
         saver_->scan(*layer.grid, world_->resource<frame_budget>(), dt);
@@ -606,6 +607,10 @@ auto world_grid_system::fill_face_(
         vol.set_boundary_air(face);
         return true;
     }
+    if (layer.grid->chunk_kind(at) == world_chunk_kind::stone) {
+        vol.set_boundary_stone(face);
+        return true;
+    }
     return false;
 }
 
@@ -621,6 +626,10 @@ auto world_grid_system::refresh_boundary_(
     for (const spatial::cube::face face : spatial::cube::faces) {
         if (!vol.has_boundary_slice(face) && fill_face_(layer, vol, chunk_coord, face)) {
             filled = true;
+            placed->set_known_neighbors(static_cast<uint8>(
+                placed->known_neighbors() | spatial::cube::face_mask(face)
+            ));
+            layer.grid->bare_stone_around(chunk_coord, spatial::cube::face_mask(face));
         }
     }
     return filled;
@@ -695,6 +704,13 @@ auto world_grid_system::integrate_ready_(
         });
         create_total += measure_ms([&] {
             layer.grid->place_chunk(coord, std::move(data.volume), std::move(data.owner));
+            layer.grid->bare_stone_around(coord, spatial::cube::all_faces_mask);
+            for (const vec3i side : chunk_sides) {
+                const auto* beside = layer.grid->find_chunk(coord + side);
+                if (beside != nullptr && beside->is_bared_stone()) {
+                    static_cast<void>(refresh_boundary_(layer, coord + side));
+                }
+            }
         });
         layer.arrivals.push_back(coord);
         if (!data.fixtures.empty()) {
@@ -715,6 +731,21 @@ auto world_grid_system::integrate_ready_(
     }
     stats_.boundary_from_ms = faces_total;
     stats_.chunk_create_ms  = create_total;
+}
+
+auto world_grid_system::adopt_bared_(
+    chunk_layer& layer
+) -> void {
+    for (const vec3i coord : layer.grid->take_bared()) {
+        const auto* held = layer.grid->find_chunk(coord);
+        if (held == nullptr) {
+            continue;
+        }
+        static_cast<void>(refresh_boundary_(layer, coord));
+        if (saver_ && held->is_bared_stone()) {
+            saver_->adopt(*layer.grid, coord);
+        }
+    }
 }
 
 auto world_grid_system::unload_chunk_(
@@ -741,8 +772,15 @@ auto world_grid_system::unload_far_(
     chunk_layer& layer
 ) -> void {
     std::vector<vec3i> leaving;
-    layer.grid->for_each_chunk([&](vec3i coord, const chunk&) {
-        if (!layer.planner.is_kept(coord)) {
+    const auto holds_a_wall = [&](vec3i coord, const chunk& held) {
+        return held.is_bared_stone() && std::ranges::any_of(chunk_sides, [&](vec3i side) {
+            const auto* beside = layer.grid->find_chunk(coord + side);
+            return beside != nullptr && !beside->is_bared_stone() &&
+                layer.planner.is_kept(coord + side);
+        });
+    };
+    layer.grid->for_each_chunk([&](vec3i coord, const chunk& held) {
+        if (!layer.planner.is_kept(coord) && !holds_a_wall(coord, held)) {
             leaving.push_back(coord);
         }
     });
@@ -829,7 +867,8 @@ auto world_grid_system::update_status_(
     const auto& grid     = *layer.grid;
     const auto present   = [&](vec3i coord) {
         const auto kind = grid.chunk_kind(coord);
-        return kind == world_chunk_kind::air || grid.has_chunk(coord);
+        return kind == world_chunk_kind::air || kind == world_chunk_kind::stone ||
+            grid.has_chunk(coord);
     };
     layer.planner.for_each_near([&](vec3i coord) {
         ++status.near_total;

@@ -417,7 +417,7 @@ TEST_CASE(
     vec3i stored{};
     bool found = false;
     for (int32 y = content::world_chunk_min_y; y <= content::world_chunk_max_y && !found; ++y) {
-        found  = arrival->directory.has_chunk({1, y, 1});
+        found  = !arrival->directory.column(1, 1).air().has(y);
         stored = {1, y, 1};
     }
     REQUIRE(found);

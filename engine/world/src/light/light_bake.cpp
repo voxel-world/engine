@@ -167,6 +167,9 @@ auto light_relight::place_of_(
         cached_.loaded     = true;
         cached_.open_air   = true;
         cached_.open_level = grid.absent_sky(chunk);
+    } else if (const auto stone = grid.absent_voxel(chunk); !stone.is_empty()) {
+        cached_.loaded = true;
+        cached_.stone  = stone;
     }
     return cached_;
 }
@@ -179,7 +182,7 @@ auto light_relight::level_(
         return std::nullopt;
     }
     if (at.field == nullptr) {
-        return at.open_air ? std::optional{at.open_level} : std::nullopt;
+        return at.open_level;
     }
     return at.field->level_at(local_of(voxel));
 }
@@ -188,7 +191,7 @@ auto light_relight::voxel_(
     world_grid& grid, vec3i at
 ) -> voxel {
     const place& found = place_of_(grid, at);
-    return found.voxels.valid() ? found.voxels.voxel_at(local_of(at)) : voxel{};
+    return found.voxels.valid() ? found.voxels.voxel_at(local_of(at)) : found.stone;
 }
 
 auto light_relight::put_(
@@ -372,18 +375,22 @@ struct seam_side {
     model_view voxels;
     const light_field* field = nullptr;
     bool open_air            = false;
+    bool stone               = false;
     uint8 open_level         = open_sky;
 
     [[nodiscard]] auto empty_at(
         vec3i local
     ) const -> bool {
+        if (stone) {
+            return false;
+        }
         return open_air || !voxels.valid() || voxels.voxel_at(local).is_empty();
     }
 
     [[nodiscard]] auto level_at(
         vec3i local
     ) const -> uint8 {
-        return open_air ? open_level : field->level_at(local);
+        return open_air || stone ? open_level : field->level_at(local);
     }
 
     struct uniform_block {
@@ -396,6 +403,9 @@ struct seam_side {
     ) const -> std::optional<uniform_block> {
         if (open_air) {
             return uniform_block{.empty = true, .level = open_level};
+        }
+        if (stone) {
+            return uniform_block{.empty = false, .level = 0};
         }
         const uint16 entry = field->page_entry(light_field::page_of(local.x, local.y, local.z));
         if (light_field::is_mixed(entry)) {
@@ -419,6 +429,9 @@ enum class face_fill : uint8 { empty, solid, mixed };
 auto face_fill_of(
     const seam_side& at, int32 axis, int32 layer
 ) -> face_fill {
+    if (at.stone) {
+        return face_fill::solid;
+    }
     if (at.open_air || !at.voxels.valid()) {
         return face_fill::empty;
     }
@@ -447,7 +460,7 @@ auto face_fill_of(
 auto uniform_level_of(
     const seam_side& at
 ) -> std::optional<uint8> {
-    if (at.open_air) {
+    if (at.open_air || at.stone) {
         return at.open_level;
     }
     return at.field->is_uniform() ? std::optional{at.field->uniform_level()} : std::nullopt;
@@ -472,6 +485,9 @@ auto seam_side_of(
         return seam_side{
             .voxels = {}, .field = nullptr, .open_air = true, .open_level = grid.absent_sky(chunk)
         };
+    }
+    if (grid.chunk_kind(chunk) == world_chunk_kind::stone) {
+        return seam_side{.voxels = {}, .field = nullptr, .stone = true, .open_level = 0};
     }
     return std::nullopt;
 }

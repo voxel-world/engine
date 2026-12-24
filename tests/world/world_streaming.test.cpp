@@ -102,6 +102,8 @@ public:
 
             if (waiting && placed_this_frame_ == 0 && gs.status().tiles_pending > 0) {
                 gs.generator()->wait_idle();
+            } else if (waiting && placed_this_frame_ == 0 && gs.get_stats().reads_pending > 0) {
+                std::this_thread::sleep_for(std::chrono::microseconds{200});
             }
         }
     }
@@ -298,8 +300,9 @@ TEST_CASE(
     world w;
     world_grid grid{w, 1};
     vw::content::tile_directory directory;
-    directory.set(*vw::content::chunk_slot({1, 0, 1}));
-    directory.set_dark(*vw::content::chunk_slot({1, 3, 1}));
+    auto& column = directory.column_of(*vw::content::chunk_slot({1, 0, 1}));
+    column.set_data(0);
+    column.set_dark(3);
     grid.set_tile_directory({0, 0}, directory);
 
     CHECK(grid.chunk_kind({1, 0, 1}) == world_chunk_kind::unknown);
@@ -432,147 +435,165 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "buried rock costs no entity", "[world][grid]"
+    "buried rock costs no chunk and still reads as rock", "[world][grid][stone]"
 ) {
     task_executor jobs;
     world w;
     const settled_grid settled{w, jobs};
 
-    auto& grid = *w.system<world_grid_system>().grid();
+    const auto& gs   = w.system<world_grid_system>();
+    const auto& grid = *gs.grid();
 
-    constexpr int32 s = chunk::size;
-
-    const auto seam_is_solid = [&](const chunk& neighbor, spatial::cube::face toward) -> bool {
-        const spatial::cube::face facing_back = spatial::cube::opposite(toward);
-        const int32 seam                      = spatial::cube::boundary_coordinate(facing_back, s);
-
-        for (int32 a = 0; a < s; ++a) {
-            for (int32 b = 0; b < s; ++b) {
-                const vec3i local =
-                    spatial::cube::lift_off_face_plane(facing_back, vec2i{a, b}, seam);
-
-                if (neighbor.get_color(local).is_empty()) {
-                    return false;
-                }
-            }
-        }
-        return true;
+    const auto open_beside = [&](vec3i coord) {
+        return std::ranges::any_of(spatial::cube::faces, [&](spatial::cube::face face) {
+            const vec3i at    = coord + spatial::cube::normal_offset(face);
+            const auto* other = grid.find_chunk(at);
+            return other != nullptr ? !other->get_volume()->closes_face(
+                                          spatial::cube::opposite(face),
+                                          w.catalog().materials.swaying()
+                                      ) :
+                                      grid.chunk_kind(at) == world_chunk_kind::air;
+        });
     };
 
-    std::size_t skipped  = 0;
-    std::size_t verified = 0;
+    std::size_t absent = 0;
+    gs.planner().for_each_visible([&](vec3i coord) {
+        if (grid.chunk_kind(coord) != world_chunk_kind::stone) {
+            return;
+        }
+        ++absent;
+        INFO("chunk " << coord.x << "," << coord.y << "," << coord.z);
+        REQUIRE_FALSE(open_beside(coord));
+        REQUIRE_FALSE(grid.has_chunk(coord));
+        const vec3i cell = (coord * chunk::size) + vec3i{5, 6, 7};
+        REQUIRE_FALSE(grid.matter_at(cell).is_empty());
+        REQUIRE_FALSE(grid.get_color(cell * grid.world_units_per_voxel()).is_empty());
+        REQUIRE(grid.absent_sky(coord) == 0);
+        REQUIRE(grid_voxels{grid}.solid_at(cell));
+    });
+    REQUIRE(absent > 0);
 
     grid.for_each_chunk([&](vec3i coord, const chunk& c) {
-        if (c.is_drawn()) {
-            return;
-        }
-        ++skipped;
-
         INFO("chunk " << coord.x << "," << coord.y << "," << coord.z);
-
-        if (!c.is_solid()) {
-            bool all_air = true;
-            for (int32 x = 0; x < s && all_air; ++x) {
-                for (int32 y = 0; y < s && all_air; ++y) {
-                    for (int32 z = 0; z < s && all_air; ++z) {
-                        all_air = c.is_empty(x, y, z);
-                    }
-                }
-            }
-            REQUIRE(all_air);
-            return;
-        }
-
-        for (const spatial::cube::face face : spatial::cube::faces) {
-            INFO("face " << static_cast<int32>(face));
-
-            auto* neighbor = grid.get_chunk(coord + spatial::cube::normal_offset(face));
-            if (neighbor == nullptr) {
-                REQUIRE((c.known_neighbors() & spatial::cube::face_mask(face)) != 0);
-                continue;
-            }
-
-            REQUIRE(seam_is_solid(*neighbor, face));
-            ++verified;
-        }
+        REQUIRE((c.is_drawn() || !c.is_solid()));
     });
-
-    REQUIRE(skipped > 0);
-    REQUIRE(verified > 0);
-    REQUIRE(grid.drawn_chunk_count() == grid.chunk_count() - skipped);
 }
 
 TEST_CASE(
-    "a chunk with no entity still holds its voxels", "[world][grid]"
+    "digging absent rock makes the chunk and bares its neighbours", "[world][grid][stone]"
 ) {
     task_executor jobs;
     world w;
     const settled_grid settled{w, jobs};
 
-    auto& grid = *w.system<world_grid_system>().grid();
+    auto& gs   = w.system<world_grid_system>();
+    auto& grid = *gs.grid();
 
-    std::size_t checked = 0;
-
-    grid.for_each_chunk([&](vec3i coord, const chunk& c) {
-        if (c.is_drawn() || !c.is_solid()) {
-            return;
-        }
-        ++checked;
-
-        INFO("chunk " << coord.x << "," << coord.y << "," << coord.z);
-        REQUIRE_FALSE(c.is_empty(0, 0, 0));
-        REQUIRE_FALSE(c.is_empty(chunk::size - 1, chunk::size - 1, chunk::size - 1));
-    });
-
-    REQUIRE(checked > 0);
-}
-
-TEST_CASE(
-    "digging a seam tells both sides", "[world][grid]"
-) {
-    task_executor jobs;
-    world w;
-    const settled_grid settled{w, jobs};
-
-    auto& grid = *w.system<world_grid_system>().grid();
-
+    const vec3i east_step{1, 0, 0};
     std::optional<vec3i> target;
-    grid.for_each_chunk([&](vec3i coord, const chunk& c) {
-        if (target || c.is_drawn() || !c.is_solid()) {
-            return;
-        }
-        if (grid.has_chunk(coord + vec3i{1, 0, 0})) {
+    gs.planner().for_each_visible([&](vec3i coord) {
+        if (!target && grid.chunk_kind(coord) == world_chunk_kind::stone &&
+            grid.chunk_kind(coord + east_step) == world_chunk_kind::stone) {
             target = coord;
         }
     });
-
     REQUIRE(target.has_value());
 
-    auto* digger = grid.get_chunk(*target);
-    auto* east   = grid.get_chunk(*target + vec3i{1, 0, 0});
-    REQUIRE(east != nullptr);
-    REQUIRE_FALSE(digger->is_drawn());
-
     constexpr int32 last = chunk::size - 1;
-    const vec3i local{last, 20, 30};
+    const vec3i middle   = (*target * chunk::size) + vec3i{32, 32, 32};
+    const vec3i seam     = (*target * chunk::size) + vec3i{last, 20, 30};
     const auto scale     = grid.world_units_per_voxel();
-    const auto world_pos = grid.chunk_to_world_coord(*target) + (local * scale);
 
-    grid.set_voxel(world_pos, color_ids::air);
+    grid.set_voxel(middle * scale, color_ids::air);
+    REQUIRE(grid.matter_at(middle).is_empty());
+    REQUIRE_FALSE(grid.matter_at(middle + vec3i{1, 0, 0}).is_empty());
+    REQUIRE(grid.has_chunk(*target));
+    REQUIRE_FALSE(grid.has_chunk(*target + east_step));
 
-    REQUIRE(grid.get_color(world_pos).is_empty());
+    grid.set_voxel(seam * scale, color_ids::air);
+    REQUIRE(grid.matter_at(seam).is_empty());
 
+    const auto* digger = grid.find_chunk(*target);
+    const auto* east   = grid.find_chunk(*target + east_step);
+    REQUIRE(digger != nullptr);
+    REQUIRE(east != nullptr);
     REQUIRE(digger->is_drawn());
-    REQUIRE(digger->known_neighbors() != 0);
     REQUIRE(east->is_drawn());
+    REQUIRE(east->is_bared_stone());
     REQUIRE(east->get_volume()->has_boundary_slice(spatial::cube::face::neg_x));
-    REQUIRE_FALSE(
-        east->get_volume()->is_boundary_solid(spatial::cube::face::neg_x, 0, local.y, local.z)
-    );
+    REQUIRE_FALSE(east->get_volume()->is_boundary_solid(spatial::cube::face::neg_x, 0, 20, 30));
+    REQUIRE(east->get_volume()->is_boundary_solid(spatial::cube::face::neg_x, 0, 21, 30));
 
-    REQUIRE(
-        east->get_volume()->is_boundary_solid(spatial::cube::face::neg_x, 0, local.y + 1, local.z)
-    );
+    const auto rock = grid.matter_at(seam + east_step);
+    static_cast<void>(grid.unload_chunk(*target + east_step));
+    REQUIRE(grid.chunk_kind(*target + east_step) == world_chunk_kind::stone);
+    REQUIRE(grid.matter_at(seam + east_step) == rock);
+    static_cast<void>(grid.unload_chunk(*target));
+    REQUIRE(grid.chunk_kind(*target) == world_chunk_kind::unknown);
+}
+
+TEST_CASE(
+    "a column record keeps runs of rock apart from data and dark air", "[world][grid][stone]"
+) {
+    using vw::content::column_record;
+    const voxel grey{color_ids::gray[4]};
+    const voxel pale{color_ids::gray[10]};
+    column_record column;
+    for (int32 y = -64; y <= 63; ++y) {
+        column.set_stone(y, grey);
+    }
+    CHECK(column.stone().count() == 128);
+    CHECK_FALSE(column.air().any());
+    column.set_stone(5, pale);
+    column.set_data(0);
+    column.set_air(63);
+    CHECK(column.stone_at(4) == grey);
+    CHECK(column.stone_at(5) == pale);
+    CHECK(column.stone_at(6) == grey);
+    CHECK(column.stone_at(0).is_empty());
+    CHECK(column.stone_at(63).is_empty());
+    CHECK(column.data().count() == 1);
+    CHECK(column.air().count() == 1);
+    column.set_stone(-64, pale);
+    CHECK(column.stone_at(-64) == pale);
+    CHECK(column.stone_at(-63) == grey);
+    column.set_dark(63);
+    column.set_dark(0);
+    CHECK(column.is_dark(63));
+    CHECK_FALSE(column.is_dark(0));
+    CHECK(column.data().lowest() == 0);
+    CHECK(vw::content::level_set{}.lowest() == std::nullopt);
+}
+
+TEST_CASE(
+    "rock beside known air is read as data", "[world][grid][stone]"
+) {
+    world w;
+    world_grid grid{w, 1};
+    const voxel grey{color_ids::gray[4]};
+    vw::content::tile_directory hill;
+    vw::content::tile_directory pit;
+    for (int32 z = 0; z < vw::content::tile_chunks; ++z) {
+        for (int32 x = 0; x < vw::content::tile_chunks; ++x) {
+            for (int32 y = vw::content::world_chunk_min_y; y <= 0; ++y) {
+                hill.column_of(*vw::content::chunk_slot({x, y, z})).set_stone(y, grey);
+                if (y <= -10) {
+                    pit.column_of(*vw::content::chunk_slot({x, y, z})).set_stone(y, grey);
+                }
+            }
+        }
+    }
+    const int32 edge = vw::content::tile_chunks - 1;
+    grid.set_tile_directory({0, 0}, hill);
+    CHECK(grid.chunk_kind({3, 0, 3}) == world_chunk_kind::unknown);
+    CHECK(grid.chunk_kind({3, -1, 3}) == world_chunk_kind::stone);
+    CHECK(grid.chunk_kind({edge, -5, 3}) == world_chunk_kind::stone);
+    CHECK(grid.chunk_kind({3, vw::content::world_chunk_min_y, 3}) == world_chunk_kind::stone);
+
+    grid.set_tile_directory({1, 0}, pit);
+    CHECK(grid.chunk_kind({edge, -5, 3}) == world_chunk_kind::unknown);
+    CHECK(grid.chunk_kind({edge - 1, -5, 3}) == world_chunk_kind::stone);
+    CHECK(grid.chunk_kind({edge, -10, 3}) == world_chunk_kind::stone);
 }
 
 TEST_CASE(

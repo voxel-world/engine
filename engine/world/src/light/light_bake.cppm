@@ -91,6 +91,7 @@ private:
         vec3i chunk{std::numeric_limits<int32>::min()};
         ::vw::content::model_view voxels;
         ::vw::content::light_field* field = nullptr;
+        voxel stone{};
         bool loaded                       = false;
         bool open_air                     = false;
         uint8 open_level                  = 0;

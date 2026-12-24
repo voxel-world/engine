@@ -682,6 +682,10 @@ auto combined_buffer_pool::update_chunk_visibility_(
 
             auto* c = grid->get_chunk(vec3i{to_chunk(cell.x), to_chunk(cell.y), to_chunk(cell.z)});
             if (c == nullptr) {
+                const vec3i chunk{to_chunk(cell.x), to_chunk(cell.y), to_chunk(cell.z)};
+                if (grid->chunk_kind(chunk) == ecs::world_chunk_kind::stone) {
+                    return &sealed;
+                }
                 return vw::ecs::cell_lookup::nothing_placed();
             }
             if (c->is_solid()) {
@@ -700,6 +704,7 @@ auto combined_buffer_pool::update_chunk_visibility_(
             switch (grid->chunk_kind(chunk)) {
                 case ecs::world_chunk_kind::air:
                     return true;
+                case ecs::world_chunk_kind::stone:
                 case ecs::world_chunk_kind::data:
                     return false;
                 case ecs::world_chunk_kind::unknown:

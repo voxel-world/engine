@@ -445,7 +445,9 @@ auto occupancy_clipmap::read_chunk_(
 
     const ecs::chunk* placed = grid.find_chunk(chunk);
     if (placed == nullptr) {
-        return ::vw::content::model_fill::air;
+        return grid.chunk_kind(chunk) == ecs::world_chunk_kind::stone ?
+            ::vw::content::model_fill::solid :
+            ::vw::content::model_fill::air;
     }
 
     const auto fill = placed->get_fill();

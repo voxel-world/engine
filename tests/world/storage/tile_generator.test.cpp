@@ -227,14 +227,14 @@ TEST_CASE(
     int32 dark           = 0;
     for (int32 y = 2; y < floating_slab::level; ++y) {
         const vec3i under{2, y, 2};
-        REQUIRE_FALSE(directory.has_chunk(under));
-        dark += directory.is_dark_chunk(under) ? 1 : 0;
+        REQUIRE_FALSE(directory.at_chunk(under).data().has(under.y));
+        dark += directory.at_chunk(under).is_dark(under.y) ? 1 : 0;
         const vec3i away{6, y, 6};
-        REQUIRE_FALSE(directory.has_chunk(away));
-        REQUIRE_FALSE(directory.is_dark_chunk(away));
+        REQUIRE_FALSE(directory.at_chunk(away).data().has(away.y));
+        REQUIRE_FALSE(directory.at_chunk(away).is_dark(away.y));
     }
     REQUIRE(dark == floating_slab::level - 2);
-    REQUIRE(directory.has_chunk({2, floating_slab::level, 2}));
+    REQUIRE(directory.column(2, 2).data().has(floating_slab::level));
 }
 
 TEST_CASE(
@@ -334,7 +334,7 @@ TEST_CASE(
     while (auto arrival = tiles.try_pop()) {
         REQUIRE(arrival->known);
         REQUIRE(arrival->generated);
-        REQUIRE(arrival->directory.count() > 0);
+        REQUIRE(arrival->directory.data_count() > 0);
         REQUIRE(delivered.insert({arrival->tile.x, arrival->tile.y}).second);
     }
     REQUIRE(delivered == asked);

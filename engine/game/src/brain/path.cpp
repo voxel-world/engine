@@ -28,6 +28,7 @@ struct ground_reader final {
     mutable const ecs::chunk* near_chunk = nullptr;
     mutable vec3i near_coord{0, 0, 0};
     mutable bool near_known = false;
+    mutable bool near_stone = false;
     walker_shape walker;
     float32 unit;
     int32 climb;
@@ -57,11 +58,13 @@ struct ground_reader final {
         const vec3i coord{part(x), part(y), part(z)};
         if (!near_known || coord != near_coord) {
             near_chunk = grid->find_chunk(coord);
+            near_stone = near_chunk == nullptr &&
+                grid->chunk_kind(coord) == ecs::world_chunk_kind::stone;
             near_coord = coord;
             near_known = true;
         }
         const vec3i local{x - (coord.x * side), y - (coord.y * side), z - (coord.z * side)};
-        return (near_chunk != nullptr && !near_chunk->get_color(local).is_empty()) ||
+        return near_stone || (near_chunk != nullptr && !near_chunk->get_color(local).is_empty()) ||
             grid->fixture_at({x, y, z}).is_valid();
     }
 

@@ -24,77 +24,16 @@ struct occupancy_change {
     auto operator==(const occupancy_change&) const -> bool = default;
 };
 
-enum class world_chunk_kind : uint8 { unknown, air, data };
-
-struct column_directory {
-    std::array<uint64, 2> data{};
-    std::array<uint64, 2> dark{};
-
-    [[nodiscard]] static constexpr auto bit_of(
-        int32 chunk_y
-    ) -> uint32 {
-        return static_cast<uint32>(chunk_y - ::vw::content::world_chunk_min_y);
-    }
-
-    [[nodiscard]] constexpr auto has(
-        int32 chunk_y
-    ) const -> bool {
-        const uint32 bit = bit_of(chunk_y);
-        return ((data[bit >> 6U] >> (bit & 63U)) & 1U) != 0U;
-    }
-
-    constexpr auto set(
-        int32 chunk_y
-    ) -> void {
-        if (::vw::content::inside_world_height(chunk_y)) {
-            const uint32 bit = bit_of(chunk_y);
-            data[bit >> 6U] |= uint64{1} << (bit & 63U);
-            dark[bit >> 6U] &= ~(uint64{1} << (bit & 63U));
-        }
-    }
-
-    constexpr auto clear(
-        int32 chunk_y
-    ) -> void {
-        if (::vw::content::inside_world_height(chunk_y)) {
-            const uint32 bit = bit_of(chunk_y);
-            data[bit >> 6U] &= ~(uint64{1} << (bit & 63U));
-        }
-    }
-
-    [[nodiscard]] constexpr auto is_dark(
-        int32 chunk_y
-    ) const -> bool {
-        const uint32 bit = bit_of(chunk_y);
-        return ((dark[bit >> 6U] >> (bit & 63U)) & 1U) != 0U;
-    }
-
-    constexpr auto set_dark(
-        int32 chunk_y
-    ) -> void {
-        if (::vw::content::inside_world_height(chunk_y) && !has(chunk_y)) {
-            const uint32 bit = bit_of(chunk_y);
-            dark[bit >> 6U] |= uint64{1} << (bit & 63U);
-        }
-    }
-
-    [[nodiscard]] constexpr auto lowest() const -> std::optional<int32> {
-        if (data[0] != 0U) {
-            return ::vw::content::world_chunk_min_y + std::countr_zero(data[0]);
-        }
-        if (data[1] != 0U) {
-            return ::vw::content::world_chunk_min_y + 64 + std::countr_zero(data[1]);
-        }
-        return std::nullopt;
-    }
-
-    auto operator==(const column_directory&) const -> bool = default;
-};
+enum class world_chunk_kind : uint8 { unknown, air, stone, data };
 
 struct world_chunk_read {
     world_chunk_kind kind = world_chunk_kind::unknown;
     const chunk* held     = nullptr;
     ::vw::content::model_view voxels;
+
+    [[nodiscard]] auto is_solid() const -> bool {
+        return held != nullptr ? held->is_solid() : kind == world_chunk_kind::stone;
+    }
 };
 
 struct world_edit_storage;
@@ -258,6 +197,12 @@ public:
     ) const -> bool {
         return chunk_kind(chunk_coord) != world_chunk_kind::unknown;
     }
+    [[nodiscard]] auto absent_voxel(vec3i chunk_coord) const -> voxel;
+    [[nodiscard]] auto matter_at(vec3i cell) const -> voxel;
+    // см. docs/architecture/world.md#вид-чанка
+    auto bare_stone(vec3i chunk_coord) -> chunk*;
+    auto bare_stone_around(vec3i chunk_coord, uint8 faces) -> void;
+    [[nodiscard]] auto take_bared() -> std::vector<vec3i>;
     // см. docs/architecture/world.md#резидентность
     [[nodiscard]] auto absent_sky(vec3i chunk_coord) const -> uint8;
     auto forget_record(vec3i chunk_coord) -> bool;
@@ -309,8 +254,6 @@ private:
     friend class world_edit_transaction;
     friend struct world_edit_storage;
     auto begin_edit_(bool skip_absent) -> std::expected<world_edit_transaction, world_edit_error>;
-    [[nodiscard]] auto chunk_holding_(vec3i at) const -> const chunk*;
-    [[nodiscard]] auto chunk_holding_(vec3i at) -> chunk*;
     auto set_cover_(vec3i support, uint8 form) -> void;
     auto stage_cover_payload_(vec3i source_chunk, const ::vw::content::cover_layer& payload)
         -> void;
@@ -319,6 +262,12 @@ private:
         -> void;
     auto reconcile_buried_cover_(vec3i terrain_chunk) -> void;
     auto clear_pending_cover_(vec2i column) -> void;
+    auto insert_chunk_(
+        vec3i chunk_coord,
+        std::shared_ptr<::vw::content::chunk_volume> volume,
+        ::vw::content::model_owner owner
+    ) -> chunk*;
+    auto bare_stone_beside_air_(vec2i column) -> void;
     auto renew_seam_(vec3i chunk_coord, spatial::cube::face face) -> void;
     auto redraw_chunk_(vec3i chunk_coord) -> void;
     auto note_occupancy_change_(const occupancy_change& change) -> void;
@@ -362,7 +311,8 @@ private:
     int32 world_units_per_voxel_{1};
     chunk_storage chunks_;
     coord_map<vec2i, std::vector<int32>> column_chunks_;
-    coord_map<vec2i, column_directory> known_columns_;
+    coord_map<vec2i, ::vw::content::column_record> known_columns_;
+    std::vector<vec3i> bared_;
     uint32 drawn_chunks_ = 0;
 
     uint64 occupancy_first_serial_;
@@ -400,22 +350,37 @@ public:
                 .voxels = held->get_volume()->read_voxels()
             };
         }
-        return {.kind = chunk_known(coord) ? world_chunk_kind::air : world_chunk_kind::unknown};
+        return {.kind = kind_of(coord)};
     }
 
     [[nodiscard]] inline auto chunk_known(
         vec3i coord
     ) const -> bool {
+        return kind_of(coord) != world_chunk_kind::unknown;
+    }
+
+    [[nodiscard]] inline auto kind_of(
+        vec3i coord
+    ) const -> world_chunk_kind {
         if (find_chunk(coord) != nullptr) {
-            return true;
+            return world_chunk_kind::data;
         }
-        refresh_();
         if (!kind_known_ || coord != kind_coord_) {
             kind_coord_ = coord;
-            kind_air_   = grid_->chunk_kind(coord) != world_chunk_kind::unknown;
+            kind_       = grid_->chunk_kind(coord);
             kind_known_ = true;
         }
-        return kind_air_;
+        return kind_;
+    }
+
+    [[nodiscard]] inline auto matter_at(
+        vec3i cell
+    ) const -> voxel {
+        const vec3i coord{cell.x >> 6, cell.y >> 6, cell.z >> 6};
+        if (const chunk* held = find_chunk(coord); held != nullptr) {
+            return held->get_voxel({cell.x & 63, cell.y & 63, cell.z & 63});
+        }
+        return kind_of(coord) == world_chunk_kind::stone ? grid_->absent_voxel(coord) : voxel{};
     }
 
     [[nodiscard]] inline auto has_column(
@@ -451,7 +416,7 @@ private:
     mutable bool column_loaded_ = false;
     mutable bool column_known_  = false;
     mutable vec3i kind_coord_{};
-    mutable bool kind_air_   = false;
-    mutable bool kind_known_ = false;
+    mutable world_chunk_kind kind_ = world_chunk_kind::unknown;
+    mutable bool kind_known_       = false;
 };
 }  // namespace vw::ecs

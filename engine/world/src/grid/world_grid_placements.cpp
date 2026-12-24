@@ -248,9 +248,7 @@ auto world_grid::seat_fixture_(
         for (int64 z = entry.cells.low.z; z <= entry.cells.high.z; ++z) {
             for (int64 x = entry.cells.low.x; x <= entry.cells.high.x; ++x) {
                 const vec3i at{static_cast<int32>(x), static_cast<int32>(y), static_cast<int32>(z)};
-                const auto* terrain = terrain_reads.find_chunk({at.x >> 6, at.y >> 6, at.z >> 6});
-                if (terrain != nullptr &&
-                    !terrain->get_color({at.x & 63, at.y & 63, at.z & 63}).is_empty()) {
+                if (!terrain_reads.matter_at(at).is_empty()) {
                     return std::unexpected(placement_error::terrain_conflict);
                 }
                 if (placements_.at(at).is_valid()) {
@@ -265,9 +263,7 @@ auto world_grid::seat_fixture_(
     bool supported = false;
     for (int32 z = entry.under_low.z; z <= entry.under_high.z && !supported; ++z) {
         for (int32 x = entry.under_low.x; x <= entry.under_high.x; ++x) {
-            const auto* ground = support_reads.find_chunk({x >> 6, entry.under_low.y >> 6, z >> 6});
-            if (ground != nullptr &&
-                !ground->get_color({x & 63, entry.under_low.y & 63, z & 63}).is_empty()) {
+            if (!support_reads.matter_at({x, entry.under_low.y, z}).is_empty()) {
                 supported = true;
                 break;
             }
@@ -451,9 +447,7 @@ auto world_grid::check_support_near_(
                     unknown = true;
                     continue;
                 }
-                const auto* ground = find_chunk({x >> 6, entry.under_low.y >> 6, z >> 6});
-                if (ground != nullptr &&
-                    !ground->get_color({x & 63, entry.under_low.y & 63, z & 63}).is_empty()) {
+                if (!matter_at({x, entry.under_low.y, z}).is_empty()) {
                     supported = true;
                     break;
                 }

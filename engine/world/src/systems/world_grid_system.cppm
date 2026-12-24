@@ -200,6 +200,7 @@ private:
     auto dispatch_reads_(chunk_layer& layer) -> void;
     auto stage_arrivals_(chunk_layer& layer) -> void;
     auto integrate_ready_(chunk_layer& layer) -> void;
+    auto adopt_bared_(chunk_layer& layer) -> void;
     auto unload_far_(chunk_layer& layer) -> void;
     auto forget_far_tiles_(chunk_layer& layer) -> void;
     auto settle_retired_(chunk_layer& layer) -> void;

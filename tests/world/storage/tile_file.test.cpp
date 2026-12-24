@@ -123,14 +123,16 @@ TEST_CASE(
 ) {
     const auto image     = sample_image();
     const auto directory = image.directory();
-    REQUIRE(directory.count() == 2);
-    REQUIRE(directory.has(3));
-    REQUIRE(directory.has(40));
-    REQUIRE_FALSE(directory.has(41));
+    REQUIRE(directory.data_count() + directory.stone_count() == 2);
+    const auto held = [&](vec3i chunk) {
+        return !directory.at_chunk(chunk).air().has(chunk.y);
+    };
+    REQUIRE(held(chunk_of_slot(image.coord, 3)));
+    REQUIRE_FALSE(held(chunk_of_slot(image.coord, 41)));
     const vec3i stored = chunk_of_slot(image.coord, 40);
-    REQUIRE(directory.has_chunk(stored));
-    REQUIRE_FALSE(directory.has_chunk(stored + vec3i{0, 1, 0}));
-    REQUIRE_FALSE(directory.has_chunk({stored.x, world_chunk_max_y + 1, stored.z}));
+    REQUIRE(held(stored));
+    REQUIRE_FALSE(held(stored + vec3i{0, 1, 0}));
+    REQUIRE_FALSE(directory.at_chunk(stored).data().has(world_chunk_max_y + 1));
 }
 
 TEST_CASE(

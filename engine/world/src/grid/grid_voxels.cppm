@@ -27,6 +27,7 @@ public:
 
 private:
     [[nodiscard]] auto chunk_of_(const vec3i& cell) const -> const chunk*;
+    [[nodiscard]] auto absent_stone_(const vec3i& cell) const -> bool;
     [[nodiscard]] auto column_loaded_(const vec3i& cell) const -> bool;
     [[nodiscard]] auto filled_(const chunk& held, const vec3i& local) const -> bool;
     [[nodiscard]] auto terrain_probe_(const vec3i& cell) const -> physics::cell_probe;

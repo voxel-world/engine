@@ -195,7 +195,9 @@ auto cave_rig::find_pocket_() const -> std::optional<vec3f> {
 
     const auto cell_at = [&grid, scale](vec3i at) -> cell {
         const vec3i world{at.x * scale, at.y * scale, at.z * scale};
-        if (!grid.has_chunk(grid.world_to_chunk_coord(world))) {
+        const vec3i chunk = grid.world_to_chunk_coord(world);
+        if (!grid.has_chunk(chunk) &&
+            grid.chunk_kind(chunk) != ecs::world_chunk_kind::stone) {
             return cell::unknown;
         }
         return grid.get_color(world).is_empty() ? cell::air : cell::solid;

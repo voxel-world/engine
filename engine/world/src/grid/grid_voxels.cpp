@@ -45,12 +45,21 @@ auto grid_voxels::column_loaded_(
     return context_.chunk_known({cell.x >> shift, cell.y >> shift, cell.z >> shift});
 }
 
+auto grid_voxels::absent_stone_(
+    const vec3i& cell
+) const -> bool {
+    constexpr int32 shift = std::countr_zero(static_cast<uint32>(chunk::size));
+    return context_.kind_of({cell.x >> shift, cell.y >> shift, cell.z >> shift}) ==
+        world_chunk_kind::stone;
+}
+
 auto grid_voxels::solid_at(
     const vec3i& cell
 ) const -> bool {
     constexpr int32 mask = chunk::size - 1;
     const chunk* held    = chunk_of_(cell);
-    return held != nullptr && filled_(*held, {cell.x & mask, cell.y & mask, cell.z & mask});
+    return held != nullptr ? filled_(*held, {cell.x & mask, cell.y & mask, cell.z & mask}) :
+                             absent_stone_(cell);
 }
 
 // см. docs/architecture/world.md#мировая-сетка
@@ -83,7 +92,8 @@ auto grid_voxels::terrain_probe_(
     constexpr int32 to_page   = std::countr_zero(static_cast<uint32>(page));
     const chunk* held         = chunk_of_(cell);
     if (held == nullptr) {
-        return {.open_side = chunk::size};
+        return absent_stone_(cell) ? physics::cell_probe{.solid = true} :
+                                     physics::cell_probe{.open_side = chunk::size};
     }
     const vec3i local{cell.x & mask, cell.y & mask, cell.z & mask};
     switch (held->get_fill()) {
@@ -120,6 +130,9 @@ auto grid_voxels::cube_at(
         return {};
     }
     const chunk* held = chunk_of_(cell);
+    if (held == nullptr && absent_stone_(cell)) {
+        return {.kind = physics::cell_kind::solid};
+    }
     if (held == nullptr || held->get_fill() == ::vw::content::model_fill::air) {
         return {.kind = physics::cell_kind::open, .side = chunk::size};
     }
@@ -190,11 +203,11 @@ auto grid_voxels::read(
             split(region.low.x, region.high.x, chunk::size, [&](int32 x0, int32 x1) {
                 const auto current = context_.read({x0 >> shift, y0 >> shift, z0 >> shift});
                 const chunk* held  = current.held;
-                if (held == nullptr || held->get_fill() == ::vw::content::model_fill::air) {
+                if (current.is_solid()) {
+                    fill_rows(x0, x1, y0, y1, z0, z1);
                     return;
                 }
-                if (held->get_fill() == ::vw::content::model_fill::solid) {
-                    fill_rows(x0, x1, y0, y1, z0, z1);
+                if (held == nullptr || held->get_fill() == ::vw::content::model_fill::air) {
                     return;
                 }
                 const auto voxels = current.voxels;

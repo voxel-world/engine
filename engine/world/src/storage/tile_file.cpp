@@ -138,11 +138,16 @@ auto tile_image::directory() const -> tile_directory {
     tile_directory known;
     for (const auto& stored : chunks) {
         const auto& chunk = stored.chunk;
-        if (chunk.kind == stored_chunk_kind::uniform && chunk.uniform.value.color.is_empty() &&
-            chunk.uniform.state == voxel_state{} && chunk.uniform.sky == uint8{0}) {
-            known.set_dark(stored.slot);
+        auto& column      = known.column_of(stored.slot);
+        const int32 level = tile_directory::level_of(stored.slot);
+        const bool plain  = chunk.kind == stored_chunk_kind::uniform &&
+            chunk.uniform.state == voxel_state{} && chunk.uniform.sky == uint8{0};
+        if (!plain) {
+            column.set_data(level);
+        } else if (chunk.uniform.value.is_empty()) {
+            column.set_dark(level);
         } else {
-            known.set(stored.slot);
+            column.set_stone(level, chunk.uniform.value);
         }
     }
     return known;
