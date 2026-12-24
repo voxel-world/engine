@@ -102,6 +102,9 @@ public:
 private:
     explicit world_store(std::unique_ptr<state> held);
 
+    [[nodiscard]] auto update_once_(tile_coord tile, const tile_change& change)
+        -> std::expected<index_ptr, store_error>;
+
     std::unique_ptr<state> state_;
 };
 

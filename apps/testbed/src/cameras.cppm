@@ -66,11 +66,11 @@ private:
     static constexpr int32 columns_ahead       = 4;
     static constexpr float32 climbs_per_second = 4.0f;
 
-    [[nodiscard]] auto ground_ahead_(float32 x, float32 z) const -> std::optional<float32>;
+    [[nodiscard]] auto ground_ahead_(vec2f at, vec2f heading) const -> std::optional<float32>;
 
     std::optional<std::chrono::steady_clock::time_point> last_;
     std::optional<float32> height_;
-    float32 travelled_ = 0.0f;
+    float64 travelled_ = 0.0;
 };
 
 class ring_rig final : public camera_rig {

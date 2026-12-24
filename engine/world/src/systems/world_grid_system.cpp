@@ -155,11 +155,16 @@ auto world_grid_system::save_all() -> void {
     if (!saver_) {
         return;
     }
+    const uint64 failed = saver_->stats().failures;
     if (chunks_.grid) {
         follow_edits_(chunks_);
         saver_->flush_all(*chunks_.grid);
     }
     saver_->wait();
+    if (chunks_.grid && saver_->stats().failures != failed) {
+        saver_->flush_all(*chunks_.grid);
+        saver_->wait();
+    }
 }
 
 auto world_grid_system::set_grid(
@@ -181,6 +186,7 @@ auto world_grid_system::set_generator(
     chunks_.generator = std::move(generator);
     chunks_.tile_plan.clear();
     chunks_.unknown_tiles.clear();
+    chunks_.broken_levels.clear();
     chunks_.columns.rewind();
     chunks_.reseeded = true;
     chunks_.light_builder.reset();
@@ -439,8 +445,15 @@ auto world_grid_system::accept_tiles_(
     chunk_layer& layer
 ) -> void {
     while (auto arrival = layer.generator->try_pop()) {
+        constexpr int32 side = ::vw::content::tile_chunks;
+        const auto touch     = [&] {
+            for (int32 index = 0; index < side * side; ++index) {
+                layer.touched.insert((arrival->tile * side) + vec2i{index % side, index / side});
+            }
+        };
         if (!arrival->known) {
             layer.unknown_tiles.insert(arrival->tile);
+            touch();
             continue;
         }
         if (!layer.planner.keeps_tile(arrival->tile)) {
@@ -448,11 +461,8 @@ auto world_grid_system::accept_tiles_(
         }
         layer.grid->set_tile_directory(arrival->tile, arrival->directory);
         layer.known_tiles.insert(arrival->tile);
-        layer.replan         = true;
-        constexpr int32 side = ::vw::content::tile_chunks;
-        for (int32 index = 0; index < side * side; ++index) {
-            layer.touched.insert((arrival->tile * side) + vec2i{index % side, index / side});
-        }
+        layer.replan = true;
+        touch();
     }
 }
 
@@ -484,7 +494,21 @@ auto world_grid_system::unplaced_levels_(
     for (const int32 level : grid.column_levels(column)) {
         placed.set(level);
     }
-    return record->data() & ~placed;
+    return record->data() & ~placed & ~broken_levels_(layer, column);
+}
+
+auto world_grid_system::broken_levels_(
+    const chunk_layer& layer, vec2i column
+) const -> ::vw::content::level_set {
+    const auto found = layer.broken_levels.find(column);
+    return found != layer.broken_levels.end() ? found->second : ::vw::content::level_set{};
+}
+
+auto world_grid_system::is_unreadable_(
+    const chunk_layer& layer, vec3i coord
+) const -> bool {
+    return layer.unknown_tiles.contains(::vw::content::tile_of_chunk(coord)) ||
+        broken_levels_(layer, {coord.x, coord.z}).has(coord.y);
 }
 
 auto world_grid_system::wanted_read_(
@@ -545,6 +569,9 @@ auto world_grid_system::stage_arrivals_(
         const vec3i coord = arrival->coord;
         if (arrival->failed) {
             log::warn(lc, "chunk {} {} {} could not be read", coord.x, coord.y, coord.z);
+            layer.broken_levels[{coord.x, coord.z}].set(coord.y);
+            layer.touched.insert({coord.x, coord.z});
+            layer.status_revision = {};
             continue;
         }
         if (!arrival->chunk) {
@@ -797,6 +824,9 @@ auto world_grid_system::unload_far_(
         layer.grid->drop_tops(column);
     }
     std::erase_if(layer.light_blind, [&](vec3i coord) { return !layer.planner.is_kept(coord); });
+    std::erase_if(layer.broken_levels, [&](const auto& entry) {
+        return !layer.planner.keeps_column(entry.first);
+    });
     layer.ready_sorted = false;
     layer.light_sorted = false;
     layer.planner.for_each_visible_column([&](vec2i column) {
@@ -853,8 +883,7 @@ auto world_grid_system::update_status_(
             layer.grid->chunk_kind(coord) == world_chunk_kind::unknown;
         status.near_total += near ? 1U : 0U;
         status.near_missing += near && missing ? 1U : 0U;
-        guarded = guarded &&
-            (!missing || layer.unknown_tiles.contains(::vw::content::tile_of_chunk(coord)));
+        guarded = guarded && (!missing || is_unreadable_(layer, coord));
     });
     bool tiles_known = true;
     layer.planner.for_each_visible_column([&](vec2i column) {
@@ -872,7 +901,7 @@ auto world_grid_system::update_status_(
     status.visible_ready = status.has_viewers && status.visible_missing == 0;
     layer.entered        = status.has_viewers && (layer.entered || status.visible_ready);
     layer.settled        = tiles_known && status.visible_missing == 0 && layer.ready.empty();
-    status.loading       = status.has_viewers && (!status.near_ready || !guarded || !layer.entered);
+    status.loading       = status.has_viewers && (!guarded || !layer.entered);
     status_              = status;
 }
 
@@ -909,6 +938,7 @@ auto world_grid_system::clear_transient_state_(
     layer.queued.clear();
     layer.arrivals.clear();
     layer.staged_levels.clear();
+    layer.broken_levels.clear();
     layer.touched.clear();
     layer.light_queue.clear();
     layer.light_phases.clear();
@@ -979,9 +1009,17 @@ auto world_grid_system::accept_tops_(
 ) -> void {
     while (auto arrival = layer.reader->try_pop_tops()) {
         const vec2i column = arrival->column;
-        if (!arrival->tops || !layer.planner.keeps_column(column) ||
-            !layer.grid->has_column(column) || layer.grid->tops_of(column) != nullptr) {
+        const auto* record = layer.grid->column_record_of(column);
+        if (record == nullptr || !layer.planner.keeps_column(column) ||
+            layer.grid->tops_of(column) != nullptr) {
             continue;
+        }
+        if (!arrival->tops) {
+            auto covered = std::make_shared<::vw::content::top_map>();
+            (record->data() | record->stone()).for_each([&](int32 level) {
+                covered->cover_all(level);
+            });
+            arrival->tops = std::move(covered);
         }
         layer.grid->set_tops(column, std::move(arrival->tops));
         const auto levels = layer.grid->column_levels(column);
@@ -1035,10 +1073,13 @@ auto world_grid_system::find_ready_(
         }
         const auto* record = grid.column_record_of(column);
         if (record == nullptr) {
+            const auto tile = ::vw::content::tile_of_column(column);
             missing.all     = ~level_set{};
-            missing.awaited = layer.known_tiles.contains(::vw::content::tile_of_column(column)) ?
-                missing.all :
-                layer.planner.visible_levels(column);
+            if (!layer.unknown_tiles.contains(tile)) {
+                missing.awaited = layer.known_tiles.contains(tile) ?
+                    missing.all :
+                    layer.planner.visible_levels(column);
+            }
             return missing;
         }
         if (grid.tops_of(column) == nullptr) {
@@ -1055,7 +1096,7 @@ auto world_grid_system::find_ready_(
             held = held | staged->second;
         }
         missing.all     = record->data() & ~held;
-        missing.awaited = missing.all;
+        missing.awaited = missing.all & ~broken_levels_(layer, column);
         return missing;
     };
     const auto spread = [](const level_set& levels) {

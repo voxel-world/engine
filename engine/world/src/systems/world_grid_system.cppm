@@ -203,6 +203,7 @@ private:
         bool entered = false;
         std::vector<vec3i> arrivals;
         std::unordered_map<vec2i, ::vw::content::level_set> staged_levels;
+        std::unordered_map<vec2i, ::vw::content::level_set> broken_levels;
         std::unordered_set<vec2i> touched;
         std::unique_ptr<sky_light_builder> light_builder;
         std::vector<vec3i> light_queue;
@@ -233,6 +234,9 @@ private:
     auto update_status_(chunk_layer& layer) -> void;
     [[nodiscard]] auto unplaced_levels_(const chunk_layer& layer, vec2i column) const
         -> ::vw::content::level_set;
+    [[nodiscard]] auto broken_levels_(const chunk_layer& layer, vec2i column) const
+        -> ::vw::content::level_set;
+    [[nodiscard]] auto is_unreadable_(const chunk_layer& layer, vec3i coord) const -> bool;
     [[nodiscard]] auto wanted_read_(chunk_layer& layer, vec2i column) -> column_request;
     auto stage_(chunk_layer& layer, vec3i coord, chunk_data data) -> void;
     auto note_unstaged_(chunk_layer& layer, vec3i coord) -> void;

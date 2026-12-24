@@ -80,6 +80,11 @@ private:
 
     struct tile_build;
 
+    struct resume_gate {
+        std::mutex mutex;
+        bool open = true;
+    };
+
     struct region_slot {
         std::shared_ptr<const planned_region> ready{};
         std::vector<std::shared_ptr<tile_build>> waiting{};
@@ -128,6 +133,7 @@ private:
     std::unordered_map<::vw::content::region_id, region_slot> regions_;
     uint64 region_clock_ = 0;
 
+    std::shared_ptr<resume_gate> gate_ = std::make_shared<resume_gate>();
     task_group<job> jobs_;
 };
 

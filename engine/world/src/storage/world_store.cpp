@@ -7,6 +7,21 @@ namespace vw::content {
 
 namespace {
 
+constexpr int32 io_attempts = 3;
+constexpr std::chrono::milliseconds io_pause{20};
+
+auto retry_io(
+    const auto& attempt
+) -> std::invoke_result_t<decltype(attempt)> {
+    auto done = attempt();
+    for (int32 tried = 1; tried < io_attempts && !done && done.error() == store_error::io;
+         ++tried) {
+        std::this_thread::sleep_for(io_pause);
+        done = attempt();
+    }
+    return done;
+}
+
 auto version_text(
     uint16 major, uint16 minor
 ) -> std::string {
@@ -386,9 +401,11 @@ auto world_store::load_index(
     tile_coord tile
 ) -> std::expected<index_ptr, store_error> {
     index_ptr found;
-    auto read = state_->read(tile, [&](const tile_file& file) -> std::expected<void, store_error> {
-        found = file.index();
-        return {};
+    auto read = retry_io([&] {
+        return state_->read(tile, [&](const tile_file& file) -> std::expected<void, store_error> {
+            found = file.index();
+            return {};
+        });
     });
     if (!read) {
         return std::unexpected(read.error());
@@ -401,7 +418,7 @@ auto world_store::load_column(
 ) -> std::expected<column_ptr, store_error> {
     const auto tile = tile_of_column(column);
     column_ptr found;
-    auto read = state_->read(tile, [&](const tile_file& file) -> std::expected<void, store_error> {
+    const auto pick = [&](const tile_file& file) -> std::expected<void, store_error> {
         if (!file.index()) {
             return {};
         }
@@ -412,7 +429,8 @@ auto world_store::load_column(
         }
         found = std::make_shared<const column_data>(std::move(*data));
         return {};
-    });
+    };
+    auto read = retry_io([&] { return state_->read(tile, pick); });
     if (!read) {
         return std::unexpected(read.error());
     }
@@ -420,6 +438,12 @@ auto world_store::load_column(
 }
 
 auto world_store::update_tile(
+    tile_coord tile, const tile_change& change
+) -> std::expected<index_ptr, store_error> {
+    return retry_io([&] { return update_once_(tile, change); });
+}
+
+auto world_store::update_once_(
     tile_coord tile, const tile_change& change
 ) -> std::expected<index_ptr, store_error> {
     const auto held = state_->hold(tile);

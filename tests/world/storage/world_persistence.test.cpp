@@ -120,6 +120,10 @@ public:
         return *world_.system<world_grid_system>().grid();
     }
 
+    [[nodiscard]] auto status() -> const residency_status& {
+        return world_.system<world_grid_system>().status();
+    }
+
     [[nodiscard]] auto saver() -> checkpoint_writer& {
         return *world_.system<world_grid_system>().saver();
     }
@@ -602,4 +606,132 @@ TEST_CASE(
     INFO("largest file " << peak.bytes << ", most live " << peak.live << ", working " << working);
     CHECK(peak.bytes <= working + (blasts.size() * content::tile_page_size));
     CHECK(session.saver().stats().failures == 0);
+}
+
+namespace {
+
+auto bytes_of(
+    const std::filesystem::path& file
+) -> std::vector<uint8> {
+    std::ifstream in{file, std::ios::binary};
+    std::vector<uint8> bytes(std::filesystem::file_size(file));
+    in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return bytes;
+}
+
+auto damage(
+    const std::filesystem::path& file, std::size_t from, std::size_t count
+) -> void {
+    auto bytes = bytes_of(file);
+    REQUIRE(from + count <= bytes.size());
+    for (std::size_t at = from; at < from + count; ++at) {
+        bytes[at] ^= 0x5AU;
+    }
+    std::ofstream out{file, std::ios::binary | std::ios::trunc};
+    out.write(
+        reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())
+    );
+}
+
+auto column_place(
+    const std::filesystem::path& file, vec2i local
+) -> std::size_t {
+    const auto opened = content::tile_file::open(
+        std::make_unique<content::memory_tile_device>(bytes_of(file)), {0, 0}
+    );
+    REQUIRE(opened);
+    const auto& column =
+        opened->index()
+            ->columns[static_cast<std::size_t>((local.y * content::tile_chunks) + local.x)];
+    REQUIRE(column.bytes > 0);
+    return std::size_t{column.pages.first} * content::tile_page_size;
+}
+
+}  // namespace
+
+TEST_CASE(
+    "a damaged column neither locks the world in loading nor blocks saving its neighbours",
+    "[storage][damage]"
+) {
+    const testing::scratch_directory scratch{"world-damaged-column"};
+    const auto root = scratch.path() / "world";
+    const auto file = root / "tiles" / content::tile_file_name({0, 0});
+    task_executor jobs;
+    { stored_world session{make_store(root), shallow(), jobs}; }
+    damage(file, column_place(file, {1, 1}), 4);
+    const std::array<vec3i, 2> cells{vec3i{20, 3000, 20}, vec3i{84, 3000, 84}};
+    {
+        stored_world session{reopen_store(root), nullptr, jobs};
+        REQUIRE_FALSE(session.status().loading);
+        REQUIRE(session.status().visible_ready);
+        REQUIRE_FALSE(session.status().near_ready);
+        for (const vec2i column : {vec2i{0, 0}, vec2i{1, 0}, vec2i{0, 1}}) {
+            CHECK(session.grid().column_levels(column).size() > 0);
+        }
+        CHECK(session.grid().column_levels({1, 1}).empty());
+
+        auto edit = session.grid().begin_edit();
+        REQUIRE(edit);
+        for (const vec3i cell : cells) {
+            REQUIRE(edit->set_voxel(cell, tower));
+        }
+        REQUIRE(edit->commit());
+        checkpoint_now(session);
+        CHECK(session.saver().stats().failures > 0);
+        CHECK(session.saver().stats().chunks_saved == 1);
+    }
+    stored_world after{reopen_store(root), nullptr, jobs};
+    CHECK(voxel_at(after.grid(), cells[0]) == tower);
+    CHECK(voxel_at(after.grid(), cells[1]) != tower);
+}
+
+TEST_CASE(
+    "a tile that cannot be opened does not lock the world in loading", "[storage][damage]"
+) {
+    const testing::scratch_directory scratch{"world-damaged-tile"};
+    const auto root = scratch.path() / "world";
+    const auto file = root / "tiles" / content::tile_file_name({0, 0});
+    task_executor jobs;
+    { stored_world session{make_store(root), shallow(), jobs}; }
+    damage(file, 0, 2 * content::tile_page_size);
+    stored_world session{reopen_store(root), nullptr, jobs};
+    CHECK_FALSE(session.status().loading);
+    CHECK_FALSE(session.status().near_ready);
+    CHECK_FALSE(session.grid().has_column({0, 0}));
+    CHECK(session.grid().column_levels({-1, -1}).size() > 0);
+}
+
+TEST_CASE(
+    "a tile with a queued save gives its directory only after the save is written",
+    "[storage][tiles]"
+) {
+    auto store = content::world_store::in_memory({}, content::catalog_versions::engine_defaults());
+    task_executor jobs;
+    const content::tile_coord tile{0, 0};
+    const vec3i fresh{2, 50, 2};
+    {
+        generation_queue first{store, shallow(), jobs};
+        REQUIRE(first.request(tile));
+        first.wait_idle();
+        REQUIRE(first.try_pop());
+    }
+    generation_queue tiles{store, shallow(), jobs};
+    store->hold_writes(tile);
+    REQUIRE(tiles.request(tile));
+    tiles.wait_idle();
+    REQUIRE_FALSE(tiles.try_pop());
+    REQUIRE(tiles.is_pending(tile));
+
+    content::tile_change change;
+    change.put(
+        *content::chunk_slot(fresh),
+        {.kind = content::stored_chunk_kind::uniform, .uniform = {.value = tower}, .frame = {}}
+    );
+    REQUIRE(store->update_tile(tile, change));
+    store->release_writes(tile);
+    tiles.wait_idle();
+    const auto arrival = tiles.try_pop();
+    REQUIRE(arrival);
+    REQUIRE(arrival->known);
+    CHECK_FALSE(arrival->directory.column(2, 2).air().has(fresh.y));
 }

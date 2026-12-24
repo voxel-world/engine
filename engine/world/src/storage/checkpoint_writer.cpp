@@ -385,37 +385,80 @@ auto checkpoint_writer::write_(
     }
     job.chunks.clear();
 
-    uint64 saved_count  = 0;
-    uint64 erased_count = 0;
-    ::vw::content::tile_change change;
-    for (auto& [slot, chunk] : encoded) {
-        if (chunk) {
-            change.put(slot, std::move(*chunk));
-            ++saved_count;
-        } else {
-            change.erase(slot);
-            ++erased_count;
-        }
-    }
-    for (const auto& [column, tops] : job.tops) {
-        if (auto packed = ::vw::content::encode_top_map(*tops)) {
-            const vec2i local = column - (job.tile * ::vw::content::tile_chunks);
-            change.put_tops(local.x, local.y, std::move(*packed));
+    const vec2i corner   = job.tile * ::vw::content::tile_chunks;
+    const auto column_of = [&](uint16 slot) {
+        const vec3i chunk = chunk_of_slot(job.tile, slot);
+        return vec2i{chunk.x, chunk.z};
+    };
+    std::vector<std::pair<vec2i, std::vector<uint8>>> tops;
+    for (const auto& [column, map] : job.tops) {
+        if (auto packed = ::vw::content::encode_top_map(*map)) {
+            tops.emplace_back(column, std::move(*packed));
         }
     }
     job.tops.clear();
-    const auto written = store_->update_tile(job.tile, change);
-    if (!written) {
+
+    uint64 saved_count  = 0;
+    uint64 erased_count = 0;
+    uint64 commits      = 0;
+    const auto commit =
+        [&](std::optional<vec2i> only) -> std::expected<void, ::vw::content::store_error> {
+        ::vw::content::tile_change change;
+        uint64 saved  = 0;
+        uint64 erased = 0;
+        for (const auto& [slot, chunk] : encoded) {
+            if (only && column_of(slot) != *only) {
+                continue;
+            }
+            if (chunk) {
+                change.put(slot, *chunk);
+                ++saved;
+            } else {
+                change.erase(slot);
+                ++erased;
+            }
+        }
+        for (const auto& [column, packed] : tops) {
+            if (!only || column == *only) {
+                change.put_tops(column.x - corner.x, column.y - corner.y, packed);
+            }
+        }
+        if (auto written = store_->update_tile(job.tile, change); !written) {
+            return std::unexpected(written.error());
+        }
+        saved_count += saved;
+        erased_count += erased;
+        ++commits;
+        return {};
+    };
+    const auto reject = [&](std::optional<vec2i> only, ::vw::content::store_error error) {
         log::error(
             lc_saver,
             "tile {}.{} was not saved: {}",
             job.tile.x,
             job.tile.y,
-            ::vw::content::describe(written.error())
+            ::vw::content::describe(error)
         );
         ++failed;
-        for (const auto& [slot, chunk] : encoded) {
-            outcome.failed_slots.push_back(slot);
+        for (const auto& entry : encoded) {
+            if (!only || column_of(entry.first) == *only) {
+                outcome.failed_slots.push_back(entry.first);
+            }
+        }
+    };
+    if (const auto whole = commit(std::nullopt); !whole) {
+        std::set<vec2i, column_order> columns;
+        for (const auto& entry : encoded) {
+            columns.insert(column_of(entry.first));
+        }
+        if (whole.error() != ::vw::content::store_error::malformed || columns.size() < 2) {
+            reject(std::nullopt, whole.error());
+        } else {
+            for (const vec2i column : columns) {
+                if (const auto alone = commit(column); !alone) {
+                    reject(column, alone.error());
+                }
+            }
         }
     }
     const auto elapsed =
@@ -424,11 +467,9 @@ auto checkpoint_writer::write_(
     {
         const std::scoped_lock lock{stats_mutex_};
         stats_.failures += failed;
-        if (written) {
-            ++stats_.tiles_written;
-            stats_.chunks_saved += saved_count;
-            stats_.chunks_erased += erased_count;
-        }
+        stats_.tiles_written += commits;
+        stats_.chunks_saved += saved_count;
+        stats_.chunks_erased += erased_count;
         stats_.last_write_ms = elapsed;
         stats_.max_write_ms  = std::max(stats_.max_write_ms, elapsed);
     }

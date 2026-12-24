@@ -818,7 +818,7 @@ auto render_loading(
     const gfx::engine& engine
 ) -> void {
     const auto& status = engine.get_world().system<ecs::world_grid_system>().status();
-    if (!status.has_viewers || status.near_ready) {
+    if (!status.has_viewers || !engine.is_world_loading()) {
         return;
     }
     const ImGuiViewport* viewport = ImGui::GetMainViewport();

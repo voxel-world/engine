@@ -173,6 +173,10 @@ generation_queue::generation_queue(
     , jobs_{jobs, [this](uint32, job& work) { run_(work); }, generation_limit(jobs)} {}
 
 generation_queue::~generation_queue() {
+    {
+        const std::scoped_lock lock{gate_->mutex};
+        gate_->open = false;
+    }
     jobs_.close();
     jobs_.wait();
 }
@@ -299,6 +303,14 @@ auto generation_queue::probe_(
 ) -> void {
     if (!inside_world_tiles(tile)) {
         finish_({.tile = tile, .known = true, .generated = false, .directory = {}});
+        return;
+    }
+    if (store_->defer_while_held(tile, [this, gate = gate_, tile] {
+            const std::scoped_lock lock{gate->mutex};
+            if (gate->open) {
+                submit_({.stage = job_stage::probe, .tile = tile, .build = {}, .index = 0});
+            }
+        })) {
         return;
     }
     auto stored = store_->load_index(tile);

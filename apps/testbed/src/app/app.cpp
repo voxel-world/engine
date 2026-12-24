@@ -26,6 +26,7 @@ testbed_app::testbed_app(
     , lod_level_{args.text("--lod-level") ? args.integer("--lod-level", 0) : -1}
     , benching_{args.flag("--bench")}
     , fly_speed_{args.real("--fly-speed", 10000.0f)}
+    , fly_sweep_{std::max(args.real("--fly-sweep", 0.0f), 0.0f)}
     , ring_radius_chunks_{args.real("--ring-radius", 4.0f)}
     , ring_voxels_per_frame_{args.real("--ring-speed", 2.0f)}
     , quit_after_seconds_{args.real("--quit-after", 0.0f)}
