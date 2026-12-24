@@ -8,83 +8,51 @@ import vw.world.content;
 
 export namespace vw::ecs {
 
-enum class column_phase : uint8 { empty, terrain, complete };
-
+// см. docs/architecture/world.md#резидентность
 struct terrain_column_draft {
     vec2i coord;
     std::vector<terrain_chunk_draft> chunks;
-};
+    std::vector<solid_level> solid{};
 
-class gen_column {
-public:
-    explicit gen_column(
-        int32 cx, int32 cz
-    )
-        : coord_{cx, cz} {}
-
-    [[nodiscard]] auto get_coord() const -> vec2i {
-        return coord_;
+    [[nodiscard]] auto empty() const -> bool {
+        return chunks.empty() && solid.empty();
     }
 
-    [[nodiscard]] auto get_phase() const -> column_phase {
-        return phase_;
-    }
-
-    [[nodiscard]] auto has_chunk_data(
+    [[nodiscard]] auto solid_at(
         int32 y
-    ) const -> bool {
-        return chunks_.contains(y);
+    ) const -> const solid_level* {
+        const auto found = std::ranges::find(solid, y, &solid_level::y);
+        return found != solid.end() ? &*found : nullptr;
     }
 
-    [[nodiscard]] auto get_chunk_data(
-        int32 y
-    ) -> chunk_data* {
-        const auto it = chunks_.find(y);
-        return it != chunks_.end() ? &it->second : nullptr;
+    auto chunk_at(
+        int32 y, int32 world_units_per_voxel
+    ) -> terrain_chunk_draft* {
+        const auto held = std::ranges::find(chunks, y, [](const terrain_chunk_draft& draft) {
+            return draft.coord.y;
+        });
+        if (held != chunks.end()) {
+            return &*held;
+        }
+        auto made = ::vw::content::model_draft::create(
+            vec3i{::vw::content::chunk_volume::side}, world_units_per_voxel
+        );
+        if (!made) {
+            return nullptr;
+        }
+        if (const auto rock = std::ranges::find(solid, y, &solid_level::y); rock != solid.end()) {
+            static_cast<void>(made->fill(rock->value));
+            solid.erase(rock);
+        }
+        chunks.push_back(
+            {.coord    = {coord.x, y, coord.y},
+             .voxels   = std::move(*made),
+             .cover    = {},
+             .sky      = {},
+             .fixtures = {}}
+        );
+        return &chunks.back();
     }
-
-    [[nodiscard]] auto get_chunk_data(
-        int32 y
-    ) const -> const chunk_data* {
-        const auto it = chunks_.find(y);
-        return it != chunks_.end() ? &it->second : nullptr;
-    }
-
-    auto create_chunk(
-        int32 y, chunk_data data
-    ) -> chunk_data& {
-        auto [it, inserted] = chunks_.emplace(y, std::move(data));
-        return it->second;
-    }
-
-    using chunk_map = std::map<int32, chunk_data, std::greater<>>;
-
-    [[nodiscard]] auto get_all_chunk_data() -> chunk_map& {
-        return chunks_;
-    }
-
-    auto set_phase(
-        column_phase phase
-    ) -> void {
-        phase_ = phase;
-    }
-
-private:
-    vec2i coord_;
-    column_phase phase_ = column_phase::empty;
-    chunk_map chunks_;
-};
-
-struct column_gen_stats {
-    uint64 columns     = 0;
-    uint64 chunks      = 0;
-    float32 total_ms   = 0.0F;
-    float32 mean_us    = 0.0F;
-    float32 p50_us     = 0.0F;
-    float32 p99_us     = 0.0F;
-    float32 max_us     = 0.0F;
-    uint32 queue_depth = 0;
-    uint32 queue_peak  = 0;
 };
 
 }  // namespace vw::ecs

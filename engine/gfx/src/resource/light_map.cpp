@@ -341,9 +341,8 @@ auto light_map::refresh_(
                 field = volume->light();
                 kind  = held_kind::field;
             }
-        } else if (const auto levels = grid->column_levels({chunk.x, chunk.z});
-                   !levels.empty() && chunk.y > levels.back()) {
-            kind = held_kind::open;
+        } else if (grid->chunk_kind(chunk) == ecs::world_chunk_kind::air) {
+            kind = grid->absent_sky(chunk) == 0 ? held_kind::dark : held_kind::open;
         }
     }
 
@@ -385,6 +384,8 @@ auto light_map::upload_(
         uniform(unknown_entry);
     } else if (held.kind == held_kind::open) {
         uniform(light_field::max_level);
+    } else if (held.kind == held_kind::dark) {
+        uniform(0);
     } else {
         for (int32 page_index = 0; page_index < light_field::page_count; ++page_index) {
             const uint16 entry = field->page_entry(page_index);

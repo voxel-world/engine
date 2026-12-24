@@ -6,138 +6,14 @@ import vw.world.content;
 
 namespace vw::ecs {
 
-chunk_loader::chunk_loader(
-    std::unique_ptr<terrain_generator> generator, task_executor& jobs, int32 voxels_per_cell
-)
-    : generator_(std::move(generator))
-    , jobs_(&jobs)
-    , generation_jobs_(jobs, [this](uint32, vec2i coord) { generate_(coord); })
-    , voxels_per_cell_(std::max(voxels_per_cell, 1)) {}
+namespace {
 
-chunk_loader::chunk_loader(
-    std::unique_ptr<column_source> source, task_executor& jobs
-)
-    : source_(std::move(source)), jobs_(&jobs), generation_jobs_(jobs, [this](uint32, vec2i coord) {
-        generate_(coord);
-    }) {}
-
-chunk_loader::~chunk_loader() {
-    generation_jobs_.close();
-    source_.reset();
+auto next_generator_instance() -> uint64 {
+    static std::atomic<uint64> next{1};
+    return next.fetch_add(1, std::memory_order_relaxed);
 }
 
-auto chunk_loader::request(
-    vec2i coord
-) -> bool {
-    if (pending_columns_.contains(coord)) {
-        return false;
-    }
-    pending_columns_.insert(coord);
-
-    if (!generation_jobs_.submit(coord)) {
-        pending_columns_.erase(coord);
-        return false;
-    }
-    return true;
-}
-
-auto chunk_loader::wait_idle() -> void {
-    generation_jobs_.wait();
-}
-
-auto chunk_loader::try_pop_completed() -> std::unique_ptr<terrain_column_draft> {
-    std::unique_ptr<terrain_column_draft> col;
-    {
-        std::scoped_lock lock(completed_mutex_);
-        if (completed_queue_.empty()) {
-            return nullptr;
-        }
-        col = std::move(completed_queue_.front());
-        completed_queue_.pop();
-    }
-    pending_columns_.erase(col->coord);
-    return col;
-}
-
-auto chunk_loader::is_pending(
-    vec2i coord
-) const -> bool {
-    return pending_columns_.contains(coord);
-}
-
-auto chunk_loader::pending_count() const -> uint32 {
-    return static_cast<uint32>(pending_columns_.size());
-}
-
-auto chunk_loader::record_column_(
-    uint64 elapsed_ns, uint64 chunks
-) -> void {
-    std::scoped_lock lock(stats_mutex_);
-    gen_latency_.record(elapsed_ns);
-    gen_chunks_ += chunks;
-}
-
-auto chunk_loader::get_gen_stats() const -> column_gen_stats {
-    column_gen_stats out{};
-
-    {
-        std::scoped_lock lock(stats_mutex_);
-        const auto summary = gen_latency_.summarize();
-
-        out.columns  = summary.count;
-        out.chunks   = gen_chunks_;
-        out.total_ms = summary.total_ms;
-        out.mean_us  = summary.mean_us;
-        out.p50_us   = summary.p50_us;
-        out.p99_us   = summary.p99_us;
-        out.max_us   = summary.max_us;
-    }
-
-    const auto jobs = generation_jobs_.get_stats();
-    out.queue_depth = jobs.queued;
-    out.queue_peak  = jobs.peak;
-
-    return out;
-}
-
-auto chunk_loader::generate_(
-    vec2i coord
-) -> void {
-    const auto started = std::chrono::steady_clock::now();
-
-    std::unique_ptr<terrain_column_draft> col;
-    if (source_) {
-        auto loaded = source_->load(coord, [this](vec2i again) {
-            static_cast<void>(generation_jobs_.submit(again));
-        });
-        if (loaded.status == column_load_status::deferred) {
-            return;
-        }
-        col = std::move(loaded.column);
-    } else {
-        col        = std::make_unique<terrain_column_draft>();
-        col->coord = coord;
-
-        terrain_context ctx{.cx = coord.x, .cz = coord.y, .voxels_per_cell = voxels_per_cell_};
-
-        generator_->generate(ctx);
-        col->chunks = std::move(ctx.chunks);
-    }
-
-    const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now() - started
-    );
-    record_column_(static_cast<uint64>(elapsed.count()), col->chunks.size());
-
-    {
-        std::scoped_lock lock(completed_mutex_);
-        completed_queue_.push(std::move(col));
-    }
-}
-
-}  // namespace vw::ecs
-
-namespace vw::ecs {
+}  // namespace
 
 // см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::slope_between(
@@ -161,8 +37,39 @@ perlin_terrain_generator::perlin_terrain_generator(
               .jitter         = p.region_jitter,
               .warp_voxels    = p.region_warp_voxels,
               .warp_frequency = p.region_warp_frequency,
-          }
-      ) {}
+          },
+          p.island ? region_rule::home_island : region_rule::seamless_land
+      )
+    , instance_{next_generator_instance()} {}
+
+auto perlin_terrain_generator::region_field_of(
+    ::vw::content::tile_coord tile
+) const -> std::shared_ptr<const region_field> {
+    std::shared_ptr<region_field_slot> slot;
+    {
+        const std::scoped_lock lock{region_fields_mutex_};
+        auto& held = region_fields_[tile];
+        if (!held) {
+            held = std::make_shared<region_field_slot>();
+            region_field_order_.push_back(tile);
+            while (region_field_order_.size() > kept_region_fields) {
+                region_fields_.erase(region_field_order_.front());
+                region_field_order_.pop_front();
+            }
+        }
+        slot = held;
+    }
+    std::call_once(slot->built, [&] {
+        slot->field = std::make_shared<const region_field>(regions_.field(tile));
+    });
+    return slot->field;
+}
+
+auto perlin_terrain_generator::regions_of(
+    ::vw::content::tile_coord tile
+) const -> std::optional<::vw::content::region_raster> {
+    return region_field_of(tile)->raster();
+}
 
 auto perlin_terrain_generator::cave_field_at(
     int32 wx, int32 wy, int32 wz, int32 depth
@@ -239,7 +146,7 @@ auto perlin_terrain_generator::cave_openness_at(
         open += leak * params_.cave_entrance_lift;
     }
 
-    const int32 above_bottom = wy - params_.world_bottom_y;
+    const int32 above_bottom = wy - cave_floor_();
     if (above_bottom < (params_.bedrock_thickness + 4)) {
         open -= 1.0F;
     }
@@ -269,7 +176,7 @@ auto perlin_terrain_generator::carve_caves_(
         return;
     }
     if ((((y0 + s - 1) * voxels_per_cell) + voxels_per_cell - 1) <
-        (params_.world_bottom_y + params_.bedrock_thickness + 4)) {
+        (cave_floor_() + params_.bedrock_thickness + 4)) {
         return;
     }
 
@@ -365,7 +272,7 @@ auto perlin_terrain_generator::carve_caves_(
                 const int32 z_end = std::min((cz + 1) * stride, s);
 
                 for (int32 y = cy * stride; y < y_end; ++y) {
-                    if (((y0 + y) * voxels_per_cell) < params_.world_bottom_y) {
+                    if (((y0 + y) * voxels_per_cell) < cave_floor_()) {
                         continue;
                     }
                     const float32 ty = static_cast<float32>(y - (cy * stride)) * inv;
@@ -493,24 +400,27 @@ auto perlin_terrain_generator::shape_at(
     const auto x = static_cast<float64>(wx);
     const auto z = static_cast<float64>(wz);
 
-    if (!params_.island) {
-        const relief_sample relief = relief_at(x, z);
-        return {
-            .surface    = static_cast<int32>(std::floor(relief.height)),
-            .bottom     = params_.world_bottom_y,
-            .height     = static_cast<float32>(relief.height),
-            .biome      = relief.biome,
-            .neighbour  = relief.neighbour,
-            .tone_share = relief.tone_share,
-        };
+    const ::vw::content::tile_coord tile{
+        ::vw::content::tile_floor_div(wx, ::vw::content::tile_side_voxels),
+        ::vw::content::tile_floor_div(wz, ::vw::content::tile_side_voxels),
+    };
+    thread_local uint64 held_owner = 0;
+    thread_local ::vw::content::tile_coord held_tile{};
+    thread_local std::shared_ptr<const region_field> held_field;
+    if (held_owner != instance_ || held_tile != tile || !held_field) {
+        held_field = region_field_of(tile);
+        held_owner = instance_;
+        held_tile  = tile;
     }
 
-    const region_sample region = regions_.sample(x, z);
+    const ::vw::content::region_id region = held_field->region_at(wx, wz);
+    const region_kind kind                = regions_.registry().describe(region).kind;
 
     const float64 jf = params_.island_jag_frequency;
     const float64 jag =
         noise_.fractal((x * jf) + 133.0, (z * jf) + 77.0, 2) * params_.island_jag_voxels;
-    const float64 inside = region_map::is_home(region.cell) ? region.edge_distance + jag : -1.0;
+    const float64 inside =
+        kind == region_kind::empty ? -1.0 : held_field->edge_distance(x, z) + jag;
 
     const relief_sample relief = relief_at(x, z);
     const float64 height       = relief.height;
@@ -526,11 +436,13 @@ auto perlin_terrain_generator::shape_at(
         };
     }
 
+    const int32 base =
+        kind == region_kind::island ? params_.island_bottom_y : params_.world_bottom_y;
     const float64 taper = std::clamp(
         inside / std::max(1.0, static_cast<float64>(params_.island_taper_voxels)), 0.0, 1.0
     );
     const float64 depth = static_cast<float64>(params_.island_min_thickness) +
-        (taper * taper * static_cast<float64>(surface - params_.world_bottom_y));
+        (taper * taper * static_cast<float64>(surface - base));
 
     return {
         .surface    = surface,
@@ -633,8 +545,28 @@ auto perlin_terrain_generator::generate(
     }
     const plant_footing footing = footing_of_(ctx.cx, ctx.cz, profile, plants);
 
+    const int32 bottom_cell = profile.cell_of(params_.world_bottom_y);
+    const int32 cave_reach  = params_.caves ?
+         cave_floor_() + params_.bedrock_thickness + 4 :
+         std::numeric_limits<int32>::lowest();
+    const auto solid_rock   = [&](int32 cy) -> std::optional<voxel> {
+        if (profile.voxels_per_cell != 1 || profile.any_void) {
+            return std::nullopt;
+        }
+        const int32 y0 = cy * s;
+        const int32 y1 = y0 + s - 1;
+        if (y0 < bottom_cell || y0 <= profile.max_bottom || y1 >= profile.min_rock ||
+            y1 >= cave_reach || rock_color_at(y0) != rock_color_at(y1)) {
+            return std::nullopt;
+        }
+        return voxel{rock_color_at(y0)};
+    };
     for (int32 cy = max_cy; cy >= min_cy; --cy) {
-        generate_chunk(ctx, cy, profile, plants, footing);
+        if (const auto rock = solid_rock(cy)) {
+            ctx.solid.push_back({.y = cy, .value = *rock});
+        } else {
+            generate_chunk(ctx, cy, profile, plants, footing);
+        }
     }
 }
 
@@ -688,6 +620,7 @@ auto perlin_terrain_generator::sample_column_(
             };
             profile.bottom[(x * s) + z] = shape.bottom;
             if (shape.is_void()) {
+                profile.any_void = true;
                 continue;
             }
 
@@ -716,6 +649,8 @@ auto perlin_terrain_generator::sample_column_(
 
             profile.max_surface = std::max(profile.max_surface, shape.surface);
             profile.min_bottom  = std::min(profile.min_bottom, shape.bottom);
+            profile.max_bottom  = std::max(profile.max_bottom, shape.bottom);
+            profile.min_rock    = std::min(profile.min_rock, shape.surface - paint.depth());
         }
     }
 

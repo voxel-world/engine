@@ -16,9 +16,9 @@ using ::vw::content::tile_of_chunk;
 namespace {
 
 constexpr log::log_category lc_saver{"chunk_saver"};
-constexpr uint32 columns_per_scan = 64;
-constexpr float32 scan_share      = 1.0F;
-constexpr float32 shortest_round  = 0.05F;
+constexpr uint32 chunks_per_scan = 256;
+constexpr float32 scan_share     = 1.0F;
+constexpr float32 shortest_round = 0.05F;
 
 auto open_air(
     const ::vw::content::encoded_chunk& chunk
@@ -51,8 +51,8 @@ auto chunk_saver::release_finished_() -> void {
         held_.erase(job.serial);
         for (const uint16 slot : job.failed_slots) {
             const vec3i coord = chunk_of_slot(job.tile, slot);
-            const auto column = tracked_.find({coord.x, coord.z});
-            if (column == tracked_.end()) {
+            const auto entry  = tracked_.find(coord);
+            if (entry == tracked_.end()) {
                 log::error(
                     lc_saver,
                     "chunk {} {} {} left before its failed save could be retried",
@@ -62,10 +62,8 @@ auto chunk_saver::release_finished_() -> void {
                 );
                 continue;
             }
-            if (const auto entry = column->second.find(coord.y); entry != column->second.end()) {
-                entry->second.stored     = {};
-                entry->second.changed_at = clock_;
-            }
+            entry->second.stored     = {};
+            entry->second.changed_at = clock_;
         }
     }
 }
@@ -107,31 +105,39 @@ auto chunk_saver::signature_(
 }
 
 auto chunk_saver::adopt(
-    const world_grid& grid, vec2i column
+    const world_grid& grid, vec3i chunk
 ) -> void {
-    auto [found, inserted] = tracked_.try_emplace(column);
+    auto [found, inserted] = tracked_.try_emplace(chunk);
     if (inserted) {
-        order_.push_back(column);
+        order_.push_back(chunk);
     }
-    auto& chunks = found->second;
-    chunks.clear();
-    for (const int32 y : grid.column_levels(column)) {
-        const auto now = signature_(grid, {column.x, y, column.y});
-        chunks[y]      = {.stored = now, .seen = now, .changed_at = clock_};
+    const auto now = signature_(grid, chunk);
+    found->second  = {.stored = now, .seen = now, .changed_at = clock_};
+}
+
+auto chunk_saver::track(
+    vec3i chunk
+) -> void {
+    if (tracked_.try_emplace(chunk, tracked_chunk{.stored = {}, .seen = {}, .changed_at = clock_})
+            .second) {
+        order_.push_back(chunk);
     }
 }
 
 auto chunk_saver::forget(
-    vec2i column
+    vec3i chunk
 ) -> void {
-    if (tracked_.erase(column) > 0) {
-        std::erase(order_, column);
-        cursor_ = 0;
+    if (tracked_.erase(chunk) > 0) {
+        const auto at = std::ranges::find(order_, chunk);
+        if (at != order_.end()) {
+            *at = order_.back();
+            order_.pop_back();
+        }
     }
 }
 
 auto chunk_saver::capture_(
-    const world_grid& grid, vec3i coord, const chunk_signature& now
+    const world_grid& grid, vec3i coord, chunk_signature now, bool with_sky
 ) -> void {
     const auto slot  = chunk_slot(coord);
     const auto* held = grid.find_chunk(coord);
@@ -152,9 +158,7 @@ auto chunk_saver::capture_(
         .slot   = *slot,
         .voxels = snapshot->read(),
         .sky =
-            volume.light() != nullptr && (!light_pending_ || !light_pending_({coord.x, coord.z})) ?
-            std::optional{*volume.light()} :
-            std::nullopt,
+            with_sky && volume.light() != nullptr ? std::optional{*volume.light()} : std::nullopt,
         .cover    = grid.export_cover_payload(coord),
         .fixtures = fixtures_ ? fixtures_(coord) : std::vector<::vw::content::fixture_record>{},
     };
@@ -163,30 +167,38 @@ auto chunk_saver::capture_(
     job.tile  = tile;
     std::erase_if(job.chunks, [&](const saved_chunk& old) { return old.slot == *slot; });
     job.chunks.push_back(std::move(saved));
-    tracked_[{coord.x, coord.z}][coord.y].stored = now;
+    if (!with_sky) {
+        now.sky = 0;
+    }
+    tracked_[coord].stored = now;
 }
 
-auto chunk_saver::check_column_(
-    const world_grid& grid, vec2i column, bool force
+auto chunk_saver::check_chunk_(
+    const world_grid& grid, vec3i coord, bool force
 ) -> void {
-    auto& chunks = tracked_[column];
-    for (const int32 y : grid.column_levels(column)) {
-        const vec3i coord{column.x, y, column.y};
-        const auto now = signature_(grid, coord);
-        auto [found, fresh] =
-            chunks.try_emplace(y, tracked_chunk{.stored = {}, .seen = now, .changed_at = clock_});
-        auto& entry = found->second;
-        if (!fresh && entry.seen != now) {
-            entry.seen       = now;
-            entry.changed_at = clock_;
+    const auto now = signature_(grid, coord);
+    auto [found, fresh] =
+        tracked_.try_emplace(coord, tracked_chunk{.stored = {}, .seen = now, .changed_at = clock_});
+    auto& entry = found->second;
+    if (!fresh && entry.seen != now) {
+        entry.seen       = now;
+        entry.changed_at = clock_;
+    }
+    if (entry.stored == now) {
+        return;
+    }
+    const bool pending = light_pending_ && light_pending_(coord);
+    if (!force) {
+        if (clock_ - entry.changed_at < quiet_seconds_) {
+            return;
         }
-        if (entry.stored == now) {
-            continue;
-        }
-        if (force || clock_ - entry.changed_at >= quiet_seconds_) {
-            capture_(grid, coord, now);
+        const bool sky_only = entry.stored.voxels == now.voxels &&
+            entry.stored.cover == now.cover && entry.stored.extra == now.extra;
+        if (pending && sky_only) {
+            return;
         }
     }
+    capture_(grid, coord, now, !pending);
 }
 
 auto chunk_saver::submit_pending_() -> void {
@@ -223,16 +235,16 @@ auto chunk_saver::scan(
         const float32 round = std::max(quiet_seconds_ * scan_share, shortest_round);
         scan_credit_        = std::min(
             scan_credit_ + (static_cast<float32>(order_.size()) * std::max(dt, 0.0F) / round),
-            static_cast<float32>(columns_per_scan)
+            static_cast<float32>(chunks_per_scan)
         );
         const auto allowed = static_cast<uint32>(scan_credit_);
         uint32 visited     = 0;
         while (!order_.empty() && visited < order_.size() && visited < allowed &&
                !slice.exhausted()) {
             cursor_ %= order_.size();
-            const vec2i column = order_[cursor_++];
-            if (grid.has_column(column)) {
-                check_column_(grid, column, false);
+            const vec3i chunk = order_[cursor_++];
+            if (grid.has_chunk(chunk)) {
+                check_chunk_(grid, chunk, false);
             }
             ++visited;
             slice.done_one();
@@ -254,24 +266,23 @@ auto chunk_saver::note_frame_(
     stats_.max_frame_ms  = std::max(stats_.max_frame_ms, stats_.last_frame_ms);
 }
 
-auto chunk_saver::flush_column(
-    const world_grid& grid, vec2i column
+auto chunk_saver::flush_chunk(
+    const world_grid& grid, vec3i chunk
 ) -> void {
     const auto started = std::chrono::steady_clock::now();
-    if (tracked_.contains(column) && grid.has_column(column)) {
-        check_column_(grid, column, true);
+    if (tracked_.contains(chunk) && grid.has_chunk(chunk)) {
+        check_chunk_(grid, chunk, true);
     }
-    submit_pending_();
-    forget(column);
+    forget(chunk);
     note_frame_(started, false);
 }
 
 auto chunk_saver::flush_all(
     const world_grid& grid
 ) -> void {
-    for (const vec2i column : order_) {
-        if (grid.has_column(column)) {
-            check_column_(grid, column, true);
+    for (const vec3i chunk : order_) {
+        if (grid.has_chunk(chunk)) {
+            check_chunk_(grid, chunk, true);
         }
     }
     submit_pending_();
@@ -291,10 +302,8 @@ auto chunk_saver::stats() const -> chunk_saver_stats {
     copy.queued  = queued_.load(std::memory_order_relaxed);
     copy.tracked = static_cast<uint32>(order_.size());
     uint32 dirty = 0;
-    for (const auto& [column, chunks] : tracked_) {
-        for (const auto& [y, entry] : chunks) {
-            dirty += entry.stored != entry.seen ? 1U : 0U;
-        }
+    for (const auto& [chunk, entry] : tracked_) {
+        dirty += entry.stored != entry.seen ? 1U : 0U;
     }
     copy.dirty = dirty;
     return copy;

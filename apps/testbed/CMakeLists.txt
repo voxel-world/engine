@@ -15,6 +15,7 @@ target_sources(${PROJECT_NAME}
             src/cameras.cppm
             src/probes/pipeline.cppm
             src/probes/streaming.cppm
+            src/landmarks/landmarks.cppm
             src/app.cppm
             src/scenes.cppm
             src/scenes/terrain.cppm
@@ -40,6 +41,7 @@ target_sources(${PROJECT_NAME}
         src/probes/streaming.cpp
         src/app/app.cpp
         src/app/world_setup.cpp
+        src/landmarks/landmarks.cpp
         src/app/daynight.cpp
         src/app/editing.cpp
         src/app/ui.cpp

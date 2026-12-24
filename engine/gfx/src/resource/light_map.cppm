@@ -84,7 +84,7 @@ public:
     [[nodiscard]] static auto chunk_at(int32 slot, vec3i origin) -> vec3i;
 
 private:
-    enum class held_kind : uint8 { none, unknown, open, field };
+    enum class held_kind : uint8 { none, unknown, open, dark, field };
 
     struct slot {
         vec3i chunk{std::numeric_limits<int32>::min()};

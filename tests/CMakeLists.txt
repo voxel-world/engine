@@ -240,9 +240,10 @@ add_executable(world_tests
     world/tick_events.test.cpp
     world/hierarchy.test.cpp
     world/shown.test.cpp
-    world/column_staging.test.cpp
+    world/world_streaming.test.cpp
     world/occupancy_log.test.cpp
     world/surface.test.cpp
+    world/regions.test.cpp
     world/cover.test.cpp
     world/placement_cover.test.cpp
     world/grass_tuft.test.cpp

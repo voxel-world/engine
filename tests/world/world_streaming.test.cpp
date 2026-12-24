@@ -13,6 +13,45 @@ using namespace vw::ecs;
 namespace {
 
 constexpr int32 view_distance = 2;
+constexpr int32 grid_units    = 8;
+
+constexpr residency_shells test_shells{
+    .near      = {.radius = 1, .half_height = 1},
+    .visible   = {.radius = view_distance, .half_height = 4},
+    .far_tiles = 1,
+};
+
+auto tiles_of(
+    std::unique_ptr<terrain_generator> generator, task_executor& jobs
+) -> std::unique_ptr<tile_generator> {
+    return std::make_unique<tile_generator>(
+        vw::content::world_store::in_memory({}, {}), std::move(generator), jobs, grid_units
+    );
+}
+
+auto settle_streaming(
+    world& w, int32 max_frames = 4000
+) -> bool {
+    auto& gs    = w.system<world_grid_system>();
+    int32 quiet = 0;
+    for (int32 frame = 0; frame < max_frames && quiet < 4; ++frame) {
+        w.update(0.016F);
+        const bool waiting = !gs.streaming_settled() || !gs.light_settled();
+        quiet              = waiting ? 0 : quiet + 1;
+        if (waiting && gs.status().tiles_pending > 0) {
+            gs.generator()->wait_idle();
+        }
+    }
+    return quiet >= 4;
+}
+
+auto top_level(
+    const world_grid& grid, vec2i column
+) -> int32 {
+    const auto levels = grid.column_levels(column);
+    REQUIRE_FALSE(levels.empty());
+    return levels.back();
+}
 
 auto shallow_params() -> perlin_terrain_generator::params {
     perlin_terrain_generator::params p{};
@@ -32,7 +71,7 @@ public:
         install(shallow_params());
 
         viewer_ = w.create().with<transform_component>().with<world_view_component>().get_entity();
-        w.edit<world_view_component>(viewer_).view_distance = view_distance;
+        w.edit<world_view_component>(viewer_).shells = test_shells;
 
         settle();
     }
@@ -42,12 +81,8 @@ public:
     ) -> void {
         auto& gs = world_->system<world_grid_system>();
 
-        gs.set_grid(std::make_unique<world_grid>(*world_, 8));
-        gs.set_loader(
-            std::make_unique<chunk_loader>(
-                std::make_unique<perlin_terrain_generator>(params), *executor_
-            )
-        );
+        gs.set_grid(std::make_unique<world_grid>(*world_, grid_units));
+        gs.set_generator(tiles_of(std::make_unique<perlin_terrain_generator>(params), *executor_));
         first_seen_.clear();
     }
 
@@ -60,12 +95,11 @@ public:
             world_->update(0.016F);
             observe_();
 
-            const auto& stats  = gs.get_stats();
-            const bool waiting = stats.pending_count > 0 || stats.ready_count > 0;
+            const bool waiting = !gs.streaming_settled() || !gs.light_settled();
             quiet              = (waiting || placed_this_frame_ > 0) ? 0 : quiet + 1;
 
-            if (waiting && placed_this_frame_ == 0) {
-                gs.loader()->wait_idle();
+            if (waiting && placed_this_frame_ == 0 && gs.status().tiles_pending > 0) {
+                gs.generator()->wait_idle();
             }
         }
     }
@@ -79,9 +113,9 @@ public:
     ) -> void {
         world_->edit<transform_component>(viewer_).set_position(
             vec3f{
-                static_cast<float32>(column.x * chunk::size * 8),
+                static_cast<float32>(column.x * chunk::size * grid_units),
                 0.0F,
-                static_cast<float32>(column.z * chunk::size * 8)
+                static_cast<float32>(column.z * chunk::size * grid_units)
             }
         );
         world_->registry().request_change<world_view_component>(viewer_);
@@ -179,16 +213,19 @@ TEST_CASE(
     REQUIRE(settled.reissued() == 0);
 }
 
+// см. docs/architecture/world.md#резидентность
 TEST_CASE(
-    "terrain demotion keeps a private leased root through return and shutdown", "[world][grid]"
+    "an edited chunk that leaves the view is saved, released and read back with its edits",
+    "[world][grid]"
 ) {
     task_executor jobs;
     world w;
     const auto baseline_handles =
         ::vw::content::model_diagnostics::inspect(w.system<model_system>().store()).active_handles;
     settled_grid streamed{w, jobs};
-    auto& gs          = w.system<world_grid_system>();
-    auto& models      = w.system<model_system>();
+    auto& gs     = w.system<world_grid_system>();
+    auto& models = w.system<model_system>();
+    gs.set_saver(std::make_unique<chunk_saver>(gs.generator()->store(), jobs));
     auto& grid        = *gs.grid();
     const auto levels = grid.column_levels({0, 0});
     REQUIRE_FALSE(levels.empty());
@@ -212,24 +249,20 @@ TEST_CASE(
     grid.clear_cell(removed_occupied);
     REQUIRE(grid.cover_at(occupied) == 5);
     REQUIRE(grid.cover_at(removed_occupied) == 0);
-    REQUIRE(placed->get_volume()->cover_payload().empty());
     const entity previous_owner  = placed->get_entity();
     const auto previous_resource = placed->get_model();
     const auto previous_bridge   = placed->get_volume();
     settle_sky(w);
-    const auto leases = ::vw::content::model_diagnostics::inspect(models.store()).active_leases;
 
-    streamed.move_to({3, 0, 0});
+    streamed.move_to({6, 0, 0});
+    gs.saver()->wait();
 
-    CHECK_FALSE(grid.has_column({0, 0}));
+    CHECK(grid.find_chunk(coord) == nullptr);
     CHECK_FALSE(w.registry().alive(previous_owner));
     CHECK_FALSE(previous_resource.valid());
     CHECK_FALSE(previous_bridge->read_voxels().valid());
-    CHECK(::vw::content::model_diagnostics::inspect(models.store()).active_leases > leases);
-    CHECK(
-        ::vw::content::model_diagnostics::inspect(models.store()).active_handles >=
-        grid.chunk_count()
-    );
+    CHECK(gs.saver()->stats().chunks_saved > 0);
+    CHECK(gs.saver()->stats().failures == 0);
 
     streamed.move_to({0, 0, 0});
 
@@ -241,7 +274,6 @@ TEST_CASE(
     CHECK(returned->get_model().read()->state_at(local) == voxel_state{9});
     CHECK(grid.cover_at(occupied) == 5);
     CHECK(grid.cover_at(removed_occupied) == 0);
-    CHECK(returned->get_volume()->cover_payload().empty());
     CHECK(grid.export_cover_payload(coord).form_at(local) == 5);
     CHECK(grid.export_cover_payload(coord).form_at(local + vec3i{1, 0, 0}) == 0);
     CHECK(
@@ -249,8 +281,7 @@ TEST_CASE(
         grid.chunk_count()
     );
 
-    streamed.move_to({3, 0, 0});
-    REQUIRE(::vw::content::model_diagnostics::inspect(models.store()).active_leases > leases);
+    streamed.move_to({6, 0, 0});
     gs.shutdown();
     CHECK(::vw::content::model_diagnostics::inspect(models.store()).active_leases == 0);
     CHECK(
@@ -260,17 +291,95 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "world teardown releases terrain leases held by demoted columns", "[world][grid]"
+    "a dark directory record is air without sky and an erased record becomes air", "[world][grid]"
+) {
+    world w;
+    world_grid grid{w, 1};
+    vw::content::tile_directory directory;
+    directory.set(*vw::content::chunk_slot({1, 0, 1}));
+    directory.set_dark(*vw::content::chunk_slot({1, 3, 1}));
+    grid.set_tile_directory({0, 0}, directory);
+
+    CHECK(grid.chunk_kind({1, 0, 1}) == world_chunk_kind::unknown);
+    CHECK(grid.chunk_kind({1, 3, 1}) == world_chunk_kind::air);
+    CHECK(grid.absent_sky({1, 3, 1}) == 0);
+    CHECK(grid.absent_sky({1, 2, 1}) == light_field::max_level);
+    CHECK(grid.absent_sky({1, 4, 1}) == light_field::max_level);
+    CHECK(grid.absent_sky({1, -1, 1}) == 0);
+
+    const auto light_of = [&](vec3i coord) {
+        const auto* made = grid.ensure_chunk(coord);
+        REQUIRE(made != nullptr);
+        const auto* field = made->get_volume()->light();
+        REQUIRE(field != nullptr);
+        REQUIRE(field->is_uniform());
+        return field->uniform_level();
+    };
+    CHECK(light_of({1, 3, 1}) == 0);
+    CHECK(light_of({1, 4, 1}) == light_field::max_level);
+
+    CHECK(grid.forget_record({1, 0, 1}));
+    CHECK(grid.chunk_kind({1, 0, 1}) == world_chunk_kind::air);
+    CHECK_FALSE(grid.forget_record({1, 0, 1}));
+    CHECK_FALSE(grid.forget_record({1, 3, 1}));
+}
+
+TEST_CASE(
+    "a chunk whose saved slot was erased comes back as known air", "[world][grid]"
+) {
+    task_executor jobs;
+    world w;
+    settled_grid streamed{w, jobs};
+    auto& gs = w.system<world_grid_system>();
+    gs.set_saver(std::make_unique<chunk_saver>(gs.generator()->store(), jobs));
+    auto& grid        = *gs.grid();
+    const auto levels = grid.column_levels({0, 0});
+    REQUIRE_FALSE(levels.empty());
+    const vec3i coord{0, levels.back() + 1, 0};
+    REQUIRE(gs.planner().is_near(coord));
+    const vec3i cell     = coord * chunk::size + vec3i{8, 8, 8};
+    const vec3i position = cell * grid.world_units_per_voxel();
+    {
+        auto edit = grid.begin_edit();
+        REQUIRE(edit);
+        REQUIRE(edit->set_voxel(cell, color_ids::gray[8]));
+        REQUIRE(edit->commit());
+    }
+    settle_sky(w);
+    REQUIRE(grid.find_chunk(coord) != nullptr);
+    grid.set_voxel(position, color_ids::air);
+    settle_sky(w);
+
+    streamed.move_to({6, 0, 0});
+    gs.saver()->wait();
+    REQUIRE(grid.find_chunk(coord) == nullptr);
+    REQUIRE(grid.has_column({0, 0}));
+    REQUIRE(grid.chunk_kind(coord) == world_chunk_kind::unknown);
+    const auto slot  = *vw::content::chunk_slot(coord);
+    const auto store = gs.generator()->store();
+    REQUIRE(store->update_tile(vw::content::tile_of_chunk(coord), [&](auto& image) {
+        std::erase_if(image.chunks, [&](const auto& held) { return held.slot == slot; });
+    }));
+    const auto image = store->load_tile(vw::content::tile_of_chunk(coord));
+    REQUIRE(image);
+    REQUIRE(*image);
+    REQUIRE((*image)->find(slot) == nullptr);
+
+    streamed.move_to({0, 0, 0});
+    CHECK(grid.chunk_kind(coord) != world_chunk_kind::unknown);
+    CHECK(gs.streaming_settled());
+    CHECK_FALSE(gs.status().loading);
+}
+
+TEST_CASE(
+    "world teardown after moving away releases every terrain lease", "[world][grid]"
 ) {
     task_executor jobs;
     {
         world w;
         settled_grid streamed{w, jobs};
-        streamed.move_to({3, 0, 0});
-        REQUIRE(
-            ::vw::content::model_diagnostics::inspect(w.system<model_system>().store())
-                .active_leases > 0
-        );
+        streamed.move_to({6, 0, 0});
+        REQUIRE(w.system<world_grid_system>().grid()->chunk_count() > 0);
     }
     SUCCEED();
 }
@@ -465,41 +574,26 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "the apron is generated but not placed", "[world][grid]"
+    "the apron is read but not placed", "[world][grid]"
 ) {
     task_executor jobs;
     world w;
     const settled_grid settled{w, jobs};
 
-    const auto& grid = settled.grid();
+    const auto& grid    = settled.grid();
+    const auto& gs      = w.system<world_grid_system>();
+    const auto& planner = gs.planner();
 
-    const auto& stats = w.system<world_grid_system>().get_stats();
-    INFO(
-        "columns "
-        << grid.column_count() << ", chunks " << grid.chunk_count() << ", staged "
-        << stats.staged_count << ", active " << stats.active_count << ", pending "
-        << stats.pending_count
-    );
-
-    for (int32 x = -view_distance; x <= view_distance; ++x) {
-        for (int32 z = -view_distance; z <= view_distance; ++z) {
-            INFO("column " << x << "," << z);
-            REQUIRE(grid.has_column(vec2i{x, z}));
+    std::size_t outside = 0;
+    grid.for_each_chunk([&](vec3i coord, const chunk&) {
+        if (!planner.is_visible(coord)) {
+            ++outside;
         }
-    }
-
-    std::size_t apron_placed = 0;
-    for (int32 x = -view_distance - 1; x <= view_distance + 1; ++x) {
-        for (int32 z = -view_distance - 1; z <= view_distance + 1; ++z) {
-            const bool on_ring =
-                std::abs(x) == view_distance + 1 || std::abs(z) == view_distance + 1;
-            if (on_ring && grid.has_column(vec2i{x, z})) {
-                ++apron_placed;
-            }
-        }
-    }
-
-    REQUIRE(apron_placed == 0);
+    });
+    REQUIRE(grid.chunk_count() > 0);
+    REQUIRE(outside == 0);
+    REQUIRE(gs.memory_stats().staged_chunks > 0);
+    REQUIRE(gs.status().visible_ready);
 }
 
 TEST_CASE(
@@ -516,8 +610,7 @@ TEST_CASE(
     std::size_t sky_set = 0;
 
     grid.for_each_chunk([&](vec3i coord, const chunk& c) {
-        const auto levels = grid.column_levels(vec2i{coord.x, coord.z});
-        if (levels.empty() || coord.y != levels.back()) {
+        if (grid.chunk_kind(coord + vec3i{0, 1, 0}) != world_chunk_kind::air) {
             return;
         }
 
@@ -636,65 +729,24 @@ TEST_CASE(
 
 namespace {
 
-class stalling_generator final : public terrain_generator {
+class stalling_decorator final : public tile_decorator {
 public:
-    stalling_generator(
-        std::unique_ptr<terrain_generator> inner, vec2i stalled, const std::atomic<bool>& released
+    stalling_decorator(
+        int32 stalled_from, std::atomic<bool>& released
     )
-        : inner_{std::move(inner)}, stalled_{stalled}, released_{&released} {}
+        : stalled_from_{stalled_from}, released_{&released} {}
 
-    auto generate(
-        terrain_context& ctx
+    auto decorate(
+        vw::content::tile_coord tile, std::span<terrain_column_draft>
     ) -> void override {
-        const bool stalls = vec2i{ctx.cx, ctx.cz} == stalled_ && !released_->load();
-        if (stalls) {
-            held_.store(true);
-        }
-        working_.fetch_add(1);
-        signal_();
-        if (stalls) {
+        if (tile.x >= stalled_from_) {
             released_->wait(false);
-            held_.store(false);
-        }
-        inner_->generate(ctx);
-        working_.fetch_sub(1);
-        signal_();
-    }
-
-    [[nodiscard]] auto events() const -> uint32 {
-        return events_.load();
-    }
-
-    auto wait_past(
-        uint32 seen, const chunk_loader& loader
-    ) const -> void {
-        while (events_.load() == seen) {
-            const uint32 held    = held_.load() ? 1U : 0U;
-            const uint32 working = working_.load();
-            const auto jobs      = loader.get_task_stats();
-            if (working > held || jobs.queued > 0) {
-                events_.wait(seen);
-                return;
-            }
-            if (jobs.running <= held) {
-                return;
-            }
-            std::this_thread::yield();
         }
     }
 
 private:
-    auto signal_() -> void {
-        events_.fetch_add(1);
-        events_.notify_all();
-    }
-
-    std::unique_ptr<terrain_generator> inner_;
-    vec2i stalled_;
-    const std::atomic<bool>* released_;
-    std::atomic<uint32> working_{0};
-    std::atomic<uint32> events_{0};
-    std::atomic<bool> held_{false};
+    int32 stalled_from_;
+    std::atomic<bool>* released_;
 };
 
 auto release(
@@ -702,19 +754,6 @@ auto release(
 ) -> void {
     released.store(true);
     released.notify_all();
-}
-
-template <class Done, class Step>
-auto step_until(
-    const stalling_generator& staller, const chunk_loader& loader, Done&& done, Step&& step
-) -> bool {
-    return testing::wait_until(done, [&] {
-        const uint32 seen = staller.events();
-        step();
-        if (!done()) {
-            staller.wait_past(seen, loader);
-        }
-    });
 }
 
 struct release_on_exit {
@@ -727,107 +766,76 @@ struct release_on_exit {
 
 }  // namespace
 
+// см. docs/architecture/world.md#резидентность
 TEST_CASE(
-    "a column is placed once its four side neighbours are in, whatever the diagonal one does",
+    "a chunk beside a late tile is placed blind and its seam is filled when the tile comes",
     "[world][grid]"
 ) {
     std::atomic<bool> released{false};
-
     task_executor jobs{4};
     world w;
-
     auto& gs = w.system<world_grid_system>();
 
-    auto stalling = std::make_unique<stalling_generator>(
-        std::make_unique<perlin_terrain_generator>(shallow_params()),
-        vec2i{view_distance + 1, view_distance + 1},
-        released
-    );
-    const auto& staller = *stalling;
-    gs.set_grid(std::make_unique<world_grid>(w, 8));
-    gs.set_loader(std::make_unique<chunk_loader>(std::move(stalling), jobs));
-
+    constexpr int32 tile_edge = vw::content::tile_chunks;
+    gs.set_grid(std::make_unique<world_grid>(w, grid_units));
+    auto tiles = tiles_of(std::make_unique<perlin_terrain_generator>(shallow_params()), jobs);
+    tiles->set_decorator(std::make_shared<stalling_decorator>(1, released));
+    gs.set_generator(std::move(tiles));
     const release_on_exit guard{&released};
 
+    const vec3i viewer_column{tile_edge - 1 - view_distance, 0, 0};
     const entity viewer =
         w.create().with<transform_component>().with<world_view_component>().get_entity();
-    w.edit<world_view_component>(viewer).view_distance = view_distance;
-
-    const vec2i corner{view_distance, view_distance};
-    step_until(
-        staller, *gs.loader(), [&] { return gs.grid()->has_column(corner); }, [&] { w.step(); }
+    w.edit<world_view_component>(viewer).shells = test_shells;
+    w.edit<transform_component>(viewer).set_position(
+        vec3f{
+            (static_cast<float32>(viewer_column.x) + 0.5F) *
+                static_cast<float32>(chunk::size * grid_units),
+            0.0F,
+            0.5F * static_cast<float32>(chunk::size * grid_units)
+        }
     );
 
-    REQUIRE(gs.grid()->has_column(corner));
-    REQUIRE_FALSE(gs.grid()->has_column(corner + vec2i{1, 1}));
-}
-
-// см. docs/architecture/world.md#мировая-сетка
-TEST_CASE(
-    "an edit beside a column placed over several frames reaches its seam", "[world][grid]"
-) {
-    std::atomic<bool> released{false};
-
-    task_executor jobs{4};
-    world w;
-
-    auto& gs = w.system<world_grid_system>();
-
-    const vec2i late{2, 0};
-    const vec2i beside{1, 0};
-
-    auto stalling = std::make_unique<stalling_generator>(
-        std::make_unique<perlin_terrain_generator>(shallow_params()), late, released
-    );
-    const auto& staller = *stalling;
-    gs.set_grid(std::make_unique<world_grid>(w, 8));
-    gs.set_loader(std::make_unique<chunk_loader>(std::move(stalling), jobs));
-
-    const release_on_exit guard{&released};
-
-    const entity viewer =
-        w.create().with<transform_component>().with<world_view_component>().get_entity();
-    w.edit<world_view_component>(viewer).view_distance = view_distance;
-
-    const auto settled_apart = [&] {
-        return gs.grid()->has_column({0, 0}) && gs.grid()->has_column({1, 1}) &&
-            gs.grid()->has_column({1, -1});
+    const auto visible_placed = [&] {
+        w.update(0.016F);
+        return gs.status().visible_ready;
     };
-    step_until(staller, *gs.loader(), settled_apart, [&] { w.step(); });
-    REQUIRE(settled_apart());
-    REQUIRE_FALSE(gs.grid()->has_column(beside));
+    REQUIRE(testing::wait_until(visible_placed, [] {
+        std::this_thread::sleep_for(std::chrono::milliseconds{1});
+    }));
+
+    auto& grid        = *gs.grid();
+    const vec2i edge  = {tile_edge - 1, 0};
+    const auto levels = grid.column_levels(edge);
+    REQUIRE_FALSE(levels.empty());
+    REQUIRE_FALSE(grid.has_tile({1, 0}));
+    for (const int32 level : levels) {
+        REQUIRE(grid.find_chunk({edge.x, level, edge.y}) != nullptr);
+    }
 
     release(released);
-    auto& budget    = w.resource<frame_budget>();
-    const auto step = [&] {
-        budget.start(0.0F);
-        w.step();
-    };
-    step_until(staller, *gs.loader(), [&] { return gs.grid()->has_column(beside); }, step);
-    REQUIRE(gs.grid()->has_column(beside));
-    REQUIRE_FALSE(gs.grid()->has_column(late));
+    REQUIRE(
+        testing::wait_until(
+            [&] {
+                w.update(0.016F);
+                return grid.has_tile({1, 0});
+            },
+            [] { std::this_thread::sleep_for(std::chrono::milliseconds{1}); }
+        )
+    );
+    REQUIRE(settle_streaming(w));
 
-    auto& grid       = *gs.grid();
-    const int32 seam = ((beside.x + 1) * chunk::size) - 1;
-    for (int32 frame = 0; frame < 400; ++frame) {
-        gs.loader()->wait_idle();
-        step();
-        if (grid.has_column(late)) {
-            break;
+    for (const int32 level : grid.column_levels(edge)) {
+        const vec3i coord{edge.x, level, edge.y};
+        if (grid.chunk_kind(coord + vec3i{1, 0, 0}) != world_chunk_kind::data) {
+            continue;
         }
-        const voxel wall = frame % 2 == 0 ? voxel{} : voxel{color_ids::gray[8]};
-        static_cast<void>(grid.fill_voxels({seam, -190, 10}, {seam, 190, 20}, wall));
-    }
-    REQUIRE(grid.has_column(late));
-
-    for (const int32 level : grid.column_levels(late)) {
-        const vec3i coord{late.x, level, late.y};
         const auto& volume = *grid.find_chunk(coord)->get_volume();
-        REQUIRE(volume.has_boundary_slice(spatial::cube::face::neg_x));
-        const auto kept = volume.get_boundary_face(spatial::cube::face::neg_x).rows;
-        grid.refresh_chunk(coord);
         INFO("level " << level);
-        CHECK(kept == volume.get_boundary_face(spatial::cube::face::neg_x).rows);
+        REQUIRE(volume.has_boundary_slice(spatial::cube::face::pos_x));
+        const auto kept = volume.get_boundary_face(spatial::cube::face::pos_x).rows;
+        grid.refresh_chunk(coord);
+        CHECK(kept == volume.get_boundary_face(spatial::cube::face::pos_x).rows);
     }
 }
 
@@ -855,20 +863,39 @@ public:
 }  // namespace
 
 TEST_CASE(
-    "columns are placed from the viewer outwards", "[world][grid]"
+    "chunks are placed from the viewer outwards", "[world][grid]"
 ) {
     constexpr int32 wide_view = 5;
 
     task_executor jobs;
     world w;
 
+    auto store = vw::content::world_store::in_memory({}, {});
+    {
+        tile_generator ahead{store, std::make_unique<slab_generator>(), jobs, grid_units};
+        for (int32 tz = -1; tz <= 0; ++tz) {
+            for (int32 tx = -1; tx <= 0; ++tx) {
+                REQUIRE(ahead.request({tx, tz}));
+            }
+        }
+        ahead.wait_idle();
+    }
+
     auto& gs = w.system<world_grid_system>();
-    gs.set_grid(std::make_unique<world_grid>(w, 8));
-    gs.set_loader(std::make_unique<chunk_loader>(std::make_unique<slab_generator>(), jobs));
+    gs.set_grid(std::make_unique<world_grid>(w, grid_units));
+    gs.set_generator(
+        std::make_unique<tile_generator>(
+            store, std::make_unique<slab_generator>(), jobs, grid_units
+        )
+    );
 
     const entity viewer =
         w.create().with<transform_component>().with<world_view_component>().get_entity();
-    w.edit<world_view_component>(viewer).view_distance = wide_view;
+    w.edit<world_view_component>(viewer).shells = {
+        .near      = {.radius = 1, .half_height = 1},
+        .visible   = {.radius = wide_view, .half_height = 4},
+        .far_tiles = 1,
+    };
 
     std::unordered_map<vec2i, int32> placed_at;
     uint32 backlog    = 0;
@@ -890,17 +917,17 @@ TEST_CASE(
         });
 
         const auto& stats  = gs.get_stats();
-        const bool waiting = stats.pending_count > 0 || stats.ready_count > 0;
+        const bool waiting = !gs.streaming_settled();
         quiet              = (waiting || placed) ? 0 : quiet + 1;
-        backlog            = std::max(backlog, stats.ready_count);
-        if (waiting) {
-            gs.loader()->wait_idle();
+        backlog            = std::max(backlog, stats.ready_count + stats.reads_pending);
+        if (waiting && gs.status().tiles_pending > 0) {
+            gs.generator()->wait_idle();
         }
     }
 
-    INFO("deepest backlog of ready columns " << backlog);
+    INFO("deepest backlog of ready and read chunks " << backlog);
     if (backlog <= 20) {
-        SKIP("the workers were too slow to queue columns up, so nothing chose their order");
+        SKIP("the workers were too slow to queue chunks up, so nothing chose their order");
     }
 
     std::vector<std::pair<int32, int32>> order;
@@ -990,25 +1017,6 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a loader waited idle holds every requested column as completed", "[world][grid]"
-) {
-    task_executor jobs{2};
-    chunk_loader loader{std::make_unique<perlin_terrain_generator>(shallow_params()), jobs};
-    for (int32 x = 0; x < 3; ++x) {
-        REQUIRE(loader.request({x, 0}));
-    }
-
-    loader.wait_idle();
-
-    uint32 completed = 0;
-    while (loader.try_pop_completed() != nullptr) {
-        ++completed;
-    }
-    CHECK(completed == 3);
-    CHECK(loader.pending_count() == 0);
-}
-
-TEST_CASE(
     "every streamed chunk is lit by the sky and its open top is full", "[world][grid][sky_light]"
 ) {
     task_executor jobs;
@@ -1026,8 +1034,7 @@ TEST_CASE(
             ++unlit;
             return;
         }
-        const auto levels = grid.column_levels(vec2i{coord.x, coord.z});
-        if (!levels.empty() && coord.y == levels.back() &&
+        if (grid.chunk_kind(coord + vec3i{0, 1, 0}) == world_chunk_kind::air &&
             c.get_volume()->read_voxels().voxel_at({32, 63, 32}).is_empty()) {
             ++tops;
             CHECK(c.get_volume()->light()->level_at(32, 63, 32) == light_field::max_level);
@@ -1167,7 +1174,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a new loader lights the columns whose baking it cut short", "[world][grid][sky_light]"
+    "a new generator keeps the relight of an edit made before it", "[world][grid][sky_light]"
 ) {
     task_executor jobs;
     world w;
@@ -1180,15 +1187,8 @@ TEST_CASE(
     REQUIRE(sky_at(grid, roof) == light_field::max_level);
 
     grid.fill_voxels(roof - vec3i{4, 0, 4}, roof + vec3i{4, 0, 4}, voxel{color_ids::gray[4]});
-    w.update(0.016F);
-    REQUIRE(gs.get_stats().light_baking > 0);
-    REQUIRE(sky_at(grid, roof) == light_field::max_level);
-
-    gs.set_loader(
-        std::make_unique<chunk_loader>(
-            std::make_unique<perlin_terrain_generator>(shallow_params()), jobs
-        )
-    );
+    gs.set_generator(tiles_of(std::make_unique<perlin_terrain_generator>(shallow_params()), jobs));
+    REQUIRE(settle_streaming(w));
     settle_sky(w);
 
     CHECK(gs.light_settled());

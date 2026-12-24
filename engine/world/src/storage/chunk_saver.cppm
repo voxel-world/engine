@@ -36,7 +36,7 @@ class chunk_saver {
 public:
     using fixtures_of = std::function<std::vector<::vw::content::fixture_record>(vec3i)>;
     using extra_of    = std::function<uint64(vec3i)>;
-    using pending_of  = std::function<bool(vec2i)>;
+    using pending_of  = std::function<bool(vec3i)>;
 
     static constexpr float32 default_quiet_seconds = 2.0F;
 
@@ -47,14 +47,15 @@ public:
     auto operator=(const chunk_saver&) -> chunk_saver& = delete;
 
     auto set_fixture_source(fixtures_of records, extra_of signature) -> void;
-    auto set_light_pending(pending_of pending) -> void;
     auto set_quiet_seconds(float32 seconds) -> void;
+    auto set_light_pending(pending_of pending) -> void;
 
-    auto adopt(const world_grid& grid, vec2i column) -> void;
+    auto adopt(const world_grid& grid, vec3i chunk) -> void;
+    auto track(vec3i chunk) -> void;
     auto scan(const world_grid& grid, frame_budget& budget, float32 dt) -> void;
-    auto flush_column(const world_grid& grid, vec2i column) -> void;
+    auto flush_chunk(const world_grid& grid, vec3i chunk) -> void;
     auto flush_all(const world_grid& grid) -> void;
-    auto forget(vec2i column) -> void;
+    auto forget(vec3i chunk) -> void;
     auto wait() -> void;
 
     [[nodiscard]] auto stats() const -> chunk_saver_stats;
@@ -90,8 +91,8 @@ private:
     };
 
     [[nodiscard]] auto signature_(const world_grid& grid, vec3i coord) const -> chunk_signature;
-    auto check_column_(const world_grid& grid, vec2i column, bool force) -> void;
-    auto capture_(const world_grid& grid, vec3i coord, const chunk_signature& now) -> void;
+    auto check_chunk_(const world_grid& grid, vec3i coord, bool force) -> void;
+    auto capture_(const world_grid& grid, vec3i coord, chunk_signature now, bool with_sky) -> void;
     auto note_frame_(std::chrono::steady_clock::time_point started, bool fresh) -> void;
     auto submit_pending_() -> void;
     auto write_(tile_job& job) -> void;
@@ -104,8 +105,8 @@ private:
     float32 quiet_seconds_ = default_quiet_seconds;
     float32 clock_         = 0.0F;
 
-    std::unordered_map<vec2i, std::unordered_map<int32, tracked_chunk>> tracked_;
-    std::vector<vec2i> order_;
+    std::unordered_map<vec3i, tracked_chunk> tracked_;
+    std::vector<vec3i> order_;
     std::size_t cursor_  = 0;
     float32 scan_credit_ = 0.0F;
     std::unordered_map<::vw::content::tile_coord, tile_job> pending_;

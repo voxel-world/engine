@@ -92,9 +92,10 @@ constexpr std::array cpu_stages{
     stage_desc{
         "grid_chunk_create", [](const frame_sample& s) -> float32 { return s.grid.chunk_create_ms; }
     },
-    stage_desc{
-        "grid_requests", [](const frame_sample& s) -> float32 { return s.grid.request_columns_ms; }
-    },
+    stage_desc{"grid_requests", [](const frame_sample& s) -> float32 { return s.grid.request_ms; }},
+    stage_desc{"grid_plan", [](const frame_sample& s) -> float32 { return s.grid.plan_ms; }},
+    stage_desc{"grid_unload", [](const frame_sample& s) -> float32 { return s.grid.unload_ms; }},
+    stage_desc{"grid_light", [](const frame_sample& s) -> float32 { return s.grid.light_ms; }},
     stage_desc{
         "grid_pending",
         [](const frame_sample& s) -> float32 { return static_cast<float32>(s.grid.pending_count); }

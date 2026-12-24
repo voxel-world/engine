@@ -619,11 +619,28 @@ auto renderer::sync_meshes_(
             grid != nullptr && grid->volume != nullptr) {
             mesh_pool_.invalidate_boundary(version, grid->volume->boundary_revision());
         }
-        if (mesh_pool_.has(version, entity_lod_step(world, ent, view))) {
+        const int32 step = entity_lod_step(world, ent, view);
+        if (mesh_pool_.has(version, step)) {
             drop_pending(at);
             combined_buffer_pool_->mark_mesh_ready(ent);
+        } else if (!mesh_pool_.is_pending(version, step)) {
+            drop_pending(at);
+            changed_model_entities_.push_back(ent);
         } else {
             ++at;
+        }
+    }
+
+    for (const entity ent : combined_buffer_pool_->meshes_to_write()) {
+        const auto* held = registry.try_get<model_component>(ent);
+        const auto view  = held && held->visible ? held->read() : ::vw::content::model_view{};
+        if (!view.valid()) {
+            continue;
+        }
+        const mesh_version version{held->handle.id(), view.revision()};
+        const int32 step = entity_lod_step(world, ent, view);
+        if (!mesh_pool_.has(version, step) && !mesh_pool_.is_pending(version, step)) {
+            changed_model_entities_.push_back(ent);
         }
     }
 
@@ -633,9 +650,10 @@ auto renderer::sync_meshes_(
         changed_model_entities_.end()
     );
 
-    constexpr float32 request_ms = 0.1F;
+    constexpr float32 request_ms         = 0.1F;
+    constexpr float32 loading_request_ms = 1.0F;
 
-    budget_slice slice{world.resource<frame_budget>(), request_ms};
+    budget_slice slice{world.resource<frame_budget>(), loading_ ? loading_request_ms : request_ms};
     const std::shared_ptr<::vw::content::chunk_volume> no_grid;
     std::size_t handled = 0;
     for (; handled < changed_model_entities_.size(); ++handled) {

@@ -61,6 +61,11 @@ public:
         return uniform_;
     }
 
+    [[nodiscard]] auto memory_bytes() const -> uint64 {
+        return (table_.capacity() * sizeof(uint16)) + (pages_.capacity() * sizeof(page_type)) +
+            ((free_.capacity() + touched_.capacity()) * sizeof(uint16));
+    }
+
     [[nodiscard]] auto page_entry(
         int32 index
     ) const -> uint16 {

@@ -49,11 +49,14 @@ struct world_store_stats {
     uint64 largest_tile  = 0;
     uint64 failed_writes = 0;
     std::size_t cached   = 0;
+    uint64 cached_bytes  = 0;
 };
 
 class world_store {
 public:
     using tile_ptr = std::shared_ptr<const tile_image>;
+
+    static constexpr std::size_t default_cache_tiles = 48;
 
     [[nodiscard]] static auto in_memory(world_manifest manifest, catalog_versions catalogs)
         -> std::shared_ptr<world_store>;
@@ -79,7 +82,9 @@ public:
     auto hold_writes(tile_coord tile) -> void;
     auto release_writes(tile_coord tile) -> void;
     [[nodiscard]] auto defer_while_held(tile_coord tile, std::function<void()> resume) -> bool;
+    [[nodiscard]] auto is_held(tile_coord tile) const -> bool;
 
+    auto set_cache_tiles(std::size_t tiles) -> void;
     [[nodiscard]] auto stats() const -> world_store_stats;
 
     struct state;

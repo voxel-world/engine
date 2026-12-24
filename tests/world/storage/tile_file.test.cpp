@@ -76,3 +76,74 @@ TEST_CASE(
     REQUIRE(restored);
     REQUIRE(restored->chunks.size() == 1);
 }
+
+TEST_CASE(
+    "a tile keeps its region raster", "[storage][tile][regions]"
+) {
+    auto image = sample_image();
+    region_raster regions;
+    regions.set(0, 0, 7);
+    regions.set(region_raster_side - 1, region_raster_side - 1, 65000);
+    regions.set(5, 9, void_region);
+    image.regions       = regions;
+    const auto restored = read_tile_image(write_tile_image(image));
+    REQUIRE(restored);
+    REQUIRE(restored->regions);
+    REQUIRE(*restored->regions == regions);
+    REQUIRE(restored->other_sections.size() == 1);
+}
+
+TEST_CASE(
+    "a tile of format 1.0 without regions is still read", "[storage][tile][regions]"
+) {
+    auto bytes          = write_tile_image(sample_image());
+    bytes[6]            = 0;
+    bytes[7]            = 0;
+    const auto restored = read_tile_image(bytes);
+    REQUIRE(restored);
+    REQUIRE(restored->version == tile_format_version{1, 0});
+    REQUIRE_FALSE(restored->regions);
+}
+
+TEST_CASE(
+    "a damaged region raster makes the tile malformed", "[storage][tile][regions]"
+) {
+    auto image    = sample_image();
+    image.regions = region_raster{};
+    auto bytes    = write_tile_image(image);
+    const auto at = std::ranges::search(bytes, std::array<uint8, 4>{'R', 'E', 'G', 'N'});
+    REQUIRE_FALSE(at.empty());
+    const auto offset = static_cast<std::size_t>(at.begin() - bytes.begin()) + 8;
+    bytes[offset]     = 31;
+    REQUIRE(read_tile_image(bytes).error() == store_error::malformed);
+}
+
+TEST_CASE(
+    "the tile directory names exactly the stored slots", "[storage][tile][directory]"
+) {
+    const auto image     = sample_image();
+    const auto directory = image.directory();
+    REQUIRE(directory.count() == 2);
+    REQUIRE(directory.has(3));
+    REQUIRE(directory.has(40));
+    REQUIRE_FALSE(directory.has(41));
+    const vec3i stored = chunk_of_slot(image.coord, 40);
+    REQUIRE(directory.has_chunk(stored));
+    REQUIRE_FALSE(directory.has_chunk(stored + vec3i{0, 1, 0}));
+    REQUIRE_FALSE(directory.has_chunk({stored.x, world_chunk_max_y + 1, stored.z}));
+}
+
+TEST_CASE(
+    "the world is 64 by 64 tiles around the origin", "[storage][bounds]"
+) {
+    REQUIRE(inside_world_tiles({world_tile_min, world_tile_max}));
+    REQUIRE_FALSE(inside_world_tiles({world_tile_min - 1, 0}));
+    REQUIRE_FALSE(inside_world_tiles({0, world_tile_max + 1}));
+    REQUIRE(world_tile_max - world_tile_min + 1 == world_tiles_side);
+    const int32 edge_column = (world_tile_max + 1) * tile_chunks;
+    REQUIRE(inside_world_columns({edge_column - 1, 0}));
+    REQUIRE_FALSE(inside_world_columns({edge_column, 0}));
+    REQUIRE(inside_world({0, world_chunk_min_y, 0}));
+    REQUIRE_FALSE(inside_world({0, world_chunk_min_y - 1, 0}));
+    REQUIRE_FALSE(inside_world({-edge_column - 1, 0, 0}));
+}

@@ -13,6 +13,7 @@ import :camera;
 import :probes.pipeline;
 import :probes.streaming;
 import :scene;
+import :landmarks;
 
 export namespace vw::testbed {
 
@@ -117,6 +118,7 @@ public:
     }
 
     [[nodiscard]] auto streaming_settled() const -> bool;
+    [[nodiscard]] auto world_waiting() const -> bool;
 
     [[nodiscard]] auto benching() const -> bool {
         return benching_;
@@ -143,6 +145,10 @@ private:
     auto dig_pit_() -> void;
     auto build_tower_() -> void;
     auto storage_ui_() -> void;
+    auto quality_ui_() -> void;
+    auto loading_overlay_() -> void;
+    auto apply_quality_(gfx::quality_tier tier) -> void;
+    auto apply_view_reach_() -> void;
     auto try_place_camera() -> void;
     [[nodiscard]] auto scene_camera_() -> std::unique_ptr<camera_rig>;
 
@@ -196,8 +202,11 @@ private:
 
     gfx::quality_tier quality_ = gfx::default_quality;
     uint32 view_distance_      = ecs::default_view_distance;
-    float32 lod_distance_      = gfx::lod_base_chunks_behind_fog(ecs::default_view_distance);
-    int32 lod_level_           = -1;
+    ecs::residency_shells shells_{};
+    bool islands_         = false;
+    bool landmarks_       = false;
+    float32 lod_distance_ = gfx::lod_base_chunks_behind_fog(ecs::default_view_distance);
+    int32 lod_level_      = -1;
 
     float32 bench_altitude_   = 0.0f;
     mutable bool bench_ready_ = false;

@@ -7,8 +7,7 @@ namespace vw::content {
 
 namespace {
 
-constexpr std::size_t disk_cache_tiles = 48;
-constexpr uint64 tile_read_limit       = 512ULL * 1024ULL * 1024ULL;
+constexpr uint64 tile_read_limit = 512ULL * 1024ULL * 1024ULL;
 
 auto version_text(
     uint16 major, uint16 minor
@@ -148,7 +147,8 @@ struct world_store::state {
     world_manifest manifest;
     catalog_versions catalogs;
     std::filesystem::path root;
-    bool disk = false;
+    bool disk               = false;
+    std::size_t cache_tiles = world_store::default_cache_tiles;
 
     mutable std::mutex mutex;
     std::unordered_map<tile_coord, cached_tile> cache;
@@ -171,17 +171,23 @@ struct world_store::state {
         tile_coord tile, tile_ptr image
     ) -> void {
         cache[tile] = {.image = std::move(image), .used = ++clock};
-        if (!disk || cache.size() <= disk_cache_tiles) {
-            return;
-        }
-        auto oldest = cache.end();
-        for (auto it = cache.begin(); it != cache.end(); ++it) {
-            if (it->first != tile &&
-                (oldest == cache.end() || it->second.used < oldest->second.used)) {
-                oldest = it;
+        trim(tile);
+    }
+
+    auto trim(
+        std::optional<tile_coord> keep
+    ) -> void {
+        while (disk && cache.size() > cache_tiles) {
+            auto oldest = cache.end();
+            for (auto it = cache.begin(); it != cache.end(); ++it) {
+                if ((!keep || it->first != *keep) &&
+                    (oldest == cache.end() || it->second.used < oldest->second.used)) {
+                    oldest = it;
+                }
             }
-        }
-        if (oldest != cache.end()) {
+            if (oldest == cache.end()) {
+                return;
+            }
             cache.erase(oldest);
         }
     }
@@ -433,10 +439,28 @@ auto world_store::defer_while_held(
     return true;
 }
 
+auto world_store::is_held(
+    tile_coord tile
+) const -> bool {
+    const std::scoped_lock lock{state_->mutex};
+    return state_->write_holds.contains(tile);
+}
+
+auto world_store::set_cache_tiles(
+    std::size_t tiles
+) -> void {
+    const std::scoped_lock lock{state_->mutex};
+    state_->cache_tiles = std::max<std::size_t>(tiles, 1);
+    state_->trim(std::nullopt);
+}
+
 auto world_store::stats() const -> world_store_stats {
     const std::scoped_lock lock{state_->mutex};
     auto copy   = state_->stats;
     copy.cached = state_->cache.size();
+    for (const auto& [tile, held] : state_->cache) {
+        copy.cached_bytes += held.image ? held.image->stored_bytes() : 0;
+    }
     return copy;
 }
 

@@ -94,131 +94,22 @@ auto bake_sky_stacks(
     return fields;
 }
 
-light_baker::light_baker(
-    task_executor& jobs
-)
-    : jobs_(jobs, [this](uint32, bake_job& job) { bake_(job); }, concurrent_bakes) {
-    idle_scratch_.reserve(concurrent_bakes);
-}
-
-light_baker::~light_baker() {
-    close();
-}
-
-auto light_baker::close() -> void {
-    jobs_.close();
-}
-
-auto light_baker::wait() -> void {
-    jobs_.wait();
-}
-
-auto light_baker::request(
-    light_bake_request job
-) -> bool {
-    const vec2i coord = job.coord;
-    {
-        std::scoped_lock lock(completed_mutex_);
-        if (pending_.contains(coord)) {
-            return true;
-        }
-        pending_.insert(coord);
-    }
-
-    std::vector<::vw::content::model_snapshot> held = std::move(job.held);
-    if (!jobs_.submit(
-            bake_job{
-                .coord      = coord,
-                .bottom     = job.bottom,
-                .stacks     = std::move(job.stacks),
-                .revisions  = std::move(job.revisions),
-                .neighbours = std::move(job.neighbours),
-            }
-        )) {
-        std::scoped_lock lock(completed_mutex_);
-        pending_.erase(coord);
-        return false;
-    }
-    held_[coord] = std::move(held);
-    return true;
-}
-
-auto light_baker::try_pop() -> std::optional<light_bake_result> {
-    std::scoped_lock lock(completed_mutex_);
-    if (completed_.empty()) {
-        return std::nullopt;
-    }
-    light_bake_result result = std::move(completed_.front());
-    completed_.pop();
-    pending_.erase(result.coord);
-    held_.erase(result.coord);
-    return result;
-}
-
-auto light_baker::is_pending(
-    vec2i coord
-) const -> bool {
-    std::scoped_lock lock(completed_mutex_);
-    return pending_.contains(coord);
-}
-
-auto light_baker::pending_count() const -> uint32 {
-    std::scoped_lock lock(completed_mutex_);
-    return static_cast<uint32>(pending_.size());
-}
-
-auto light_baker::latency() const -> std::pair<float32, float32> {
-    std::scoped_lock lock(stats_mutex_);
-    const auto summary = latency_.summarize();
-    return {summary.p50_us, summary.p99_us};
-}
-
-auto light_baker::take_scratch_() -> std::unique_ptr<worker_scratch> {
-    std::scoped_lock lock(scratch_mutex_);
-    if (idle_scratch_.empty()) {
-        return std::make_unique<worker_scratch>();
-    }
-    auto space = std::move(idle_scratch_.back());
-    idle_scratch_.pop_back();
-    return space;
-}
-
-auto light_baker::return_scratch_(
-    std::unique_ptr<worker_scratch> space
+auto sky_backlog::note(
+    vec3i chunk
 ) -> void {
-    std::scoped_lock lock(scratch_mutex_);
-    idle_scratch_.push_back(std::move(space));
+    if (chunks_.size() < kept_chunks) {
+        chunks_.insert(chunk);
+    }
 }
 
-auto light_baker::bake_(
-    bake_job& job
+auto sky_backlog::erase(
+    vec3i chunk
 ) -> void {
-    const auto started    = std::chrono::steady_clock::now();
-    auto taken            = take_scratch_();
-    worker_scratch& space = *taken;
+    chunks_.erase(chunk);
+}
 
-    light_bake_result result;
-    result.coord      = job.coord;
-    result.bottom     = job.bottom;
-    result.revisions  = std::move(job.revisions);
-    result.neighbours = std::move(job.neighbours);
-    result.fields     = bake_sky_stacks(job.stacks, space);
-    return_scratch_(std::move(taken));
-
-    {
-        std::scoped_lock lock(stats_mutex_);
-        latency_.record(
-            static_cast<uint64>(
-                std::chrono::duration_cast<std::chrono::nanoseconds>(
-                    std::chrono::steady_clock::now() - started
-                )
-                    .count()
-            )
-        );
-    }
-
-    std::scoped_lock lock(completed_mutex_);
-    completed_.push(std::move(result));
+auto sky_backlog::clear() -> void {
+    chunks_.clear();
 }
 
 auto light_relight::note_cell(
@@ -229,6 +120,18 @@ auto light_relight::note_cell(
         .high   = voxel + vec3i{1, 1, 1},
         .cursor = voxel - vec3i{1, 1, 1},
     });
+}
+
+auto light_relight::note_box(
+    vec3i low, vec3i high
+) -> void {
+    scans_.push_back({.low = low, .high = high, .cursor = low});
+}
+
+auto light_relight::set_materializer(
+    materializer may_create
+) -> void {
+    may_create_ = std::move(may_create);
 }
 
 auto light_relight::clear() -> void {
@@ -255,14 +158,15 @@ auto light_relight::place_of_(
     cached_.chunk = chunk;
     if (auto* held = grid.get_chunk(chunk); held != nullptr) {
         const auto& volume = held->get_volume();
-        cached_.loaded     = true;
-        if (volume) {
+        if (volume && volume->light() != nullptr) {
+            cached_.loaded = true;
             cached_.voxels = volume->read_voxels();
             cached_.field  = volume->light();
         }
-    } else if (const auto levels = grid.column_levels({chunk.x, chunk.z}); !levels.empty()) {
-        cached_.loaded    = true;
-        cached_.above_top = chunk.y > levels.back();
+    } else if (grid.chunk_kind(chunk) == world_chunk_kind::air) {
+        cached_.loaded     = true;
+        cached_.open_air   = true;
+        cached_.open_level = grid.absent_sky(chunk);
     }
     return cached_;
 }
@@ -275,7 +179,7 @@ auto light_relight::level_(
         return std::nullopt;
     }
     if (at.field == nullptr) {
-        return at.above_top ? std::optional{open_sky} : std::nullopt;
+        return at.open_air ? std::optional{at.open_level} : std::nullopt;
     }
     return at.field->level_at(local_of(voxel));
 }
@@ -289,15 +193,28 @@ auto light_relight::voxel_(
 
 auto light_relight::put_(
     world_grid& grid, vec3i voxel, uint8 level
-) -> void {
+) -> bool {
     auto* field = place_of_(grid, voxel).field;
+    if (field == nullptr && cached_.open_air && cached_.open_level == 0) {
+        return false;
+    }
+    if (field == nullptr && cached_.open_air) {
+        const vec3i chunk = cached_.chunk;
+        if (may_create_ && may_create_(chunk) && grid.ensure_chunk(chunk) != nullptr) {
+            cached_ = {};
+            field   = place_of_(grid, voxel).field;
+        } else {
+            waiting_.note(chunk);
+        }
+    }
     if (field == nullptr) {
-        return;
+        return false;
     }
     if (field->is_uniform() || touched_.empty() || touched_.back() != field) {
         touched_.push_back(field);
     }
     field->set(local_of(voxel), level);
+    return true;
 }
 
 auto light_relight::check_(
@@ -309,8 +226,7 @@ auto light_relight::check_(
     }
 
     if (!voxel_(grid, at).is_empty()) {
-        if (*stored > 0) {
-            put_(grid, at, 0);
+        if (*stored > 0 && put_(grid, at, 0)) {
             dimming_.push_back({.at = at, .level = *stored});
         }
         return;
@@ -325,11 +241,13 @@ auto light_relight::check_(
     }
 
     if (wanted > *stored) {
-        put_(grid, at, wanted);
-        brightening_.push_back(at);
+        if (put_(grid, at, wanted)) {
+            brightening_.push_back(at);
+        }
     } else if (wanted < *stored) {
-        put_(grid, at, 0);
-        dimming_.push_back({.at = at, .level = *stored});
+        if (put_(grid, at, 0)) {
+            dimming_.push_back({.at = at, .level = *stored});
+        }
     }
 }
 
@@ -356,8 +274,9 @@ auto light_relight::dim_(
             const bool fed = *stored < gone.level ||
                 (step == step_down && gone.level == open_sky && *stored == open_sky);
             if (fed) {
-                put_(grid, next, 0);
-                dimming_.push_back({.at = next, .level = *stored});
+                if (put_(grid, next, 0)) {
+                    dimming_.push_back({.at = next, .level = *stored});
+                }
             } else {
                 brightening_.push_back(next);
             }
@@ -392,8 +311,9 @@ auto light_relight::brighten_(
                 continue;
             }
 
-            put_(grid, next, child);
-            brightening_.push_back(next);
+            if (put_(grid, next, child)) {
+                brightening_.push_back(next);
+            }
         }
     }
 }
@@ -444,6 +364,228 @@ auto light_relight::run(
 
     settle_touched_();
     return consumed;
+}
+
+namespace {
+
+struct seam_side {
+    model_view voxels;
+    const light_field* field = nullptr;
+    bool open_air            = false;
+    uint8 open_level         = open_sky;
+
+    [[nodiscard]] auto empty_at(
+        vec3i local
+    ) const -> bool {
+        return open_air || !voxels.valid() || voxels.voxel_at(local).is_empty();
+    }
+
+    [[nodiscard]] auto level_at(
+        vec3i local
+    ) const -> uint8 {
+        return open_air ? open_level : field->level_at(local);
+    }
+
+    struct uniform_block {
+        bool empty  = true;
+        uint8 level = 0;
+    };
+
+    [[nodiscard]] auto block_of(
+        vec3i local
+    ) const -> std::optional<uniform_block> {
+        if (open_air) {
+            return uniform_block{.empty = true, .level = open_level};
+        }
+        const uint16 entry = field->page_entry(light_field::page_of(local.x, local.y, local.z));
+        if (light_field::is_mixed(entry)) {
+            return std::nullopt;
+        }
+        bool empty = true;
+        if (voxels.valid()) {
+            const auto colors =
+                voxels.page_at({local.x / page, local.y / page, local.z / page}).colors;
+            if (!colors.is_uniform()) {
+                return std::nullopt;
+            }
+            empty = colors.uniform.is_empty();
+        }
+        return uniform_block{.empty = empty, .level = static_cast<uint8>(entry >> 1)};
+    }
+};
+
+enum class face_fill : uint8 { empty, solid, mixed };
+
+auto face_fill_of(
+    const seam_side& at, int32 axis, int32 layer
+) -> face_fill {
+    if (at.open_air || !at.voxels.valid()) {
+        return face_fill::empty;
+    }
+    const int32 page_layer = layer / page;
+    bool any_empty         = false;
+    bool any_solid         = false;
+    for (int32 v = 0; v < pages; ++v) {
+        for (int32 u = 0; u < pages; ++u) {
+            vec3i at_page{};
+            at_page[axis]           = page_layer;
+            at_page[(axis + 1) % 3] = u;
+            at_page[(axis + 2) % 3] = v;
+            const auto colors       = at.voxels.page_at(at_page).colors;
+            if (!colors.is_uniform()) {
+                return face_fill::mixed;
+            }
+            (colors.uniform.is_empty() ? any_empty : any_solid) = true;
+            if (any_empty && any_solid) {
+                return face_fill::mixed;
+            }
+        }
+    }
+    return any_solid ? face_fill::solid : face_fill::empty;
+}
+
+auto uniform_level_of(
+    const seam_side& at
+) -> std::optional<uint8> {
+    if (at.open_air) {
+        return at.open_level;
+    }
+    return at.field->is_uniform() ? std::optional{at.field->uniform_level()} : std::nullopt;
+}
+
+auto seam_side_of(
+    world_grid& grid, vec3i chunk
+) -> std::optional<seam_side> {
+    if (auto* held = grid.get_chunk(chunk); held != nullptr) {
+        const auto& volume = held->get_volume();
+        if (volume == nullptr || volume->light() == nullptr) {
+            return std::nullopt;
+        }
+        return seam_side{
+            .voxels     = volume->read_voxels(),
+            .field      = volume->light(),
+            .open_air   = false,
+            .open_level = 0
+        };
+    }
+    if (grid.chunk_kind(chunk) == world_chunk_kind::air) {
+        return seam_side{
+            .voxels = {}, .field = nullptr, .open_air = true, .open_level = grid.absent_sky(chunk)
+        };
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+auto sky_seam_check(
+    world_grid& grid, vec3i chunk, light_relight& relight
+) -> bool {
+    const auto own = seam_side_of(grid, chunk);
+    if (!own || own->open_air) {
+        return false;
+    }
+    bool noted = false;
+    for (int32 step = 0; step < 6; ++step) {
+        const vec3i out   = steps[static_cast<std::size_t>(step)];
+        const auto beside = seam_side_of(grid, chunk + out);
+        if (!beside || (beside->open_air && beside->open_level == 0)) {
+            continue;
+        }
+        const int32 axis  = out.x != 0 ? 0 : (out.y != 0 ? 1 : 2);
+        const int32 layer = (out.x + out.y + out.z) > 0 ? side - 1 : 0;
+        const int32 other = side - 1 - layer;
+        const bool upward = out.y > 0;
+        const bool below  = out.y < 0;
+
+        const auto own_fill    = face_fill_of(*own, axis, layer);
+        const auto beside_fill = face_fill_of(*beside, axis, other);
+        if (own_fill == face_fill::solid && beside_fill == face_fill::solid) {
+            continue;
+        }
+        const auto own_level    = uniform_level_of(*own);
+        const auto beside_level = uniform_level_of(*beside);
+        if (own_level && beside_level && *own_level == *beside_level) {
+            continue;
+        }
+        if (!upward && !below &&
+            (own_fill == face_fill::solid || beside_fill == face_fill::solid)) {
+            continue;
+        }
+
+        vec3i low{std::numeric_limits<int32>::max()};
+        vec3i high{std::numeric_limits<int32>::lowest()};
+        bool found       = false;
+        const auto broke = [&](bool near_empty, bool far_empty, uint8 near_level, uint8 far_level) {
+            if (near_empty && far_empty &&
+                (near_level < light_column::carried(far_level, upward) ||
+                 far_level < light_column::carried(near_level, below))) {
+                return true;
+            }
+            if (upward && near_empty && near_level == open_sky &&
+                (!far_empty || far_level < open_sky)) {
+                return true;
+            }
+            return below && far_empty && far_level == open_sky &&
+                (!near_empty || near_level < open_sky);
+        };
+        const auto mark = [&](vec3i from, vec3i to) {
+            const vec3i a = (chunk * side) + from;
+            const vec3i b = (chunk * side) + to;
+            low           = vec3i{std::min(low.x, a.x), std::min(low.y, a.y), std::min(low.z, a.z)};
+            high  = vec3i{std::max(high.x, b.x), std::max(high.y, b.y), std::max(high.z, b.z)};
+            found = true;
+        };
+        constexpr int32 block = light_field::page;
+        for (int32 bv = 0; bv < side; bv += block) {
+            for (int32 bu = 0; bu < side; bu += block) {
+                vec3i near{};
+                vec3i far{};
+                near[axis]            = layer;
+                far[axis]             = other;
+                near[(axis + 1) % 3]  = bu;
+                far[(axis + 1) % 3]   = bu;
+                near[(axis + 2) % 3]  = bv;
+                far[(axis + 2) % 3]   = bv;
+                const auto near_block = own->block_of(near);
+                const auto far_block  = beside->block_of(far);
+                if (near_block && far_block) {
+                    if (broke(
+                            near_block->empty,
+                            far_block->empty,
+                            near_block->empty ? near_block->level : uint8{0},
+                            far_block->empty ? far_block->level : uint8{0}
+                        )) {
+                        vec3i to = near;
+                        to[(axis + 1) % 3] += block - 1;
+                        to[(axis + 2) % 3] += block - 1;
+                        mark(near, to);
+                    }
+                    continue;
+                }
+                for (int32 v = bv; v < bv + block; ++v) {
+                    for (int32 u = bu; u < bu + block; ++u) {
+                        near[(axis + 1) % 3]   = u;
+                        far[(axis + 1) % 3]    = u;
+                        near[(axis + 2) % 3]   = v;
+                        far[(axis + 2) % 3]    = v;
+                        const bool near_empty  = own->empty_at(near);
+                        const bool far_empty   = beside->empty_at(far);
+                        const uint8 near_level = near_empty ? own->level_at(near) : uint8{0};
+                        const uint8 far_level  = far_empty ? beside->level_at(far) : uint8{0};
+                        if (broke(near_empty, far_empty, near_level, far_level)) {
+                            mark(near, near);
+                        }
+                    }
+                }
+            }
+        }
+        if (found) {
+            relight.note_box(low - vec3i{1, 1, 1}, high + vec3i{1, 1, 1});
+            noted = true;
+        }
+    }
+    return noted;
 }
 
 }  // namespace vw::ecs

@@ -380,7 +380,11 @@ public:
         install(shallow_params());
 
         viewer_ = w.create().with<transform_component>().with<world_view_component>().get_entity();
-        w.edit<world_view_component>(viewer_).view_distance = view_distance;
+        w.edit<world_view_component>(viewer_).shells = {
+            .near      = {.radius = 1, .half_height = 1},
+            .visible   = {.radius = view_distance, .half_height = 4},
+            .far_tiles = 1,
+        };
 
         settle();
     }
@@ -391,9 +395,12 @@ public:
         auto& gs = world_->system<world_grid_system>();
 
         gs.set_grid(std::make_unique<world_grid>(*world_, 8));
-        gs.set_loader(
-            std::make_unique<chunk_loader>(
-                std::make_unique<perlin_terrain_generator>(params), *executor_
+        gs.set_generator(
+            std::make_unique<tile_generator>(
+                vw::content::world_store::in_memory({}, {}),
+                std::make_unique<perlin_terrain_generator>(params),
+                *executor_,
+                8
             )
         );
         first_seen_.clear();
@@ -408,12 +415,11 @@ public:
             world_->update(0.016F);
             observe_();
 
-            const auto& stats  = gs.get_stats();
-            const bool waiting = stats.pending_count > 0 || stats.ready_count > 0;
+            const bool waiting = !gs.streaming_settled();
             quiet              = (waiting || placed_this_frame_ > 0) ? 0 : quiet + 1;
 
-            if (waiting && placed_this_frame_ == 0) {
-                gs.loader()->wait_idle();
+            if (waiting && placed_this_frame_ == 0 && gs.status().tiles_pending > 0) {
+                gs.generator()->wait_idle();
             }
         }
     }

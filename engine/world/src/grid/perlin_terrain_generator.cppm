@@ -18,7 +18,9 @@ public:
         uint32 seed                 = 42;
         int32 world_units_per_voxel = default_world_units_per_voxel;
 
-        int32 world_bottom_y = -448;
+        int32 world_bottom_y  = ::vw::content::world_chunk_min_y * ::vw::content::stored_chunk_side;
+        int32 cave_bottom_y   = -448;
+        int32 island_bottom_y = -448;
 
         int32 rock_deep_y   = -64;
         int32 rock_bottom_y = -256;
@@ -85,9 +87,14 @@ public:
 
     [[nodiscard]] auto surface_height_at(int32 wx, int32 wz) const -> std::optional<int32>;
 
-    [[nodiscard]] auto get_regions() const -> const region_map& {
+    [[nodiscard]] auto get_regions() const -> const region_layout& {
         return regions_;
     }
+
+    [[nodiscard]] auto region_field_of(::vw::content::tile_coord tile) const
+        -> std::shared_ptr<const region_field>;
+    [[nodiscard]] auto regions_of(::vw::content::tile_coord tile) const
+        -> std::optional<::vw::content::region_raster> override;
 
     [[nodiscard]] auto biome_at(int32 wx, int32 wz) const -> const terrain_biome&;
     [[nodiscard]] auto surface_color_at(int32 wx, int32 wz) const -> std::optional<color_id>;
@@ -115,6 +122,9 @@ private:
     [[nodiscard]] auto cave_entrance_leak_at(int32 wx, int32 wz) const -> float32;
 
     [[nodiscard]] auto shape_at(int32 wx, int32 wz) const -> column_shape;
+    [[nodiscard]] auto cave_floor_() const -> int32 {
+        return std::max(params_.world_bottom_y, params_.cave_bottom_y);
+    }
 
     struct relief_sample {
         float64 height     = 0.0;
@@ -150,6 +160,9 @@ private:
 
         int32 max_surface = 0;
         int32 min_bottom  = 0;
+        int32 max_bottom  = std::numeric_limits<int32>::lowest();
+        int32 min_rock    = std::numeric_limits<int32>::max();
+        bool any_void     = false;
 
         int32 voxels_per_cell = 1;
 
@@ -231,7 +244,18 @@ private:
     params params_;
     std::vector<terrain_biome> biomes_;
     perlin_noise noise_;
-    region_map regions_;
+    region_layout regions_;
+
+    struct region_field_slot {
+        std::once_flag built;
+        std::shared_ptr<const region_field> field;
+    };
+    static constexpr std::size_t kept_region_fields = 64;
+    mutable std::mutex region_fields_mutex_;
+    mutable std::unordered_map<::vw::content::tile_coord, std::shared_ptr<region_field_slot>>
+        region_fields_;
+    mutable std::deque<::vw::content::tile_coord> region_field_order_;
+    uint64 instance_ = 0;
 };
 
 }  // namespace vw::ecs

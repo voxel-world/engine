@@ -49,17 +49,31 @@ struct chunk_y_range {
     int32 max_y = 0;
 };
 
+struct solid_level {
+    int32 y = 0;
+    voxel value{};
+
+    auto operator==(const solid_level&) const -> bool = default;
+};
+
 struct terrain_context {
     int32 cx;
     int32 cz;
     int32 voxels_per_cell = 1;
     std::vector<terrain_chunk_draft> chunks;
+    std::vector<solid_level> solid{};
 };
 
 class terrain_generator {
 public:
     virtual ~terrain_generator()                        = default;
     virtual auto generate(terrain_context& ctx) -> void = 0;
+
+    [[nodiscard]] virtual auto regions_of(
+        ::vw::content::tile_coord
+    ) const -> std::optional<::vw::content::region_raster> {
+        return std::nullopt;
+    }
 };
 
 }  // namespace vw::ecs

@@ -12,8 +12,12 @@ using namespace vw::ecs;
 
 namespace {
 
-constexpr int32 units         = default_world_units_per_voxel;
-constexpr int32 view_distance = 1;
+constexpr int32 units = default_world_units_per_voxel;
+constexpr residency_shells tall_view{
+    .near      = {.radius = 1, .half_height = 1},
+    .visible   = {.radius = 1, .half_height = 50},
+    .far_tiles = 1
+};
 constexpr voxel tower{color_ids::red[5], material_id{2}};
 
 auto shallow() -> std::unique_ptr<terrain_generator> {
@@ -32,17 +36,15 @@ public:
     ) {
         auto& gs = world_.system<world_grid_system>();
         gs.set_grid(std::make_unique<world_grid>(world_, units));
-        gs.set_loader(
-            std::make_unique<chunk_loader>(
-                std::make_unique<tile_generator>(store, std::move(generator)), jobs
-            )
+        gs.set_generator(
+            std::make_unique<tile_generator>(store, std::move(generator), jobs, units)
         );
         auto saver = std::make_unique<chunk_saver>(store, jobs);
         saver->set_quiet_seconds(0.5F);
         gs.set_saver(std::move(saver));
         viewer_ =
             world_.create().with<transform_component>().with<world_view_component>().get_entity();
-        world_.edit<world_view_component>(viewer_).view_distance = view_distance;
+        world_.edit<world_view_component>(viewer_).shells = tall_view;
         settle();
     }
 
@@ -59,14 +61,22 @@ public:
         int32 calm          = 0;
         while (calm < 12 && std::chrono::steady_clock::now() < deadline) {
             world_.update(0.016F);
-            const auto& stats  = gs.get_stats();
-            const bool waiting = stats.pending_count > 0 || stats.ready_count > 0 ||
-                stats.light_unlit > 0 || stats.light_baking > 0;
-            calm = waiting ? 0 : calm + 1;
-            if (stats.pending_count > 0 && stats.ready_count == 0) {
-                gs.loader()->wait_idle();
+            const bool waiting = !gs.streaming_settled() || !gs.light_settled();
+            calm               = waiting ? 0 : calm + 1;
+            if (waiting && gs.status().tiles_pending > 0) {
+                gs.generator()->wait_idle();
             }
         }
+        const auto& status = gs.status();
+        const auto& stats  = gs.get_stats();
+        INFO(
+            "streaming "
+            << gs.streaming_settled() << " light " << gs.light_settled() << " visible "
+            << status.visible_missing << "/" << status.visible_total << " tiles "
+            << status.tiles_pending << " ready " << stats.ready_count << " staged "
+            << stats.staged_count << " reads " << stats.reads_pending << " backlog "
+            << stats.light_backlog << " waiting " << stats.light_waiting
+        );
         REQUIRE(calm >= 12);
     }
 
@@ -186,7 +196,7 @@ TEST_CASE(
         REQUIRE(session.saver().stats().chunks_saved > 0);
         REQUIRE(session.saver().stats().failures == 0);
 
-        session.move_to_column({30, 30});
+        session.move_to_column({60, 60});
         REQUIRE_FALSE(session.grid().has_column({0, 0}));
         session.move_to_column({0, 0});
         require_edits(session.grid(), pit, "returned");
@@ -341,18 +351,86 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a tile with a queued save is read only after the save is written", "[storage][tiles]"
+    "a quiet save during a relight stores the edit at once and the sky once it settles",
+    "[storage][persistence]"
 ) {
     auto store = content::world_store::in_memory({}, content::catalog_versions::engine_defaults());
-    tile_generator tiles{store, shallow()};
+    task_executor jobs;
+    stored_world session{store, shallow(), jobs};
+    bool pending = true;
+    session.saver().set_light_pending([&pending](vec3i) { return pending; });
+    auto& grid         = session.grid();
+    const auto surface = grid.get_surface_voxel_y(12, 12);
+    REQUIRE(surface);
+    const dig_site pit{.low = {10, *surface - 6, 10}, .high = {16, *surface, 16}};
+    REQUIRE(grid.carve(pit.low, pit.high) > 0);
+    const vec3i floor{13, pit.low.y, 13};
+    const vec3i chunk{0, floor.y >> 6, 0};
+
+    const auto stored = [&]() -> std::optional<content::decoded_chunk> {
+        auto image = store->load_tile(content::tile_of_chunk(chunk));
+        REQUIRE(image);
+        REQUIRE(*image);
+        const auto* slot = (*image)->find(*content::chunk_slot(chunk));
+        REQUIRE(slot != nullptr);
+        auto decoded = content::decode_chunk(slot->chunk, units);
+        REQUIRE(decoded);
+        return std::move(*decoded);
+    };
+
+    session.pass_time(1.0F);
+    const auto during = stored();
+    const vec3i local = floor - chunk * chunk::size;
+    REQUIRE(during->voxels.read().voxel_at(local).is_empty());
+    REQUIRE_FALSE(during->sky.has_value());
+    const auto saves_during = session.saver().stats().chunks_saved;
+    session.pass_time(1.0F);
+    REQUIRE(session.saver().stats().chunks_saved == saves_during);
+
+    pending = false;
+    session.pass_time(1.0F);
+    const auto settled = stored();
+    REQUIRE(settled->voxels.read().voxel_at(local).is_empty());
+    REQUIRE(settled->sky.has_value());
+    const auto saves_settled = session.saver().stats().chunks_saved;
+    REQUIRE(saves_settled > saves_during);
+    session.pass_time(1.0F);
+    REQUIRE(session.saver().stats().chunks_saved == saves_settled);
+}
+
+TEST_CASE(
+    "a chunk of a tile with a queued save is read only after the save is written",
+    "[storage][tiles]"
+) {
+    auto store = content::world_store::in_memory({}, content::catalog_versions::engine_defaults());
+    task_executor jobs;
+    tile_generator tiles{store, shallow(), jobs};
     const content::tile_coord tile{0, 0};
+    REQUIRE(tiles.request(tile));
+    tiles.wait_idle();
+    const auto arrival = tiles.try_pop();
+    REQUIRE(arrival);
+    REQUIRE(arrival->known);
+
+    vec3i stored{};
+    bool found = false;
+    for (int32 y = content::world_chunk_min_y; y <= content::world_chunk_max_y && !found; ++y) {
+        found  = arrival->directory.has_chunk({1, y, 1});
+        stored = {1, y, 1};
+    }
+    REQUIRE(found);
+
+    chunk_reader reader{store, jobs, units};
     store->hold_writes(tile);
-    std::vector<vec2i> resumed;
-    const auto deferred = tiles.load({1, 1}, [&](vec2i again) { resumed.push_back(again); });
-    REQUIRE(deferred.status == column_load_status::deferred);
-    REQUIRE(resumed.empty());
+    REQUIRE(reader.request(stored));
+    reader.wait_idle();
+    REQUIRE_FALSE(reader.try_pop());
+    REQUIRE(reader.stats().deferred == 1);
     store->release_writes(tile);
-    REQUIRE(resumed == std::vector<vec2i>{{1, 1}});
-    const auto loaded = tiles.load({1, 1}, [](vec2i) { FAIL("no hold is left"); });
-    REQUIRE(loaded.status == column_load_status::ready);
+    reader.wait_idle();
+    const auto read = reader.try_pop();
+    REQUIRE(read);
+    REQUIRE(read->coord == stored);
+    REQUIRE_FALSE(read->failed);
+    REQUIRE(read->chunk.has_value());
 }

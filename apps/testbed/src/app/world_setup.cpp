@@ -14,7 +14,7 @@ auto testbed_app::setup_world_grid() -> void {
 
     install_terrain_(
         ecs::perlin_terrain_generator::params{
-            .island = false,
+            .island = islands_,
         }
     );
 
@@ -24,7 +24,44 @@ auto testbed_app::setup_world_grid() -> void {
             .with<ecs::world_view_component>()
             .get_entity();
 
-    world.edit<ecs::world_view_component>(viewer_).view_distance = view_distance_;
+    world.edit<ecs::world_view_component>(viewer_).shells = shells_;
+}
+
+auto testbed_app::apply_view_reach_() -> void {
+    auto& renderer           = get_engine().get_renderer();
+    const float32 draw_reach = static_cast<float32>(shells_.visible.radius) *
+        static_cast<float32>(ecs::chunk::size) *
+        static_cast<float32>(generator_params_.world_units_per_voxel);
+    auto& fog         = renderer.get_fog_settings();
+    fog.near_distance = gfx::fog_near_share * draw_reach;
+    fog.far_distance  = gfx::fog_far_share * draw_reach;
+    get_engine().get_camera().set_far(fog.far_distance);
+}
+
+// см. docs/architecture/rendering.md#пресеты-качества
+auto testbed_app::apply_quality_(
+    gfx::quality_tier tier
+) -> void {
+    const auto& preset = gfx::preset_of(tier);
+    quality_           = tier;
+    view_distance_     = preset.view_distance_columns();
+    shells_            = preset.shells;
+    auto& renderer     = get_engine().get_renderer();
+    renderer.set_render_scale(preset.render_scale);
+    renderer.get_grass_settings().radius_columns = preset.grass_radius_columns;
+    renderer.get_bloom_settings().enabled        = preset.bloom;
+    if (store_) {
+        store_->set_cache_tiles(preset.store_cache_tiles);
+    }
+    auto& world = get_engine().get_world();
+    if (world.registry().alive(viewer_)) {
+        world.edit<ecs::world_view_component>(viewer_).shells = shells_;
+    }
+    lod_distance_ = gfx::lod_base_chunks_behind_fog(view_distance_);
+    world.system<gfx::lod_system>().set_default_base_distance(
+        lod_distance_ * static_cast<float32>(ecs::chunk::size * world_units_per_voxel())
+    );
+    apply_view_reach_();
 }
 
 auto testbed_app::rebuild_terrain(
@@ -51,11 +88,16 @@ auto testbed_app::install_terrain_(
     if (!no_generator_) {
         generator = std::make_unique<ecs::perlin_terrain_generator>(generator_params_);
     }
-    auto tiles  = std::make_unique<ecs::tile_generator>(store_, std::move(generator), units);
+    store_->set_cache_tiles(gfx::preset_of(quality_).store_cache_tiles);
+    auto tiles =
+        std::make_unique<ecs::tile_generator>(store_, std::move(generator), *executor_, units);
+    if (landmarks_) {
+        tiles->set_decorator(make_testbed_landmarks(units));
+    }
     auto grid   = std::make_unique<ecs::world_grid>(world, units);
     world_grid_ = grid.get();
     gs.set_grid(std::move(grid));
-    gs.set_loader(std::make_unique<ecs::chunk_loader>(std::move(tiles), *executor_));
+    gs.set_generator(std::move(tiles));
     gs.set_saver(std::make_unique<ecs::chunk_saver>(store_, *executor_));
 
     const auto chunk_units =
@@ -138,12 +180,15 @@ auto testbed_app::try_place_camera() -> void {
     );
 }
 
+auto testbed_app::world_waiting() const -> bool {
+    return get_engine().is_world_loading();
+}
+
 [[nodiscard]] auto testbed_app::streaming_settled() const -> bool {
-    const auto& stats    = get_engine().get_world().system<ecs::world_grid_system>().get_stats();
+    const auto& system   = get_engine().get_world().system<ecs::world_grid_system>();
     const auto& renderer = get_engine().get_renderer();
     const auto backlog   = renderer.get_mesh_backlog();
-    return stats.pending_count == 0 && stats.ready_count == 0 &&
-        get_engine().get_world().system<ecs::world_grid_system>().light_settled() &&
+    return system.streaming_settled() && system.light_settled() &&
         renderer.get_mesh_pool().get_pending_count() == 0 && backlog.waiting.empty() &&
         backlog.meshing.empty() && backlog.writing.empty();
 }

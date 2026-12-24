@@ -49,6 +49,17 @@ public:
             column.cx    = origin_x + (placed / columns_z_);
             column.cz    = origin_z + (placed % columns_z_);
             gen.generate(column);
+            terrain_column_draft drafted{
+                .coord  = {column.cx, column.cz},
+                .chunks = std::move(column.chunks),
+                .solid  = std::move(column.solid)
+            };
+            while (!drafted.solid.empty()) {
+                static_cast<void>(
+                    drafted.chunk_at(drafted.solid.front().y, default_world_units_per_voxel)
+                );
+            }
+            column.chunks = std::move(drafted.chunks);
         });
 
         for (const auto& column : columns) {

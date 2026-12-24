@@ -88,7 +88,9 @@ private:
     }
 
     throw std::runtime_error(
-        std::format("unknown quality '{}'; known ones are: low, medium, high", *wanted)
+        std::format(
+            "unknown quality '{}'; known ones are: minimal, low, medium, high, ultra", *wanted
+        )
     );
 }
 

@@ -6,15 +6,14 @@ import vw.core;
 import vw.world.content;
 import :ecs;
 import :spatial;
+import :residency.shells;
 
 export namespace vw::ecs {
 
 class world_grid_system;
 
-inline constexpr uint32 default_view_distance = 8;
-
 struct world_view_component final {
-    uint32 view_distance = default_view_distance;
+    residency_shells shells{};
 };
 
 struct viewer_chunk_component final {

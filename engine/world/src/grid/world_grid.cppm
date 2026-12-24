@@ -26,6 +26,71 @@ struct occupancy_change {
 
 enum class world_chunk_kind : uint8 { unknown, air, data };
 
+struct column_directory {
+    std::array<uint64, 2> data{};
+    std::array<uint64, 2> dark{};
+
+    [[nodiscard]] static constexpr auto bit_of(
+        int32 chunk_y
+    ) -> uint32 {
+        return static_cast<uint32>(chunk_y - ::vw::content::world_chunk_min_y);
+    }
+
+    [[nodiscard]] constexpr auto has(
+        int32 chunk_y
+    ) const -> bool {
+        const uint32 bit = bit_of(chunk_y);
+        return ((data[bit >> 6U] >> (bit & 63U)) & 1U) != 0U;
+    }
+
+    constexpr auto set(
+        int32 chunk_y
+    ) -> void {
+        if (::vw::content::inside_world_height(chunk_y)) {
+            const uint32 bit = bit_of(chunk_y);
+            data[bit >> 6U] |= uint64{1} << (bit & 63U);
+            dark[bit >> 6U] &= ~(uint64{1} << (bit & 63U));
+        }
+    }
+
+    constexpr auto clear(
+        int32 chunk_y
+    ) -> void {
+        if (::vw::content::inside_world_height(chunk_y)) {
+            const uint32 bit = bit_of(chunk_y);
+            data[bit >> 6U] &= ~(uint64{1} << (bit & 63U));
+        }
+    }
+
+    [[nodiscard]] constexpr auto is_dark(
+        int32 chunk_y
+    ) const -> bool {
+        const uint32 bit = bit_of(chunk_y);
+        return ((dark[bit >> 6U] >> (bit & 63U)) & 1U) != 0U;
+    }
+
+    constexpr auto set_dark(
+        int32 chunk_y
+    ) -> void {
+        if (::vw::content::inside_world_height(chunk_y) && !has(chunk_y)) {
+            const uint32 bit = bit_of(chunk_y);
+            dark[bit >> 6U] |= uint64{1} << (bit & 63U);
+        }
+    }
+
+    [[nodiscard]] constexpr auto lowest() const -> std::optional<int32> {
+        if (data[0] != 0U) {
+            return ::vw::content::world_chunk_min_y + std::countr_zero(data[0]);
+        }
+        if (data[1] != 0U) {
+            return ::vw::content::world_chunk_min_y + 64 + std::countr_zero(data[1]);
+        }
+        return std::nullopt;
+    }
+
+    auto operator==(const column_directory&) const -> bool = default;
+};
+
 struct world_chunk_read {
     world_chunk_kind kind = world_chunk_kind::unknown;
     const chunk* held     = nullptr;
@@ -187,6 +252,20 @@ public:
     [[nodiscard]] auto get_surface_voxel_y(int32 voxel_x, int32 voxel_z) const
         -> std::optional<int32>;
     [[nodiscard]] auto has_column(vec2i coord) const -> bool;
+    [[nodiscard]] auto chunk_kind(vec3i chunk_coord) const -> world_chunk_kind;
+    [[nodiscard]] auto chunk_known(
+        vec3i chunk_coord
+    ) const -> bool {
+        return chunk_kind(chunk_coord) != world_chunk_kind::unknown;
+    }
+    // см. docs/architecture/world.md#резидентность
+    [[nodiscard]] auto absent_sky(vec3i chunk_coord) const -> uint8;
+    auto forget_record(vec3i chunk_coord) -> bool;
+    [[nodiscard]] auto has_tile(::vw::content::tile_coord tile) const -> bool;
+    auto set_tile_directory(
+        ::vw::content::tile_coord tile, const ::vw::content::tile_directory& directory
+    ) -> void;
+    auto forget_tile(::vw::content::tile_coord tile) -> void;
 
     [[nodiscard]] auto column_levels(vec2i coord) const -> std::span<const int32>;
     [[nodiscard]] auto column_count() const -> uint32;
@@ -202,6 +281,7 @@ public:
     auto register_column(vec2i coord, std::vector<int32> y_levels) -> void;
     auto ensure_chunk(vec3i chunk_coord) -> chunk*;
     auto unload_column(vec2i coord) -> void;
+    auto unload_chunk(vec3i chunk_coord) -> std::unique_ptr<chunk>;
 
     auto refresh_chunk(vec3i chunk_coord) -> void;
 
@@ -254,9 +334,11 @@ private:
     auto take_fixture_(entity owner) -> std::optional<fixture_entry>;
     auto release_fixture_bodies_(fixture_entry& entry) -> void;
     auto clear_fixtures_() -> void;
-    auto unload_fixture_column_(vec2i coord) -> void;
+    auto unload_fixture_chunk_(vec3i coord) -> void;
     auto reconcile_fixture_chunk_(vec3i coord) -> void;
+    auto reconcile_fixture_support_(vec3i coord) -> void;
     auto reconcile_fixture_column_(vec2i coord) -> void;
+    auto note_column_known_(vec2i coord) -> void;
     auto clear_cover_at_(vec3i occupied_cell) -> void;
     auto collect_carved_fixtures_(vec3i low, vec3i high, std::vector<entity>& owners) const -> void;
     auto check_support_near_(std::span<const vec3i> chunk_coords) -> void;
@@ -270,7 +352,7 @@ private:
     std::vector<cover_import_report> cover_import_reports_;
     std::vector<fixture_entry> fixtures_;
     std::vector<uint32> fixture_slots_;
-    coord_map<vec2i, std::vector<entity>> fixture_columns_;
+    coord_map<vec3i, std::vector<entity>> fixture_chunks_;
     mutable std::vector<entity> fixture_query_scratch_;
     std::vector<placement_conflict> placement_conflicts_;
     std::vector<vec3i> placement_cover_scratch_;
@@ -280,6 +362,7 @@ private:
     int32 world_units_per_voxel_{1};
     chunk_storage chunks_;
     coord_map<vec2i, std::vector<int32>> column_chunks_;
+    coord_map<vec2i, column_directory> known_columns_;
     uint32 drawn_chunks_ = 0;
 
     uint64 occupancy_first_serial_;
@@ -317,10 +400,22 @@ public:
                 .voxels = held->get_volume()->read_voxels()
             };
         }
-        return {
-            .kind =
-                has_column({coord.x, coord.z}) ? world_chunk_kind::air : world_chunk_kind::unknown
-        };
+        return {.kind = chunk_known(coord) ? world_chunk_kind::air : world_chunk_kind::unknown};
+    }
+
+    [[nodiscard]] inline auto chunk_known(
+        vec3i coord
+    ) const -> bool {
+        if (find_chunk(coord) != nullptr) {
+            return true;
+        }
+        refresh_();
+        if (!kind_known_ || coord != kind_coord_) {
+            kind_coord_ = coord;
+            kind_air_   = grid_->chunk_kind(coord) != world_chunk_kind::unknown;
+            kind_known_ = true;
+        }
+        return kind_air_;
     }
 
     [[nodiscard]] inline auto has_column(
@@ -342,6 +437,7 @@ private:
             held_              = nullptr;
             held_known_        = false;
             column_known_      = false;
+            kind_known_        = false;
             topology_revision_ = revision;
         }
     }
@@ -354,5 +450,8 @@ private:
     mutable vec2i column_coord_{};
     mutable bool column_loaded_ = false;
     mutable bool column_known_  = false;
+    mutable vec3i kind_coord_{};
+    mutable bool kind_air_   = false;
+    mutable bool kind_known_ = false;
 };
 }  // namespace vw::ecs

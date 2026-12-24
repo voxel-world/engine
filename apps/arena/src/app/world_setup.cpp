@@ -93,18 +93,9 @@ auto arena_decorator::decorate(
         if (column == columns.end()) {
             continue;
         }
-        auto held = std::ranges::find(column->chunks, chunk.y, [](const auto& draft) {
-            return draft.coord.y;
-        });
-        if (held == column->chunks.end()) {
-            auto air = ::vw::content::model_draft::create(vec3i{side}, units_);
-            if (!air) {
-                continue;
-            }
-            column->chunks.push_back(
-                {.coord = chunk, .voxels = std::move(*air), .cover = {}, .sky = {}, .fixtures = {}}
-            );
-            held = std::prev(column->chunks.end());
+        auto* held = column->chunk_at(chunk.y, units_);
+        if (held == nullptr) {
+            continue;
         }
         ::vw::content::fixture_record record{
             .kind     = std::string{spot.kind},
@@ -147,14 +138,14 @@ auto setup_world_grid(
         ::vw::content::catalog_versions::engine_defaults()
     );
     auto tiles = std::make_unique<ecs::tile_generator>(
-        store, std::move(generator), params.world_units_per_voxel
+        store, std::move(generator), executor, params.world_units_per_voxel
     );
     tiles->set_decorator(std::make_shared<arena_decorator>(params, vec2i{0, 0}));
 
     auto& gs = world.system<ecs::world_grid_system>();
     game::register_chest_state(gs.fixture_codecs());
     gs.set_grid(std::make_unique<ecs::world_grid>(world, params.world_units_per_voxel));
-    gs.set_loader(std::make_unique<ecs::chunk_loader>(std::move(tiles), executor));
+    gs.set_generator(std::move(tiles));
     gs.set_saver(std::make_unique<ecs::chunk_saver>(store, executor));
 
     const auto chunk_units = static_cast<float32>(ecs::chunk::size * params.world_units_per_voxel);

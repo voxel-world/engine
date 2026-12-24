@@ -128,7 +128,7 @@ auto fly_rig::drive(
     const float32 real = last_ ? std::chrono::duration<float32>(now - *last_).count() : 0.0f;
     last_              = now;
 
-    if (stand().is_bench_ready()) {
+    if (stand().is_bench_ready() && !stand().world_waiting()) {
         travelled_ += stand().fly_speed() * real;
     }
 
@@ -372,7 +372,9 @@ auto free_rig::drive(
         stand().camera().set_rotation(hint.pitch, hint.yaw);
         initialized_ = true;
     }
-    stand().camera_controller().update(delta_time);
+    if (!stand().world_waiting()) {
+        stand().camera_controller().update(delta_time);
+    }
 }
 
 auto find_camera(

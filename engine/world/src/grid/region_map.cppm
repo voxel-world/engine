@@ -45,4 +45,74 @@ private:
     perlin_noise warp_;
 };
 
+enum class region_kind : uint8 { empty, land, island };
+
+enum class region_rule : uint8 { seamless_land, home_island };
+
+struct region_desc {
+    region_kind kind = region_kind::empty;
+    vec2i cell{};
+
+    auto operator==(const region_desc&) const -> bool = default;
+};
+
+// см. docs/architecture/world.md#регионы
+class region_registry {
+public:
+    static constexpr int32 cell_reach = 127;
+
+    explicit region_registry(region_rule rule);
+
+    [[nodiscard]] static auto id_of(vec2i cell) -> ::vw::content::region_id;
+    [[nodiscard]] static auto cell_of(::vw::content::region_id id) -> std::optional<vec2i>;
+
+    [[nodiscard]] auto kind_of(vec2i cell) const -> region_kind;
+    [[nodiscard]] auto describe(::vw::content::region_id id) const -> region_desc;
+
+    [[nodiscard]] auto rule() const -> region_rule {
+        return rule_;
+    }
+
+private:
+    region_rule rule_;
+};
+
+struct region_field {
+    static constexpr int32 margin = 16;
+    static constexpr int32 side   = ::vw::content::region_raster_side + (2 * margin);
+    static constexpr float32 reach_voxels =
+        static_cast<float32>(margin * ::vw::content::region_cell_voxels);
+
+    vec2i first_cell{};
+    std::vector<::vw::content::region_id> ids;
+    std::vector<float32> signed_voxels;
+
+    [[nodiscard]] auto region_at(int32 wx, int32 wz) const -> ::vw::content::region_id;
+    [[nodiscard]] auto edge_distance(float64 x, float64 z) const -> float64;
+    [[nodiscard]] auto raster() const -> ::vw::content::region_raster;
+};
+
+class region_layout {
+public:
+    region_layout(region_map::params map, region_rule rule);
+
+    [[nodiscard]] auto region_at(float64 x, float64 z) const -> ::vw::content::region_id;
+    [[nodiscard]] auto raster(::vw::content::tile_coord tile) const -> ::vw::content::region_raster;
+    [[nodiscard]] auto field(::vw::content::tile_coord tile) const -> region_field;
+
+    [[nodiscard]] auto registry() const -> const region_registry& {
+        return registry_;
+    }
+
+    [[nodiscard]] auto map() const -> const region_map& {
+        return map_;
+    }
+
+private:
+    [[nodiscard]] auto cell_region_(vec2i raster_cell) const -> ::vw::content::region_id;
+
+    region_map map_;
+    region_registry registry_;
+};
+
 }  // namespace vw::ecs

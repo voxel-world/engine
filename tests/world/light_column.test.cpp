@@ -258,25 +258,32 @@ TEST_CASE(
     perlin_terrain_generator gen{perlin_terrain_generator::params{}};
 
     vw::content::model_store store;
-    std::unordered_map<vec2i, std::unique_ptr<gen_column>> columns;
+    std::unordered_map<vec2i, std::map<int32, chunk_data>> columns;
     int32 bottom = std::numeric_limits<int32>::max();
 
     for (int32 cx = 0; cx < grid; ++cx) {
         for (int32 cz = 0; cz < grid; ++cz) {
-            auto column = std::make_unique<gen_column>(cx, cz);
             terrain_context ctx{
                 .cx = cx,
                 .cz = cz,
             };
             gen.generate(ctx);
+            terrain_column_draft drafted{
+                .coord = {cx, cz}, .chunks = std::move(ctx.chunks), .solid = std::move(ctx.solid)
+            };
+            while (!drafted.solid.empty()) {
+                static_cast<void>(
+                    drafted.chunk_at(drafted.solid.front().y, default_world_units_per_voxel)
+                );
+            }
 
-            for (auto& draft : ctx.chunks) {
+            auto& column = columns[vec2i{cx, cz}];
+            for (auto& draft : drafted.chunks) {
                 auto data    = std::move(draft).publish(store).value();
                 const auto y = data.coord.y;
                 bottom       = std::min(bottom, y);
-                column->create_chunk(y, std::move(data));
+                column.emplace(y, std::move(data));
             }
-            columns.emplace(vec2i{cx, cz}, std::move(column));
         }
     }
 
@@ -285,7 +292,7 @@ TEST_CASE(
 
     for (auto& [coord, column] : columns) {
         auto& stack = stacks[coord];
-        for (const auto& [cy, data] : column->get_all_chunk_data()) {
+        for (const auto& [cy, data] : column) {
             const auto slot = static_cast<std::size_t>(cy - bottom);
             if (stack.size() <= slot) {
                 stack.resize(slot + 1);

@@ -96,15 +96,19 @@ public:
             register_counter(gs);
         }
         gs.set_grid(std::make_unique<world_grid>(world_, units));
-        auto tiles = std::make_unique<tile_generator>(store, std::move(generator));
+        auto tiles = std::make_unique<tile_generator>(store, std::move(generator), jobs, units);
         tiles->set_decorator(std::move(decor));
-        gs.set_loader(std::make_unique<chunk_loader>(std::move(tiles), jobs));
+        gs.set_generator(std::move(tiles));
         auto saver = std::make_unique<chunk_saver>(store, jobs);
         saver->set_quiet_seconds(0.25F);
         gs.set_saver(std::move(saver));
         viewer_ =
             world_.create().with<transform_component>().with<world_view_component>().get_entity();
-        world_.edit<world_view_component>(viewer_).view_distance = 1;
+        world_.edit<world_view_component>(viewer_).shells = {
+            .near      = {.radius = 1, .half_height = 1},
+            .visible   = {.radius = 1, .half_height = 50},
+            .far_tiles = 1,
+        };
         settle();
     }
 
@@ -121,12 +125,10 @@ public:
         int32 calm          = 0;
         while (calm < 12 && std::chrono::steady_clock::now() < deadline) {
             world_.update(0.016F);
-            const auto& stats = gs.get_stats();
-            const bool waiting =
-                stats.pending_count > 0 || stats.ready_count > 0 || stats.light_unlit > 0;
-            calm = waiting ? 0 : calm + 1;
-            if (stats.pending_count > 0 && stats.ready_count == 0) {
-                gs.loader()->wait_idle();
+            const bool waiting = !gs.streaming_settled() || !gs.light_settled();
+            calm               = waiting ? 0 : calm + 1;
+            if (waiting && gs.status().tiles_pending > 0) {
+                gs.generator()->wait_idle();
             }
         }
         REQUIRE(calm >= 12);

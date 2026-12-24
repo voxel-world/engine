@@ -11,6 +11,7 @@ export import :components;
 export import :terrain;
 export import :light;
 export import :storage;
+export import :residency.shells;
 export import :grid;
 export import :flora.grass;
 export import :flora.trees;

@@ -93,7 +93,7 @@ auto place_columns(
 
     const auto viewer =
         w.create().with<ecs::transform_component>().with<ecs::world_view_component>().get_entity();
-    w.edit<ecs::world_view_component>(viewer).view_distance = view_distance;
+    w.edit<ecs::world_view_component>(viewer).shells.visible.radius = view_distance;
     return grid;
 }
 
@@ -143,17 +143,19 @@ auto lay_terrain(
     );
 
     std::unordered_map<vec2i, column_chunks> columns;
-    {
-        task_executor jobs;
-        ecs::chunk_loader loader{std::move(generator), jobs};
-        for (int32 cz = -ground.reach; cz <= ground.reach; ++cz) {
-            for (int32 cx = -ground.reach; cx <= ground.reach; ++cx) {
-                static_cast<void>(loader.request({cx, cz}));
+    for (int32 cz = -ground.reach; cz <= ground.reach; ++cz) {
+        for (int32 cx = -ground.reach; cx <= ground.reach; ++cx) {
+            ecs::terrain_context context{.cx = cx, .cz = cz, .voxels_per_cell = 1, .chunks = {}};
+            generator->generate(context);
+            ecs::terrain_column_draft column{
+                .coord  = {cx, cz},
+                .chunks = std::move(context.chunks),
+                .solid  = std::move(context.solid),
+            };
+            while (!column.solid.empty()) {
+                static_cast<void>(column.chunk_at(column.solid.front().y, ground.units_per_voxel));
             }
-        }
-        loader.wait_idle();
-        while (auto column = loader.try_pop_completed()) {
-            columns.emplace(column->coord, publish(w, column->chunks));
+            columns.emplace(column.coord, publish(w, column.chunks));
         }
     }
     return place_columns(w, std::move(columns), ground.view_distance);

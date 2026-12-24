@@ -287,7 +287,7 @@ struct world_edit_storage {
         if (const auto existing = index_of(coord); existing != no_edit) {
             return existing;
         }
-        if (!::vw::content::inside_world_height(coord.y)) {
+        if (!::vw::content::inside_world(coord)) {
             static_cast<void>(fail(world_edit_error::outside_world));
             return std::unexpected(*error_);
         }
@@ -338,7 +338,7 @@ struct world_edit_storage {
         if (skip_absent_) {
             return context_.find_chunk(coord) != nullptr;
         }
-        if (!context_.has_column({coord.x, coord.z})) {
+        if (!context_.chunk_known(coord)) {
             static_cast<void>(fail(world_edit_error::unknown_column));
             return std::unexpected(*error_);
         }
@@ -468,10 +468,12 @@ struct world_edit_storage {
     auto validate_fixture(
         const fixture_entry& entry, bool retained = false
     ) -> std::expected<void, world_edit_error> {
-        for (int32 z = entry.cells.low.z >> 6; z <= (entry.cells.high.z >> 6); ++z) {
-            for (int32 x = entry.cells.low.x >> 6; x <= (entry.cells.high.x >> 6); ++x) {
-                if (!retained && !context_.has_column({x, z})) {
-                    return fail(world_edit_error::unknown_column);
+        for (int32 y = entry.cells.low.y >> 6; y <= (entry.cells.high.y >> 6); ++y) {
+            for (int32 z = entry.cells.low.z >> 6; z <= (entry.cells.high.z >> 6); ++z) {
+                for (int32 x = entry.cells.low.x >> 6; x <= (entry.cells.high.x >> 6); ++x) {
+                    if (!retained && !context_.chunk_known({x, y, z})) {
+                        return fail(world_edit_error::unknown_column);
+                    }
                 }
             }
         }
@@ -481,7 +483,8 @@ struct world_edit_storage {
                     const vec3i cell{
                         static_cast<int32>(x), static_cast<int32>(y), static_cast<int32>(z)
                     };
-                    if (retained && !context_.has_column({cell.x >> 6, cell.z >> 6})) {
+                    if (retained &&
+                        !context_.chunk_known({cell.x >> 6, cell.y >> 6, cell.z >> 6})) {
                         continue;
                     }
                     const auto owner = fixture_owner(cell);
@@ -634,7 +637,7 @@ struct world_edit_storage {
         if (const auto status = ready(); !status) {
             return std::unexpected(status.error());
         }
-        if (!context_.has_column({cell.x >> 6, cell.z >> 6})) {
+        if (!context_.chunk_known({cell.x >> 6, cell.y >> 6, cell.z >> 6})) {
             static_cast<void>(fail(world_edit_error::unknown_column));
             return std::unexpected(*error_);
         }
@@ -940,8 +943,10 @@ struct world_edit_storage {
             bool unknown   = false;
             for (int64 z = entry->under_low.z; z <= entry->under_high.z && !supported; ++z) {
                 for (int64 x = entry->under_low.x; x <= entry->under_high.x; ++x) {
-                    if (!context_.has_column(
-                            {static_cast<int32>(x >> 6), static_cast<int32>(z >> 6)}
+                    if (!context_.chunk_known(
+                            {static_cast<int32>(x >> 6),
+                             entry->under_low.y >> 6,
+                             static_cast<int32>(z >> 6)}
                         )) {
                         unknown = true;
                         continue;
@@ -1297,10 +1302,13 @@ struct world_edit_storage {
             if (!grid_->chunks_.insert(edit.coord, std::move(edit.prepared)).second) {
                 std::terminate();
             }
-            auto* levels        = grid_->column_chunks_.find({edit.coord.x, edit.coord.z});
-            const auto position = std::ranges::lower_bound(*levels, edit.coord.y);
-            if (position == levels->end() || *position != edit.coord.y) {
-                levels->insert(position, edit.coord.y);
+            auto& levels = *grid_->column_chunks_.try_emplace({edit.coord.x, edit.coord.z}).first;
+            const auto position = std::ranges::lower_bound(levels, edit.coord.y);
+            if (position == levels.end() || *position != edit.coord.y) {
+                levels.insert(position, edit.coord.y);
+            }
+            if (auto* known = grid_->known_columns_.find({edit.coord.x, edit.coord.z})) {
+                known->set(edit.coord.y);
             }
         }
         if (materialized) {
@@ -1348,10 +1356,8 @@ struct world_edit_storage {
                             neighbor->get_volume()->read_voxels(),
                             grid_->world_->catalog().materials.swaying()
                         );
-                    } else if (grid_->has_column(
-                                   {edit.coord.x + spatial::cube::normal_offset(face).x,
-                                    edit.coord.z + spatial::cube::normal_offset(face).z}
-                               )) {
+                    } else if (grid_->chunk_kind(edit.coord + spatial::cube::normal_offset(face)) ==
+                               world_chunk_kind::air) {
                         volume.set_boundary_air(face);
                     }
                     if (volume.has_boundary_slice(face)) {

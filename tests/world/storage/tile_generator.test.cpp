@@ -45,11 +45,26 @@ auto reopen_world(
 auto load_now(
     tile_generator& tiles, vec2i coord
 ) -> std::unique_ptr<terrain_column_draft> {
-    auto loaded = tiles.load(coord, [](vec2i) { FAIL("no column should be deferred"); });
-    REQUIRE(loaded.status == column_load_status::ready);
-    REQUIRE(loaded.column != nullptr);
-    std::ranges::sort(loaded.column->chunks, {}, [](const auto& chunk) { return chunk.coord.y; });
-    return std::move(loaded.column);
+    const auto tile = content::tile_of_column(coord);
+    static_cast<void>(tiles.request(tile));
+    tiles.wait_idle();
+    while (tiles.try_pop()) {}
+    auto column   = std::make_unique<terrain_column_draft>();
+    column->coord = coord;
+    auto image    = tiles.store()->load_tile(tile);
+    REQUIRE(image);
+    if (!*image) {
+        return column;
+    }
+    for (int32 y = content::world_chunk_min_y; y <= content::world_chunk_max_y; ++y) {
+        auto decoded =
+            decode_stored_chunk(**image, {coord.x, y, coord.y}, default_world_units_per_voxel);
+        REQUIRE(decoded);
+        if (*decoded) {
+            column->chunks.push_back(std::move(**decoded));
+        }
+    }
+    return column;
 }
 
 auto require_same_column(
@@ -75,37 +90,61 @@ auto require_same_column(
     }
 }
 
+auto generated_column(
+    terrain_generator& generator, vec2i coord
+) -> terrain_column_draft {
+    terrain_context context{.cx = coord.x, .cz = coord.y};
+    generator.generate(context);
+    terrain_column_draft column{
+        .coord = coord, .chunks = std::move(context.chunks), .solid = std::move(context.solid)
+    };
+    while (!column.solid.empty()) {
+        static_cast<void>(column.chunk_at(column.solid.front().y, default_world_units_per_voxel));
+    }
+    return column;
+}
+
 auto generated_neighbourhood(
     terrain_generator& generator, vec2i coord
-) -> std::array<std::vector<terrain_chunk_draft>, 9> {
-    std::array<std::vector<terrain_chunk_draft>, 9> around;
+) -> std::array<terrain_column_draft, 9> {
+    std::array<terrain_column_draft, 9> around;
+    int32 top = std::numeric_limits<int32>::lowest();
     for (int32 dz = -1; dz <= 1; ++dz) {
         for (int32 dx = -1; dx <= 1; ++dx) {
-            terrain_context context{.cx = coord.x + dx, .cz = coord.y + dz};
-            generator.generate(context);
-            std::ranges::sort(context.chunks, {}, [](const auto& chunk) { return chunk.coord.y; });
-            around[static_cast<std::size_t>(((dz + 1) * 3) + dx + 1)] = std::move(context.chunks);
+            auto column = generated_column(generator, {coord.x + dx, coord.y + dz});
+            for (const auto& chunk : column.chunks) {
+                top = std::max(top, chunk.coord.y);
+            }
+            around[static_cast<std::size_t>(((dz + 1) * 3) + dx + 1)] = std::move(column);
         }
+    }
+    auto& middle = around[4];
+    for (int32 y = top; !middle.chunks.empty() && y > middle.chunks.front().coord.y; --y) {
+        static_cast<void>(middle.chunk_at(y, default_world_units_per_voxel));
+    }
+    for (auto& column : around) {
+        std::ranges::sort(column.chunks, {}, [](const auto& chunk) { return chunk.coord.y; });
     }
     return around;
 }
 
 auto baked_sky(
-    std::array<std::vector<terrain_chunk_draft>, 9>& around
+    std::array<terrain_column_draft, 9>& around
 ) -> std::pair<int32, std::vector<content::light_field>> {
     int32 bottom = std::numeric_limits<int32>::max();
-    for (const auto& stack : around) {
-        if (!stack.empty()) {
-            bottom = std::min(bottom, stack.front().coord.y);
+    for (const auto& column : around) {
+        if (!column.chunks.empty()) {
+            bottom = std::min(bottom, column.chunks.front().coord.y);
         }
     }
     std::array<std::vector<content::model_view>, 9> stacks;
     for (std::size_t slot = 0; slot < 9; ++slot) {
-        if (around[slot].empty()) {
+        const auto& chunks = around[slot].chunks;
+        if (chunks.empty()) {
             continue;
         }
-        stacks[slot].resize(static_cast<std::size_t>(around[slot].back().coord.y - bottom + 1));
-        for (const auto& chunk : around[slot]) {
+        stacks[slot].resize(static_cast<std::size_t>(chunks.back().coord.y - bottom + 1));
+        for (const auto& chunk : chunks) {
             stacks[slot][static_cast<std::size_t>(chunk.coord.y - bottom)] = chunk.voxels.read();
         }
     }
@@ -113,7 +152,88 @@ auto baked_sky(
     return {bottom, bake_sky_stacks(stacks, space)};
 }
 
+auto tile_slots(
+    content::world_store& store, content::tile_coord tile
+) -> std::vector<content::stored_slot> {
+    auto image = store.load_tile(tile);
+    REQUIRE(image);
+    REQUIRE(*image);
+    return (*image)->chunks;
+}
+
+class floating_slab final : public tile_decorator {
+public:
+    static constexpr int32 level = 10;
+    static constexpr int32 low   = 1;
+    static constexpr int32 high  = 3;
+
+    auto decorate(
+        content::tile_coord, std::span<terrain_column_draft> columns
+    ) -> void override {
+        for (auto& column : columns) {
+            if (column.coord.x < low || column.coord.x > high || column.coord.y < low ||
+                column.coord.y > high) {
+                continue;
+            }
+            auto* chunk = column.chunk_at(level, 1);
+            REQUIRE(chunk != nullptr);
+            for (int32 y = 0; y < 8; ++y) {
+                for (int32 z = 0; z < chunk::size; ++z) {
+                    for (int32 x = 0; x < chunk::size; ++x) {
+                        static_cast<void>(
+                            chunk->voxels.set_voxel({x, y, z}, voxel{color_ids::gray[10]})
+                        );
+                    }
+                }
+            }
+        }
+    }
+};
+
+auto slab_tile(
+    int32 workers
+) -> std::vector<content::stored_slot> {
+    task_executor jobs{workers};
+    auto store = content::world_store::in_memory({}, {});
+    tile_generator tiles{store, plains(), jobs};
+    tiles.set_decorator(std::make_shared<floating_slab>());
+    REQUIRE(tiles.request({0, 0}));
+    tiles.wait_idle();
+    REQUIRE(tiles.stats().failures == 0);
+    return tile_slots(*store, {0, 0});
+}
+
 }  // namespace
+
+TEST_CASE(
+    "a tile with an overhang baked on many sky lanes is byte for byte the one-worker tile",
+    "[storage][tiles]"
+) {
+    const auto serial = slab_tile(1);
+    REQUIRE_FALSE(serial.empty());
+    for (int32 run = 0; run < 4; ++run) {
+        REQUIRE(slab_tile(16) == serial);
+    }
+}
+
+TEST_CASE(
+    "dark air under an overhang is a dark directory record, not a chunk", "[storage][tiles]"
+) {
+    content::tile_image image;
+    image.chunks         = slab_tile(8);
+    const auto directory = image.directory();
+    int32 dark           = 0;
+    for (int32 y = 2; y < floating_slab::level; ++y) {
+        const vec3i under{2, y, 2};
+        REQUIRE_FALSE(directory.has_chunk(under));
+        dark += directory.is_dark_chunk(under) ? 1 : 0;
+        const vec3i away{6, y, 6};
+        REQUIRE_FALSE(directory.has_chunk(away));
+        REQUIRE_FALSE(directory.is_dark_chunk(away));
+    }
+    REQUIRE(dark == floating_slab::level - 2);
+    REQUIRE(directory.has_chunk({2, floating_slab::level, 2}));
+}
 
 TEST_CASE(
     "a generated tile is read back from disk without the generator", "[storage][tiles]"
@@ -122,7 +242,8 @@ TEST_CASE(
     const auto root = scratch.path() / "world";
     std::unique_ptr<terrain_column_draft> first;
     {
-        tile_generator tiles{open_world(root), plains()};
+        task_executor jobs;
+        tile_generator tiles{open_world(root), plains(), jobs};
         first = load_now(tiles, {2, 3});
         REQUIRE(tiles.stats().tiles_generated == 1);
     }
@@ -132,7 +253,8 @@ TEST_CASE(
     }
     REQUIRE(std::filesystem::exists(root / "tiles" / "0.0.vwt"));
 
-    tile_generator offline{reopen_world(root), nullptr};
+    task_executor jobs;
+    tile_generator offline{reopen_world(root), nullptr, jobs};
     REQUIRE_FALSE(offline.has_generator());
     const auto again = load_now(offline, {2, 3});
     require_same_column(*first, *again);
@@ -145,7 +267,8 @@ TEST_CASE(
 TEST_CASE(
     "stored sky matches a bake over freshly generated neighbours", "[storage][tiles]"
 ) {
-    auto tiles     = tile_generator{content::world_store::in_memory({}, {}), hills()};
+    task_executor jobs;
+    tile_generator tiles{content::world_store::in_memory({}, {}), hills(), jobs};
     auto reference = hills();
     for (const vec2i coord : {vec2i{0, 0}, vec2i{3, 4}, vec2i{7, 7}}) {
         const auto stored           = load_now(tiles, coord);
@@ -153,7 +276,9 @@ TEST_CASE(
         const auto [bottom, fields] = baked_sky(around);
         for (const auto& chunk : stored->chunks) {
             REQUIRE(chunk.sky.has_value());
-            const auto& expected = fields[static_cast<std::size_t>(chunk.coord.y - bottom)];
+            const auto level = static_cast<std::size_t>(chunk.coord.y - bottom);
+            REQUIRE(level < fields.size());
+            const auto& expected = fields[level];
             for (int32 z = 0; z < 64; z += 2) {
                 for (int32 y = 0; y < 64; y += 2) {
                     for (const int32 x : {0, 1, 31, 62, 63}) {
@@ -174,7 +299,8 @@ TEST_CASE(
     "a neighbouring tile takes its ring from the file and its edge from the cache",
     "[storage][tiles]"
 ) {
-    tile_generator tiles{content::world_store::in_memory({}, {}), plains()};
+    task_executor jobs;
+    tile_generator tiles{content::world_store::in_memory({}, {}), plains(), jobs};
     static_cast<void>(load_now(tiles, {0, 0}));
     const auto before = tiles.stats();
     REQUIRE(before.ring_generated == 36);
@@ -189,32 +315,89 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a loader defers columns of a tile in progress and still delivers all of them",
-    "[storage][tiles]"
+    "tiles requested together are each delivered once", "[storage][tiles]"
 ) {
     task_executor jobs;
-    auto tiles =
-        std::make_unique<tile_generator>(content::world_store::in_memory({}, {}), plains());
-    auto* view = tiles.get();
-    chunk_loader loader{std::move(tiles), jobs};
+    tile_generator tiles{content::world_store::in_memory({}, {}), plains(), jobs};
     std::set<std::pair<int32, int32>> asked;
-    for (int32 z = -2; z < 6; ++z) {
-        for (int32 x = -2; x < 6; ++x) {
-            REQUIRE(loader.request({x, z}));
+    for (int32 z = -1; z <= 0; ++z) {
+        for (int32 x = -1; x <= 0; ++x) {
+            REQUIRE(tiles.request({x, z}));
+            REQUIRE_FALSE(tiles.request({x, z}));
             asked.insert({x, z});
         }
     }
-    loader.wait_idle();
+    tiles.wait_idle();
     std::set<std::pair<int32, int32>> delivered;
-    while (auto column = loader.try_pop_completed()) {
-        delivered.insert({column->coord.x, column->coord.y});
-        for (const auto& chunk : column->chunks) {
-            REQUIRE(chunk.sky.has_value());
-        }
+    while (auto arrival = tiles.try_pop()) {
+        REQUIRE(arrival->known);
+        REQUIRE(arrival->generated);
+        REQUIRE(arrival->directory.count() > 0);
+        REQUIRE(delivered.insert({arrival->tile.x, arrival->tile.y}).second);
     }
     REQUIRE(delivered == asked);
-    REQUIRE(view->stats().tiles_generated == 4);
-    REQUIRE(view->stats().failures == 0);
+    REQUIRE(tiles.stats().tiles_generated == 4);
+    REQUIRE(tiles.stats().failures == 0);
+    REQUIRE(tiles.pending_count() == 0);
+}
+
+TEST_CASE(
+    "a tile generated in parallel is byte for byte the one generated on one worker",
+    "[storage][tiles]"
+) {
+    const auto generate = [](int32 workers) {
+        task_executor jobs{workers};
+        auto store = content::world_store::in_memory({}, {});
+        tile_generator tiles{store, hills(), jobs};
+        REQUIRE(tiles.request({1, -1}));
+        tiles.wait_idle();
+        return tile_slots(*store, {1, -1});
+    };
+    const auto serial   = generate(1);
+    const auto parallel = generate(8);
+    REQUIRE_FALSE(serial.empty());
+    REQUIRE(serial == parallel);
+}
+
+TEST_CASE(
+    "deep rock is stored as uniform records and the chunk count does not grow with depth",
+    "[storage][tiles]"
+) {
+    perlin_terrain_generator::params terrain{};
+    terrain.island = false;
+    REQUIRE(terrain.world_bottom_y <= content::world_chunk_min_y * content::stored_chunk_side);
+
+    task_executor jobs;
+    auto store = content::world_store::in_memory({}, {});
+    tile_generator tiles{store, std::make_unique<perlin_terrain_generator>(terrain), jobs};
+    const auto column = load_now(tiles, {3, 3});
+
+    int32 data = 0;
+    int32 deep = 0;
+    auto image = store->load_tile({0, 0});
+    REQUIRE(image);
+    REQUIRE(*image);
+    for (const auto& slot : (*image)->chunks) {
+        const auto coord = content::chunk_of_slot({0, 0}, slot.slot);
+        if (coord.x != 3 || coord.z != 3) {
+            continue;
+        }
+        if (slot.chunk.kind == content::stored_chunk_kind::data) {
+            ++data;
+        } else if (coord.y < -16) {
+            ++deep;
+        }
+    }
+    REQUIRE(deep > 32);
+    REQUIRE(data < 24);
+    REQUIRE(column->chunks.front().coord.y == content::world_chunk_min_y);
+    for (const auto& chunk : column->chunks) {
+        if (chunk.coord.y < -16) {
+            REQUIRE(chunk.sky.has_value());
+            REQUIRE(chunk.sky->is_uniform());
+            REQUIRE(chunk.sky->uniform_level() == 0);
+        }
+    }
 }
 
 TEST_CASE(
@@ -224,7 +407,10 @@ TEST_CASE(
     const auto root = scratch.path() / "world";
     perlin_terrain_generator::params terrain{};
     terrain.island = false;
-    tile_generator tiles{open_world(root), std::make_unique<perlin_terrain_generator>(terrain)};
+    task_executor jobs;
+    tile_generator tiles{
+        open_world(root), std::make_unique<perlin_terrain_generator>(terrain), jobs
+    };
 
     constexpr std::array<content::tile_coord, 8> picked{
         {{0, 0}, {5, 3}, {-7, 2}, {12, -9}, {20, 20}, {-15, -15}, {31, -4}, {-2, 27}}

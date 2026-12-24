@@ -42,7 +42,7 @@ struct range {
         world.system<ecs::world_grid_system>().set_grid(std::move(made));
         for (int32 x = -reach_columns; x <= reach_columns; ++x) {
             for (int32 z = -reach_columns; z <= reach_columns; ++z) {
-                grid->register_column({x, z}, {-1, 0});
+                grid->register_column({x, z}, {});
             }
         }
     }

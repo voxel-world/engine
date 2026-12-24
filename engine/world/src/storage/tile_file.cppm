@@ -29,9 +29,11 @@ struct tile_image {
     tile_format_version version = tile_format_current;
     std::vector<catalog_entry> catalogs{};
     std::vector<stored_slot> chunks{};
+    std::optional<region_raster> regions{};
     std::vector<raw_tile_section> other_sections{};
 
     [[nodiscard]] auto find(uint16 slot) const -> const stored_slot*;
+    [[nodiscard]] auto directory() const -> tile_directory;
     auto put(uint16 slot, encoded_chunk chunk) -> void;
     auto erase(uint16 slot) -> void;
     [[nodiscard]] auto stored_bytes() const -> uint64;

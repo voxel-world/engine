@@ -104,7 +104,49 @@ auto read_chunks(
     return chunks;
 }
 
+auto put_regions(
+    detail::byte_writer& out, const region_raster& regions
+) -> void {
+    const auto at = out.open_section(static_cast<uint32>(tile_section::regions));
+    out.put_u16(static_cast<uint16>(region_raster_side));
+    for (const region_id id : regions.cells) {
+        out.put_u16(id);
+    }
+    out.close_section(at);
+}
+
+auto read_regions(
+    std::span<const uint8> bytes
+) -> std::optional<region_raster> {
+    detail::byte_reader in{bytes};
+    if (in.u16() != static_cast<uint16>(region_raster_side) || in.failed()) {
+        return std::nullopt;
+    }
+    region_raster regions;
+    for (auto& id : regions.cells) {
+        id = in.u16();
+    }
+    if (in.failed() || !in.done()) {
+        return std::nullopt;
+    }
+    return regions;
+}
+
 }  // namespace
+
+auto tile_image::directory() const -> tile_directory {
+    tile_directory known;
+    for (const auto& stored : chunks) {
+        const auto& chunk = stored.chunk;
+        if (chunk.kind == stored_chunk_kind::uniform && chunk.uniform.value.color.is_empty() &&
+            chunk.uniform.state == voxel_state{} && chunk.uniform.sky == uint8{0}) {
+            known.set_dark(stored.slot);
+        } else {
+            known.set(stored.slot);
+        }
+    }
+    return known;
+}
 
 auto tile_image::find(
     uint16 slot
@@ -152,6 +194,9 @@ auto write_tile_image(
     out.put_i32(image.coord.y);
     put_catalogs(out, image.catalogs);
     put_chunks(out, image.chunks);
+    if (image.regions) {
+        put_regions(out, *image.regions);
+    }
     for (const auto& section : image.other_sections) {
         const auto at = out.open_section(section.tag);
         out.put_bytes(section.bytes);
@@ -205,6 +250,14 @@ auto read_tile_image(
                 has_chunks   = true;
                 break;
             }
+            case tile_section::regions: {
+                auto regions = read_regions(payload);
+                if (!regions) {
+                    return std::unexpected(store_error::malformed);
+                }
+                image.regions = *regions;
+                break;
+            }
             default:
                 image.other_sections.push_back(
                     {.tag = tag, .bytes = std::vector<uint8>{payload.begin(), payload.end()}}
@@ -237,7 +290,7 @@ auto describe(
         case store_error::compression:
             return "world storage compression failed";
         case store_error::outside_world:
-            return "chunk is outside the world height";
+            return "chunk is outside the world";
         case store_error::missing_world:
             return "world directory has no world.json";
         case store_error::foreign_world:

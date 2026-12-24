@@ -22,33 +22,77 @@ struct present_settings {
     float32 capped_hz = 240.0f;
 };
 
-enum class quality_tier : uint8 { low, medium, high };
+enum class quality_tier : uint8 { minimal, low, medium, high, ultra };
 
-inline constexpr std::array<std::string_view, 3> quality_tier_names{"low", "medium", "high"};
+inline constexpr std::array<std::string_view, 5> quality_tier_names{
+    "minimal", "low", "medium", "high", "ultra"
+};
 
-inline constexpr quality_tier default_quality = quality_tier::medium;
+inline constexpr quality_tier default_quality = quality_tier::high;
 
+// см. docs/architecture/rendering.md#пресеты-качества
 struct quality_preset {
-    uint32 view_distance_columns;
+    ecs::residency_shells shells;
+    float32 render_scale;
     int32 grass_radius_columns;
     bool bloom;
+    uint32 store_cache_tiles;
+
+    [[nodiscard]] constexpr auto view_distance_columns() const -> uint32 {
+        return static_cast<uint32>(shells.visible.radius);
+    }
 };
 
 inline constexpr std::array<quality_preset, quality_tier_names.size()> quality_presets{{
     {
-        .view_distance_columns = 6,
-        .grass_radius_columns  = 1,
-        .bloom                 = false,
+        .shells =
+            {.near      = {.radius = 2, .half_height = 2},
+             .visible   = {.radius = 6, .half_height = 3},
+             .far_tiles = 4},
+        .render_scale         = 0.5F,
+        .grass_radius_columns = 1,
+        .bloom                = false,
+        .store_cache_tiles    = 24,
     },
     {
-        .view_distance_columns = ecs::default_view_distance,
-        .grass_radius_columns  = 2,
-        .bloom                 = true,
+        .shells =
+            {.near      = {.radius = 2, .half_height = 2},
+             .visible   = {.radius = 8, .half_height = 3},
+             .far_tiles = 4},
+        .render_scale         = 0.67F,
+        .grass_radius_columns = 1,
+        .bloom                = false,
+        .store_cache_tiles    = 32,
     },
     {
-        .view_distance_columns = 16,
-        .grass_radius_columns  = 2,
-        .bloom                 = true,
+        .shells =
+            {.near      = {.radius = 3, .half_height = 3},
+             .visible   = {.radius = 12, .half_height = 4},
+             .far_tiles = 6},
+        .render_scale         = 0.85F,
+        .grass_radius_columns = 2,
+        .bloom                = true,
+        .store_cache_tiles    = 48,
+    },
+    {
+        .shells =
+            {.near      = {.radius = 3, .half_height = 3},
+             .visible   = {.radius = 16, .half_height = 6},
+             .far_tiles = 8},
+        .render_scale         = 1.0F,
+        .grass_radius_columns = 2,
+        .bloom                = true,
+        .store_cache_tiles    = 64,
+    },
+    {
+        .shells =
+            {.near      = {.radius = 3, .half_height = 3},
+             .visible   = {.radius = 24, .half_height = 8},
+             .far_tiles = 12},
+        .render_scale         = 1.0F,
+        .grass_radius_columns = 3,
+        .bloom                = true,
+        .store_cache_tiles    = 96,
     },
 }};
 

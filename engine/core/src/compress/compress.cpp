@@ -52,6 +52,7 @@ auto compress_bytes(
         return std::unexpected(compress_error::failed);
     }
     output.resize(written);
+    output.shrink_to_fit();
     return output;
 }
 

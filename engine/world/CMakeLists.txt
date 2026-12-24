@@ -80,6 +80,7 @@ target_sources(vw_world
             src/components/animation_components.cppm
             src/components/variant_component.cppm
             src/components/structure_components.cppm
+            src/residency/shells.cppm
             src/components/world_view_component.cppm
             src/light/light.cppm
             src/light/light_column.cppm
@@ -89,9 +90,8 @@ target_sources(vw_world
             src/grid/terrain.cppm
             src/grid/terrain_generator.cppm
             src/grid/gen_column.cppm
-            src/grid/chunk_loader.cppm
-            src/storage/column_source.cppm
             src/storage/column_cache.cppm
+            src/storage/chunk_reader.cppm
             src/storage/tile_generator.cppm
             src/storage/chunk_saver.cppm
             src/storage/fixtures.cppm
@@ -131,6 +131,7 @@ target_sources(vw_world
             src/systems/world_grid_system.cppm
     PRIVATE
         src/storage/column_cache.cpp
+        src/storage/chunk_reader.cpp
         src/storage/tile_generator.cpp
         src/storage/chunk_saver.cpp
         src/storage/fixtures.cpp
@@ -173,6 +174,7 @@ target_sources(vw_world
         src/flora/grass_tuft.cpp
         src/flora/trees.cpp
         src/systems/animation_fsm_system.cpp
+        src/residency/shells.cpp
         src/residency/dormancy.cpp
         src/residency/physics.cpp
         src/systems/variant_system.cpp

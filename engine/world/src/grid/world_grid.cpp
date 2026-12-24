@@ -102,7 +102,7 @@ auto world_grid::cell_at(
     vec3i at
 ) const -> std::optional<cell> {
     const vec3i chunk_coord{at.x >> 6, at.y >> 6, at.z >> 6};
-    if (!column_chunks_.contains(vec2i{chunk_coord.x, chunk_coord.z})) {
+    if (!chunk_known(chunk_coord)) {
         return std::nullopt;
     }
 
@@ -460,7 +460,119 @@ auto world_grid::get_surface_voxel_y(
 auto world_grid::has_column(
     vec2i coord
 ) const -> bool {
-    return column_chunks_.contains(coord);
+    return known_columns_.contains(coord);
+}
+
+auto world_grid::chunk_kind(
+    vec3i chunk_coord
+) const -> world_chunk_kind {
+    if (find_chunk(chunk_coord) != nullptr) {
+        return world_chunk_kind::data;
+    }
+    if (!::vw::content::inside_world(chunk_coord)) {
+        return world_chunk_kind::air;
+    }
+    const auto* known = known_columns_.find({chunk_coord.x, chunk_coord.z});
+    if (known == nullptr || known->has(chunk_coord.y)) {
+        return world_chunk_kind::unknown;
+    }
+    return world_chunk_kind::air;
+}
+
+auto world_grid::absent_sky(
+    vec3i chunk_coord
+) const -> uint8 {
+    constexpr uint8 open_sky = ::vw::content::light_field::max_level;
+    if (chunk_coord.y < ::vw::content::world_chunk_min_y) {
+        return 0;
+    }
+    const auto* known = known_columns_.find({chunk_coord.x, chunk_coord.z});
+    if (known == nullptr) {
+        return open_sky;
+    }
+    if (::vw::content::inside_world_height(chunk_coord.y) && known->is_dark(chunk_coord.y)) {
+        return 0;
+    }
+    const auto lowest = known->lowest();
+    return lowest && chunk_coord.y < *lowest ? uint8{0} : open_sky;
+}
+
+auto world_grid::forget_record(
+    vec3i chunk_coord
+) -> bool {
+    auto* known = known_columns_.find({chunk_coord.x, chunk_coord.z});
+    if (known == nullptr || has_chunk(chunk_coord) || !known->has(chunk_coord.y)) {
+        return false;
+    }
+    known->clear(chunk_coord.y);
+    ++topology_revision_;
+    return true;
+}
+
+auto world_grid::has_tile(
+    ::vw::content::tile_coord tile
+) const -> bool {
+    return known_columns_.contains(tile * ::vw::content::tile_chunks);
+}
+
+auto world_grid::set_tile_directory(
+    ::vw::content::tile_coord tile, const ::vw::content::tile_directory& directory
+) -> void {
+    constexpr int32 side = ::vw::content::tile_chunks;
+    std::array<column_directory, static_cast<std::size_t>(side * side)> columns{};
+    for (int32 y = ::vw::content::world_chunk_min_y; y <= ::vw::content::world_chunk_max_y; ++y) {
+        for (int32 lz = 0; lz < side; ++lz) {
+            for (int32 lx = 0; lx < side; ++lx) {
+                const vec3i chunk{(tile.x * side) + lx, y, (tile.y * side) + lz};
+                auto& column = columns[static_cast<std::size_t>((lz * side) + lx)];
+                if (directory.has_chunk(chunk)) {
+                    column.set(y);
+                } else if (directory.is_dark_chunk(chunk)) {
+                    column.set_dark(y);
+                }
+            }
+        }
+    }
+    for (int32 lz = 0; lz < side; ++lz) {
+        for (int32 lx = 0; lx < side; ++lx) {
+            const vec2i coord{(tile.x * side) + lx, (tile.y * side) + lz};
+            auto known = columns[static_cast<std::size_t>((lz * side) + lx)];
+            if (const auto* resident = column_chunks_.find(coord)) {
+                for (const int32 y : *resident) {
+                    known.set(y);
+                }
+            }
+            const bool was_known                     = has_column(coord);
+            *known_columns_.try_emplace(coord).first = known;
+            if (!was_known) {
+                note_column_known_(coord);
+            }
+        }
+    }
+    ++topology_revision_;
+}
+
+auto world_grid::forget_tile(
+    ::vw::content::tile_coord tile
+) -> void {
+    constexpr int32 side = ::vw::content::tile_chunks;
+    for (int32 lz = 0; lz < side; ++lz) {
+        for (int32 lx = 0; lx < side; ++lx) {
+            const vec2i coord{(tile.x * side) + lx, (tile.y * side) + lz};
+            if (known_columns_.erase(coord)) {
+                note_occupancy_change_({.chunk = {coord.x, 0, coord.y}, .whole_column = true});
+            }
+        }
+    }
+    ++topology_revision_;
+}
+
+auto world_grid::note_column_known_(
+    vec2i coord
+) -> void {
+    note_occupancy_change_({.chunk = {coord.x, 0, coord.y}, .whole_column = true});
+    reconcile_fixture_column_(coord);
+    flush_cover_payloads_(coord);
 }
 
 auto world_grid::column_levels(
@@ -471,7 +583,7 @@ auto world_grid::column_levels(
 }
 
 auto world_grid::column_count() const -> uint32 {
-    return column_chunks_.size();
+    return known_columns_.size();
 }
 
 auto world_grid::chunk_count() const -> uint32 {
@@ -488,8 +600,8 @@ auto world_grid::ensure_chunk(
     if (auto* held = get_chunk(chunk_coord)) {
         return held;
     }
-    auto* levels = column_chunks_.find({chunk_coord.x, chunk_coord.z});
-    if (levels == nullptr || !::vw::content::inside_world_height(chunk_coord.y)) {
+    if (!::vw::content::inside_world(chunk_coord) ||
+        chunk_kind(chunk_coord) != world_chunk_kind::air) {
         return nullptr;
     }
     auto draft = ::vw::content::model_draft::create({chunk::size, chunk::size, chunk::size});
@@ -500,14 +612,9 @@ auto world_grid::ensure_chunk(
     if (!owner) {
         return nullptr;
     }
-    auto volume         = std::make_shared<::vw::content::chunk_volume>(owner->handle());
-    auto* placed        = place_chunk(chunk_coord, std::move(volume), std::move(*owner));
-    levels              = column_chunks_.find({chunk_coord.x, chunk_coord.z});
-    const auto position = std::ranges::lower_bound(*levels, chunk_coord.y);
-    if (position == levels->end() || *position != chunk_coord.y) {
-        levels->insert(position, chunk_coord.y);
-    }
-    return placed;
+    auto volume = std::make_shared<::vw::content::chunk_volume>(owner->handle());
+    volume->set_light(::vw::content::light_field{absent_sky(chunk_coord)});
+    return place_chunk(chunk_coord, std::move(volume), std::move(*owner));
 }
 
 auto world_grid::place_chunk(
@@ -530,11 +637,20 @@ auto world_grid::place_chunk(
         if (placed->is_drawn()) {
             ++drawn_chunks_;
         }
+        auto& levels        = *column_chunks_.try_emplace({chunk_coord.x, chunk_coord.z}).first;
+        const auto position = std::ranges::lower_bound(levels, chunk_coord.y);
+        if (position == levels.end() || *position != chunk_coord.y) {
+            levels.insert(position, chunk_coord.y);
+        }
+        if (auto* known = known_columns_.find({chunk_coord.x, chunk_coord.z})) {
+            known->set(chunk_coord.y);
+        }
     }
     note_occupancy_change_({.chunk = chunk_coord});
     reconcile_fixture_chunk_(chunk_coord);
     reconcile_buried_cover_(chunk_coord);
     if (has_column({chunk_coord.x, chunk_coord.z})) {
+        reconcile_fixture_support_(chunk_coord);
         flush_cover_payloads_({chunk_coord.x, chunk_coord.z});
     }
 
@@ -544,38 +660,72 @@ auto world_grid::place_chunk(
 auto world_grid::register_column(
     vec2i coord, std::vector<int32> y_levels
 ) -> void {
-    const bool was_known                     = has_column(coord);
-    *column_chunks_.try_emplace(coord).first = std::move(y_levels);
+    const bool was_known = has_column(coord);
+    column_directory known;
+    for (const int32 y : y_levels) {
+        known.set(y);
+    }
+    if (const auto* resident = column_chunks_.find(coord)) {
+        for (const int32 y : *resident) {
+            known.set(y);
+        }
+    }
+    *known_columns_.try_emplace(coord).first = known;
     ++topology_revision_;
     if (!was_known) {
-        note_occupancy_change_({.chunk = {coord.x, 0, coord.y}, .whole_column = true});
+        note_column_known_(coord);
+    } else {
+        reconcile_fixture_column_(coord);
+        flush_cover_payloads_(coord);
     }
-    reconcile_fixture_column_(coord);
-    flush_cover_payloads_(coord);
+}
+
+auto world_grid::unload_chunk(
+    vec3i chunk_coord
+) -> std::unique_ptr<chunk> {
+    chunk* it = get_chunk(chunk_coord);
+    if (it == nullptr) {
+        return nullptr;
+    }
+    const vec2i column{chunk_coord.x, chunk_coord.z};
+    placements_.erase_cover_chunk(chunk_coord);
+    pending_cover_.erase(chunk_coord);
+    if (auto* pending = pending_cover_columns_.find(column)) {
+        std::erase(*pending, chunk_coord.y);
+        if (pending->empty()) {
+            pending_cover_columns_.erase(column);
+        }
+    }
+    if (it->is_drawn()) {
+        --drawn_chunks_;
+    }
+    auto retired = chunks_.take(chunk_coord);
+    if (auto* levels = column_chunks_.find(column)) {
+        std::erase(*levels, chunk_coord.y);
+        if (levels->empty()) {
+            column_chunks_.erase(column);
+        }
+    }
+    ++topology_revision_;
+    note_occupancy_change_({.chunk = chunk_coord});
+    unload_fixture_chunk_(chunk_coord);
+    return retired;
 }
 
 auto world_grid::unload_column(
     vec2i coord
 ) -> void {
+    if (const std::vector<int32>* levels = column_chunks_.find(coord); levels != nullptr) {
+        const std::vector<int32> resident = *levels;
+        for (const int32 y : resident) {
+            unload_chunk({coord.x, y, coord.y});
+        }
+    }
     placements_.erase_cover_column(coord);
     clear_pending_cover_(coord);
-    if (const std::vector<int32>* levels = column_chunks_.find(coord); levels != nullptr) {
-        for (int32 y : *levels) {
-            vec3i chunk_coord{coord.x, y, coord.y};
-            chunk* it = get_chunk(chunk_coord);
-            if (it == nullptr) {
-                continue;
-            }
-            if (it->is_drawn()) {
-                --drawn_chunks_;
-            }
-            chunks_.erase(chunk_coord);
-            note_occupancy_change_({.chunk = chunk_coord});
-        }
-        column_chunks_.erase(coord);
+    if (known_columns_.erase(coord)) {
         ++topology_revision_;
         note_occupancy_change_({.chunk = {coord.x, 0, coord.y}, .whole_column = true});
-        unload_fixture_column_(coord);
     }
 }
 

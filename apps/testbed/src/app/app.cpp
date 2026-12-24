@@ -19,7 +19,9 @@ testbed_app::testbed_app(
     , executor_{&executor}
     , sun_in_bench_{args.flag("--sun")}
     , quality_{quality_of(args)}
-    , view_distance_{args.count("--view-distance", gfx::preset_of(quality_).view_distance_columns)}
+    , view_distance_{args.count(
+          "--view-distance", gfx::preset_of(quality_).view_distance_columns()
+      )}
     , lod_distance_{args.real("--lod-distance", gfx::lod_base_chunks_behind_fog(view_distance_))}
     , lod_level_{args.text("--lod-level") ? args.integer("--lod-level", 0) : -1}
     , benching_{args.flag("--bench")}
@@ -40,7 +42,11 @@ testbed_app::testbed_app(
     if (args.text("--yaw")) {
         yaw_ = args.real("--yaw", 0.0f);
     }
-    lift_ = args.real("--lift", 0.0f);
+    lift_                  = args.real("--lift", 0.0f);
+    islands_               = args.flag("--islands");
+    landmarks_             = args.flag("--landmarks");
+    shells_                = gfx::preset_of(quality_).shells;
+    shells_.visible.radius = static_cast<int32>(view_distance_);
 
     auto& renderer = get_engine().get_renderer();
 
@@ -50,6 +56,7 @@ testbed_app::testbed_app(
     renderer.get_bloom_settings().enabled =
         gfx::preset_of(quality_).bloom && !args.flag("--no-bloom");
     renderer.set_frame_probe_enabled(args.flag("--pipeline-stats"));
+    renderer.set_render_scale(gfx::preset_of(quality_).render_scale);
 
     if (const auto occlusion = args.text("--occlusion")) {
         constexpr std::array<std::string_view, 3> known{"off", "on", "check"};
@@ -217,17 +224,9 @@ testbed_app::testbed_app(
     no_generator_ = args.flag("--no-generator");
     setup_world_grid();
 
-    const float32 draw_reach = static_cast<float32>(view_distance_) *
-        static_cast<float32>(ecs::chunk::size) *
-        static_cast<float32>(generator_params_.world_units_per_voxel);
-
-    auto& fog         = renderer.get_fog_settings();
-    fog.color         = {0.4f, 0.6f, 0.9f};
-    fog.near_distance = gfx::fog_near_share * draw_reach;
-    fog.far_distance  = gfx::fog_far_share * draw_reach;
-    fog.enabled       = !skips_fog_;
-
-    camera.set_far(fog.far_distance);
+    renderer.get_fog_settings().color   = {0.4f, 0.6f, 0.9f};
+    renderer.get_fog_settings().enabled = !skips_fog_;
+    apply_view_reach_();
 
     if (const float32 view_height = args.real("--orthographic", 0.0f); view_height > 0.0f) {
         camera.set_orthographic(view_height);
@@ -321,6 +320,7 @@ auto testbed_app::render(
         get_engine().get_camera(),
         *generator_,
         view_distance_,
+        world_waiting(),
         !benching_ || bench_ready_
     );
     tick_day_night_(delta_time);
@@ -425,6 +425,9 @@ auto testbed_app::collect_report(
         .value("camera", rig_->name())
         .value("quality", gfx::name_of(quality_))
         .value("view_distance", static_cast<uint64>(view_distance_))
+        .value("near_radius", static_cast<int64>(shells_.near.radius))
+        .value("visible_half_height", static_cast<int64>(shells_.visible.half_height))
+        .value("far_tiles", static_cast<int64>(shells_.far_tiles))
         .value("lod_distance", lod_distance_);
     const auto& camera  = get_engine().get_camera();
     const auto position = camera.get_position();

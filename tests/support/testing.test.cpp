@@ -123,7 +123,7 @@ TEST_CASE(
 
     const auto& grids = w.system<ecs::world_grid_system>();
     REQUIRE(grids.has_grid());
-    CHECK_FALSE(grids.has_loader());
+    CHECK_FALSE(grids.has_generator());
     CHECK(grids.grid()->world_units_per_voxel() == 8);
     CHECK(w.tick_count() == 0);
 }

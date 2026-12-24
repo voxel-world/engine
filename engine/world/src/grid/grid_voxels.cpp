@@ -42,8 +42,7 @@ auto grid_voxels::column_loaded_(
     const vec3i& cell
 ) const -> bool {
     constexpr int32 shift = std::countr_zero(static_cast<uint32>(chunk::size));
-    const vec2i column{cell.x >> shift, cell.z >> shift};
-    return context_.has_column(column);
+    return context_.chunk_known({cell.x >> shift, cell.y >> shift, cell.z >> shift});
 }
 
 auto grid_voxels::solid_at(
@@ -151,10 +150,12 @@ auto grid_voxels::read(
     constexpr int32 page      = ::vw::content::voxel_page_size;
     constexpr int32 page_mask = page - 1;
     constexpr int32 to_page   = std::countr_zero(static_cast<uint32>(page));
-    for (int32 cx = region.low.x >> shift; cx <= region.high.x >> shift; ++cx) {
-        for (int32 cz = region.low.z >> shift; cz <= region.high.z >> shift; ++cz) {
-            if (!context_.has_column({cx, cz})) {
-                return false;
+    for (int32 cy = region.low.y >> shift; cy <= region.high.y >> shift; ++cy) {
+        for (int32 cx = region.low.x >> shift; cx <= region.high.x >> shift; ++cx) {
+            for (int32 cz = region.low.z >> shift; cz <= region.high.z >> shift; ++cz) {
+                if (!context_.chunk_known({cx, cy, cz})) {
+                    return false;
+                }
             }
         }
     }
