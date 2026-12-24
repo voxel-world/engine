@@ -53,31 +53,53 @@ auto residency_planner::is_kept(
     });
 }
 
-auto residency_planner::visible_levels(
-    vec2i column
+auto residency_planner::levels_in_(
+    range_of range, vec2i column
 ) const -> ::vw::content::level_set {
     ::vw::content::level_set levels;
     for (const auto& viewer : viewers_) {
-        const shell_box& box = viewer.shells.visible;
-        if (std::abs(column.x - viewer.chunk.x) > box.radius ||
-            std::abs(column.y - viewer.chunk.z) > box.radius) {
+        const shell_range shell = range(viewer);
+        if (!shell.holds_column({column.x - viewer.chunk.x, column.y - viewer.chunk.z})) {
             continue;
         }
-        for (int32 dy = -box.half_height; dy <= box.half_height; ++dy) {
+        const int32 reach = shell.half_height + shell.margin;
+        for (int32 dy = -reach; dy <= reach; ++dy) {
             levels.set(viewer.chunk.y + dy);
         }
     }
     return levels;
 }
 
+auto residency_planner::visible_levels(
+    vec2i column
+) const -> ::vw::content::level_set {
+    return levels_in_(visible_range_, column);
+}
+
+auto residency_planner::wanted_levels(
+    vec2i column
+) const -> ::vw::content::level_set {
+    return levels_in_(wanted_range_, column);
+}
+
+auto residency_planner::distance_sq(
+    vec2i column
+) const -> int64 {
+    int64 nearest = std::numeric_limits<int64>::max();
+    for (const auto& viewer : viewers_) {
+        const int64 x = column.x - viewer.chunk.x;
+        const int64 z = column.y - viewer.chunk.z;
+        nearest       = std::min(nearest, (x * x) + (z * z));
+    }
+    return nearest;
+}
+
 auto residency_planner::keeps_column(
     vec2i column
 ) const -> bool {
     return std::ranges::any_of(viewers_, [&](const residency_viewer& viewer) {
-        const int32 reach =
-            viewer.shells.visible.radius + residency_apron + viewer.shells.unload_margin;
-        return std::abs(column.x - viewer.chunk.x) <= reach &&
-            std::abs(column.y - viewer.chunk.z) <= reach;
+        return viewer.shells.visible.grown(residency_apron + viewer.shells.unload_margin)
+            .holds_column({column.x - viewer.chunk.x, column.y - viewer.chunk.z});
     });
 }
 
@@ -86,8 +108,11 @@ auto residency_planner::keeps_tile(
 ) const -> bool {
     return std::ranges::any_of(viewers_, [&](const residency_viewer& viewer) {
         const tile_coord home = tile_of_column({viewer.chunk.x, viewer.chunk.z});
-        const int32 reach     = viewer.shells.far_tiles + viewer.shells.lookahead_tiles + 1;
-        return std::abs(tile.x - home.x) <= reach && std::abs(tile.y - home.y) <= reach;
+        return inside_round(
+            {tile.x - home.x, tile.y - home.y},
+            viewer.shells.far_tiles,
+            viewer.shells.lookahead_tiles + 1
+        );
     });
 }
 
@@ -122,19 +147,27 @@ auto residency_planner::tile_plan() const -> std::vector<planned_tile> {
             const vec2i away   = centre - column;
             return (int64{away.x} * away.x) + (int64{away.y} * away.y);
         };
-        const auto cover = [&](int32 reach, tile_priority priority) {
+        const auto cover = [&](const shell_range& shell, tile_priority priority) {
+            const int32 reach     = shell.radius + shell.margin;
             const tile_coord low  = tile_of_column(column - vec2i{reach, reach});
             const tile_coord high = tile_of_column(column + vec2i{reach, reach});
             for (int32 tz = low.y; tz <= high.y; ++tz) {
                 for (int32 tx = low.x; tx <= high.x; ++tx) {
-                    offer({tx, tz}, priority, distance({tx, tz}));
+                    const vec2i first = tile_coord{tx, tz} * tile_chunks;
+                    const vec2i nearest{
+                        std::clamp(column.x, first.x, first.x + tile_chunks - 1),
+                        std::clamp(column.y, first.y, first.y + tile_chunks - 1)
+                    };
+                    if (shell.holds_column(nearest - column)) {
+                        offer({tx, tz}, priority, distance({tx, tz}));
+                    }
                 }
             }
         };
-        cover(viewer.shells.near.radius, tile_priority::near);
-        cover(viewer.shells.visible.radius, tile_priority::visible);
+        cover(viewer.shells.near, tile_priority::near);
+        cover(viewer.shells.visible, tile_priority::visible);
         cover(
-            viewer.shells.visible.radius + residency_apron + viewer.shells.unload_margin,
+            viewer.shells.visible.grown(residency_apron + viewer.shells.unload_margin),
             tile_priority::edge
         );
         if (viewer.heading != vec2i{}) {
@@ -150,7 +183,9 @@ auto residency_planner::tile_plan() const -> std::vector<planned_tile> {
         const int32 far = viewer.shells.far_tiles;
         for (int32 tz = home.y - far; tz <= home.y + far; ++tz) {
             for (int32 tx = home.x - far; tx <= home.x + far; ++tx) {
-                offer({tx, tz}, tile_priority::far, distance({tx, tz}));
+                if (inside_round({tx - home.x, tz - home.y}, far)) {
+                    offer({tx, tz}, tile_priority::far, distance({tx, tz}));
+                }
             }
         }
     }

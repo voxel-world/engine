@@ -13,6 +13,7 @@ import :generation;
 import :light;
 import :storage;
 import :residency.shells;
+import :residency.column_streamer;
 
 export namespace vw::ecs {
 
@@ -192,8 +193,7 @@ private:
         std::vector<planned_tile> tile_plan;
         std::unordered_set<::vw::content::tile_coord> known_tiles;
         std::unordered_set<::vw::content::tile_coord> unknown_tiles;
-        std::vector<column_request> wanted_reads;
-        uint32 wanted_chunks = 0;
+        column_streamer columns;
         std::unordered_map<vec3i, chunk_data> staged;
         std::vector<vec3i> ready;
         bool ready_sorted = true;
@@ -223,16 +223,17 @@ private:
     auto plan_tiles_(chunk_layer& layer) -> void;
     auto dispatch_tiles_(chunk_layer& layer) -> void;
     auto accept_tiles_(chunk_layer& layer) -> void;
-    auto plan_reads_(chunk_layer& layer) -> void;
     auto dispatch_reads_(chunk_layer& layer) -> void;
     auto stage_arrivals_(chunk_layer& layer) -> void;
     auto integrate_ready_(chunk_layer& layer) -> void;
     auto adopt_bared_(chunk_layer& layer) -> void;
-    auto unload_far_(chunk_layer& layer) -> void;
+    auto unload_far_(chunk_layer& layer, const residency_planner& before) -> void;
     auto forget_far_tiles_(chunk_layer& layer) -> void;
     auto settle_retired_(chunk_layer& layer) -> void;
     auto update_status_(chunk_layer& layer) -> void;
-    [[nodiscard]] auto compute_settled_(const chunk_layer& layer) const -> bool;
+    [[nodiscard]] auto unplaced_levels_(const chunk_layer& layer, vec2i column) const
+        -> ::vw::content::level_set;
+    [[nodiscard]] auto wanted_read_(chunk_layer& layer, vec2i column) -> column_request;
     auto stage_(chunk_layer& layer, vec3i coord, chunk_data data) -> void;
     auto note_unstaged_(chunk_layer& layer, vec3i coord) -> void;
     auto accept_tops_(chunk_layer& layer) -> void;

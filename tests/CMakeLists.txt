@@ -227,6 +227,7 @@ catch_discover_tests(ecs_tests)
 
 add_executable(world_tests
     world/generation_queue.test.cpp
+    world/residency.test.cpp
     world/storage/world_persistence.test.cpp
     world/storage/stored_fixtures.test.cpp
     world/coord_map.test.cpp

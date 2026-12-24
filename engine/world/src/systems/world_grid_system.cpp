@@ -181,9 +181,8 @@ auto world_grid_system::set_generator(
     chunks_.generator = std::move(generator);
     chunks_.tile_plan.clear();
     chunks_.unknown_tiles.clear();
-    chunks_.wanted_reads.clear();
-    chunks_.wanted_chunks = 0;
-    chunks_.reseeded      = true;
+    chunks_.columns.rewind();
+    chunks_.reseeded = true;
     chunks_.light_builder.reset();
     for (auto& [coord, phase] : std::exchange(chunks_.light_phases, {})) {
         chunks_.light_phases.emplace(coord, light_phase::queued);
@@ -311,6 +310,7 @@ auto world_grid_system::update(
     stats_.unload_ms    = 0.0F;
 
     auto& layer         = chunks_;
+    const auto before   = layer.planner;
     const bool moved    = refresh_viewers_();
     const bool reseeded = std::exchange(layer.reseeded, false);
     if (reseeded) {
@@ -320,10 +320,10 @@ auto world_grid_system::update(
         layer.status_revision = {};
         stats_.plan_ms += measure_ms([&] {
             plan_tiles_(layer);
-            layer.replan = true;
+            layer.columns.plan(layer.planner);
         });
         stats_.unload_ms = measure_ms([&] {
-            unload_far_(layer);
+            unload_far_(layer, reseeded ? residency_planner{} : before);
             forget_far_tiles_(layer);
         });
     }
@@ -333,7 +333,7 @@ auto world_grid_system::update(
         dispatch_tiles_(layer);
     });
     if (std::exchange(layer.replan, false)) {
-        stats_.plan_ms += measure_ms([&] { plan_reads_(layer); });
+        layer.columns.rewind();
     }
     stats_.request_ms += measure_ms([&] { dispatch_reads_(layer); });
     stats_.stage_ms += measure_ms([&] {
@@ -420,7 +420,7 @@ auto world_grid_system::dispatch_tiles_(
 ) -> void {
     auto& generator = *layer.generator;
     const bool reading =
-        !layer.wanted_reads.empty() || layer.reader->pending_count() > 0 || !layer.ready.empty();
+        !layer.columns.is_done() || layer.reader->pending_count() > 0 || !layer.ready.empty();
     for (const planned_tile& entry : layer.tile_plan) {
         if (layer.known_tiles.contains(entry.tile) || layer.unknown_tiles.contains(entry.tile)) {
             continue;
@@ -471,78 +471,61 @@ auto world_grid_system::forget_far_tiles_(
     });
 }
 
-auto world_grid_system::plan_reads_(
-    chunk_layer& layer
-) -> void {
-    layer.wanted_reads.clear();
-    layer.wanted_chunks = 0;
-    const auto& grid    = *layer.grid;
-    struct wanted_column {
-        ::vw::content::level_set levels;
-        int64 nearest = std::numeric_limits<int64>::max();
-        bool tops     = false;
-    };
-    std::unordered_map<vec2i, wanted_column> columns;
-    layer.planner.for_each_wanted([&](vec3i coord) {
-        const vec2i at{coord.x, coord.z};
-        const auto* record = grid.column_record_of(at);
-        if (!::vw::content::inside_world(coord) || record == nullptr) {
-            return;
-        }
-        if (grid.tops_of(at) == nullptr && !layer.reader->tops_pending(at)) {
-            if (record->data().any()) {
-                auto& column   = columns[at];
-                column.tops    = true;
-                column.nearest = std::min(column.nearest, layer.planner.distance_sq(coord));
-            } else {
-                ::vw::content::top_map tops;
-                record->stone().for_each([&](int32 level) { tops.cover_all(level); });
-                layer.grid->set_tops(at, std::make_shared<::vw::content::top_map>(tops));
-                layer.touched.insert(at);
-            }
-        }
-        if (grid.chunk_kind(coord) != world_chunk_kind::unknown) {
-            return;
-        }
-        if (layer.staged.contains(coord) || layer.reader->is_pending(coord)) {
-            return;
-        }
-        auto& column = columns[{coord.x, coord.z}];
-        column.levels.set(coord.y);
-        column.nearest = std::min(column.nearest, layer.planner.distance_sq(coord));
-        ++layer.wanted_chunks;
-    });
-    layer.wanted_reads.reserve(columns.size());
-    for (const auto& [at, column] : columns) {
-        layer.wanted_reads.push_back({.column = at, .levels = column.levels, .tops = column.tops});
+auto world_grid_system::unplaced_levels_(
+    const chunk_layer& layer, vec2i column
+) const -> ::vw::content::level_set {
+    using ::vw::content::level_set;
+    const auto& grid   = *layer.grid;
+    const auto* record = grid.column_record_of(column);
+    if (record == nullptr) {
+        return ::vw::content::inside_world_columns(column) ? ~level_set{} : level_set{};
     }
-    std::ranges::sort(layer.wanted_reads, [&](const column_request& a, const column_request& b) {
-        const auto far  = columns.at(a.column).nearest;
-        const auto near = columns.at(b.column).nearest;
-        return std::tie(far, a.column.x, a.column.y) > std::tie(near, b.column.x, b.column.y);
-    });
+    level_set placed;
+    for (const int32 level : grid.column_levels(column)) {
+        placed.set(level);
+    }
+    return record->data() & ~placed;
+}
+
+auto world_grid_system::wanted_read_(
+    chunk_layer& layer, vec2i column
+) -> column_request {
+    column_request wanted{.column = column};
+    const auto* record = layer.grid->column_record_of(column);
+    if (!::vw::content::inside_world_columns(column) || record == nullptr) {
+        return wanted;
+    }
+    if (layer.grid->tops_of(column) == nullptr) {
+        if (record->data().any()) {
+            wanted.tops = true;
+        } else {
+            ::vw::content::top_map tops;
+            record->stone().for_each([&](int32 level) { tops.cover_all(level); });
+            layer.grid->set_tops(column, std::make_shared<::vw::content::top_map>(tops));
+            layer.touched.insert(column);
+        }
+    }
+    wanted.levels = layer.planner.wanted_levels(column) & unplaced_levels_(layer, column);
+    if (const auto staged = layer.staged_levels.find(column); staged != layer.staged_levels.end()) {
+        wanted.levels = wanted.levels & ~staged->second;
+    }
+    return wanted;
 }
 
 auto world_grid_system::dispatch_reads_(
     chunk_layer& layer
 ) -> void {
+    layer.columns.begin_frame();
     uint32 sent = 0;
-    while (!layer.wanted_reads.empty() && sent < reads_per_frame &&
-           layer.reader->pending_count() < reads_in_flight) {
-        const auto wanted = layer.wanted_reads.back();
-        layer.wanted_reads.pop_back();
-        layer.wanted_chunks -= static_cast<uint32>(wanted.levels.count());
-        ::vw::content::level_set levels;
-        wanted.levels.for_each([&](int32 level) {
-            const vec3i coord{wanted.column.x, level, wanted.column.y};
-            if (layer.planner.is_wanted(coord) && !layer.grid->has_chunk(coord) &&
-                !layer.staged.contains(coord)) {
-                levels.set(level);
-            }
-        });
-        const bool tops = wanted.tops && layer.planner.keeps_column(wanted.column) &&
-            layer.grid->tops_of(wanted.column) == nullptr;
-        sent += layer.reader->request({.column = wanted.column, .levels = levels, .tops = tops});
+    while (sent < reads_per_frame && layer.reader->pending_count() < reads_in_flight) {
+        const auto column = layer.columns.next();
+        if (!column) {
+            break;
+        }
+        const auto wanted = wanted_read_(layer, *column);
+        if (wanted.tops || wanted.levels.any()) {
+            sent += layer.reader->request(wanted);
+        }
     }
 }
 
@@ -764,7 +747,7 @@ auto world_grid_system::unload_chunk_(
 }
 
 auto world_grid_system::unload_far_(
-    chunk_layer& layer
+    chunk_layer& layer, const residency_planner& before
 ) -> void {
     std::vector<vec3i> leaving;
     const auto holds_a_wall = [&](vec3i coord, const chunk& held) {
@@ -814,16 +797,13 @@ auto world_grid_system::unload_far_(
         layer.grid->drop_tops(column);
     }
     std::erase_if(layer.light_blind, [&](vec3i coord) { return !layer.planner.is_kept(coord); });
-    layer.ready.clear();
-    layer.queued.clear();
-    for (const auto& viewer : layer.planner.viewers()) {
-        const int32 reach = viewer.shells.visible.radius;
-        for (int32 dz = -reach; dz <= reach; ++dz) {
-            for (int32 dx = -reach; dx <= reach; ++dx) {
-                layer.touched.insert({viewer.chunk.x + dx, viewer.chunk.z + dz});
-            }
+    layer.ready_sorted = false;
+    layer.light_sorted = false;
+    layer.planner.for_each_visible_column([&](vec2i column) {
+        if (layer.planner.visible_levels(column) != before.visible_levels(column)) {
+            layer.touched.insert(column);
         }
-    }
+    });
     layer.status_revision = {};
 }
 
@@ -863,41 +843,41 @@ auto world_grid_system::update_status_(
         return;
     }
     layer.status_revision = revision;
-    layer.settled         = compute_settled_(layer);
     residency_status status;
     status.has_viewers   = !layer.planner.viewers().empty();
     status.tiles_pending = layer.generator->pending_count();
-    const auto& grid     = *layer.grid;
-    const auto present   = [&](vec3i coord) {
-        const auto kind = grid.chunk_kind(coord);
-        return kind == world_chunk_kind::air || kind == world_chunk_kind::stone ||
-            grid.has_chunk(coord);
-    };
-    layer.planner.for_each_near([&](vec3i coord) {
-        ++status.near_total;
-        if (!present(coord)) {
-            ++status.near_missing;
-        }
+    bool guarded         = true;
+    layer.planner.for_each_guarded([&](vec3i coord) {
+        const bool near    = layer.planner.is_near(coord);
+        const bool missing = !layer.grid->has_chunk(coord) &&
+            layer.grid->chunk_kind(coord) == world_chunk_kind::unknown;
+        status.near_total += near ? 1U : 0U;
+        status.near_missing += near && missing ? 1U : 0U;
+        guarded = guarded &&
+            (!missing || layer.unknown_tiles.contains(::vw::content::tile_of_chunk(coord)));
     });
-    layer.planner.for_each_visible([&](vec3i coord) {
-        if (!::vw::content::inside_world(coord) ||
-            layer.unknown_tiles.contains(tile_of_chunk(coord))) {
+    bool tiles_known = true;
+    layer.planner.for_each_visible_column([&](vec2i column) {
+        const auto tile = ::vw::content::tile_of_column(column);
+        if (!::vw::content::inside_world_columns(column) || layer.unknown_tiles.contains(tile)) {
             return;
         }
-        ++status.visible_total;
-        if (!present(coord)) {
-            ++status.visible_missing;
-        }
+        const auto visible = layer.planner.visible_levels(column);
+        tiles_known        = tiles_known && layer.known_tiles.contains(tile);
+        status.visible_total += static_cast<uint32>(visible.count());
+        status.visible_missing +=
+            static_cast<uint32>((visible & unplaced_levels_(layer, column)).count());
     });
     status.near_ready    = status.has_viewers && status.near_missing == 0;
     status.visible_ready = status.has_viewers && status.visible_missing == 0;
     layer.entered        = status.has_viewers && (layer.entered || status.visible_ready);
-    status.loading       = status.has_viewers && (!status.near_ready || !layer.entered);
+    layer.settled        = tiles_known && status.visible_missing == 0 && layer.ready.empty();
+    status.loading       = status.has_viewers && (!status.near_ready || !guarded || !layer.entered);
     status_              = status;
 }
 
 auto world_grid_system::update_grid_stats_() -> void {
-    stats_.pending_count = chunks_.reader->pending_count() + chunks_.wanted_chunks +
+    stats_.pending_count = chunks_.reader->pending_count() + chunks_.columns.left() +
         chunks_.generator->pending_count();
     stats_.loaded_count  = chunks_.grid->chunk_count();
     stats_.drawn_count   = chunks_.grid->drawn_chunk_count();
@@ -917,43 +897,13 @@ auto world_grid_system::streaming_settled() const -> bool {
         chunks_.status_revision != std::array<uint64, 4>{};
 }
 
-auto world_grid_system::compute_settled_(
-    const chunk_layer& layer
-) const -> bool {
-    if (!layer.ready.empty()) {
-        return false;
-    }
-    for (const planned_tile& entry : layer.tile_plan) {
-        if (entry.priority > tile_priority::visible) {
-            continue;
-        }
-        if (!layer.known_tiles.contains(entry.tile) && !layer.unknown_tiles.contains(entry.tile)) {
-            return false;
-        }
-    }
-    bool settled = true;
-    layer.planner.for_each_visible([&](vec3i coord) {
-        if (!settled || !::vw::content::inside_world(coord)) {
-            return;
-        }
-        if (layer.unknown_tiles.contains(tile_of_chunk(coord))) {
-            return;
-        }
-        if (layer.planner.is_visible(coord)) {
-            settled = layer.grid->chunk_kind(coord) != world_chunk_kind::unknown;
-        }
-    });
-    return settled;
-}
-
 auto world_grid_system::clear_transient_state_(
     chunk_layer& layer
 ) -> void {
     layer.tile_plan.clear();
     layer.known_tiles.clear();
     layer.unknown_tiles.clear();
-    layer.wanted_reads.clear();
-    layer.wanted_chunks = 0;
+    layer.columns.clear();
     layer.staged.clear();
     layer.ready.clear();
     layer.queued.clear();
@@ -987,7 +937,7 @@ auto world_grid_system::get_light_stats() const -> sky_light_stats {
 auto world_grid_system::light_settled() const -> bool {
     const auto& layer = chunks_;
     return layer.light_phases.empty() && layer.relight.backlog() == 0 && layer.touched.empty() &&
-        layer.wanted_reads.empty() && (!layer.reader || layer.reader->pending_count() == 0);
+        layer.columns.is_done() && (!layer.reader || layer.reader->pending_count() == 0);
 }
 
 auto world_grid_system::stage_(

@@ -127,10 +127,11 @@ private:
     uint64 frame_index_       = 0;
     uint64 bench_start_frame_ = 0;
 
-    float32 ready_ms_    = 0.0f;
-    uint64 ready_frames_ = 0;
-    bool ready_recorded_ = false;
-    bool world_loading_  = true;
+    float32 ready_ms_       = 0.0f;
+    uint64 ready_frames_    = 0;
+    bool ready_recorded_    = false;
+    bool world_loading_     = true;
+    float32 streaming_pace_ = 1.0F;
     std::optional<std::chrono::steady_clock::time_point> visible_since_;
     std::vector<entity> unmeshed_near_;
 

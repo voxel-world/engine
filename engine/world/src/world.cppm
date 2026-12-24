@@ -12,6 +12,7 @@ export import :generation;
 export import :light;
 export import :storage;
 export import :residency.shells;
+export import :residency.column_streamer;
 export import :grid;
 export import :flora.grass;
 export import :systems;

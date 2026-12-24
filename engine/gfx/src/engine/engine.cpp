@@ -164,13 +164,16 @@ auto engine::begin_frame() -> std::optional<float32> {
     }
     const auto current_time = std::chrono::high_resolution_clock::now();
     auto delta_time = std::chrono::duration<float32>(current_time - last_frame_time_).count();
-    delta_time      = std::min(delta_time, 0.1F);
+    constexpr float32 pace_follow = 0.2F;
+    const float32 wanted_pace     = streaming_pace(delta_time * 1000.0F);
+    streaming_pace_ += (wanted_pace - streaming_pace_) * pace_follow;
+    delta_time = std::min(delta_time, 0.1F);
     if (bench_.fixed_delta_seconds > 0.0F) {
         delta_time = bench_.fixed_delta_seconds;
     }
     last_frame_time_      = current_time;
     stats_.poll_events_ms = measure_ms([&] { window_->poll_events(); });
-    get_world().resource<frame_budget>().start(loading_budget_ms_());
+    get_world().resource<frame_budget>().start(loading_budget_ms_(), streaming_pace_);
     renderer_->set_loading(world_loading_);
     return delta_time;
 }
@@ -182,7 +185,7 @@ auto engine::near_meshes_pending_() -> bool {
         return false;
     }
     unmeshed_near_.clear();
-    system.planner().for_each_near([&](vec3i coord) {
+    system.planner().for_each_guarded([&](vec3i coord) {
         const auto* held = grid->find_chunk(coord);
         if (held != nullptr && held->is_drawn() && !renderer_->holds_mesh(held->get_entity())) {
             unmeshed_near_.push_back(held->get_entity());
@@ -202,7 +205,7 @@ auto engine::near_meshes_pending_() -> bool {
 // см. docs/architecture/world.md#резидентность
 auto engine::loading_budget_ms_() -> float32 {
     constexpr float32 streaming_ms = 0.2F;
-    constexpr float32 loading_ms   = 4.0F;
+    constexpr float32 loading_ms   = 2.0F;
     constexpr auto settle_limit    = std::chrono::seconds{1};
     const auto& residency          = get_world().system<ecs::world_grid_system>().status();
     if (!residency.has_viewers) {

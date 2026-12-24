@@ -90,6 +90,7 @@ target_sources(vw_world
             src/components/variant_component.cppm
             src/components/structure_components.cppm
             src/residency/shells.cppm
+            src/residency/column_streamer.cppm
             src/components/world_view_component.cppm
             src/light/light.cppm
             src/light/sky_light.cppm
@@ -169,6 +170,7 @@ target_sources(vw_world
         src/flora/grass_tuft.cpp
         src/systems/animation_fsm_system.cpp
         src/residency/shells.cpp
+        src/residency/column_streamer.cpp
         src/residency/dormancy.cpp
         src/residency/physics.cpp
         src/systems/variant_system.cpp

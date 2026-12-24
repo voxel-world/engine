@@ -183,7 +183,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
 
     if (ubo.fog.enabled != 0u) {
         float fogFactor = clamp(
-            (ubo.fog.far_distance - viewDepth) / (ubo.fog.far_distance - ubo.fog.near_distance),
+            (ubo.fog.far_distance - (fromEye / ubo.voxel_grid.w)) / (ubo.fog.far_distance - ubo.fog.near_distance),
             0.0, 1.0
         );
         float open = max(skyReach, pow(ubo.sky_params.z, ubo.sky_params.x));

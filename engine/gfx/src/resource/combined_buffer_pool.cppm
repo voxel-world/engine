@@ -141,10 +141,15 @@ private:
         float32 dist_sq = 0.0f;
         entity ent;
 
+        [[nodiscard]] auto urgency() const -> float32 {
+            constexpr float32 replacement_waits = 2.25F;
+            return held ? dist_sq * replacement_waits : dist_sq;
+        }
+
         [[nodiscard]] auto operator<(
             const write_candidate& other
         ) const -> bool {
-            return held != other.held ? !held : dist_sq < other.dist_sq;
+            return urgency() < other.urgency();
         }
     };
 

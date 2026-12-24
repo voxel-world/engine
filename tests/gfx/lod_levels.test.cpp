@@ -623,3 +623,24 @@ TEST_CASE(
     CHECK(rejected.error() == world_dormancy_error::unsupported_system);
     CHECK(w.registry().alive(model));
 }
+
+TEST_CASE(
+    "fog hides every column the visible shell leaves out", "[lod][residency]"
+) {
+    for (const auto& preset : quality_presets) {
+        const auto& visible = preset.shells.visible;
+        const float32 fog   = fog_far_share * static_cast<float32>(visible.radius);
+        const int32 beyond  = visible.radius + 2;
+        for (int32 z = -beyond; z <= beyond; ++z) {
+            for (int32 x = -beyond; x <= beyond; ++x) {
+                if (visible.holds_column({x, z})) {
+                    continue;
+                }
+                const auto apart = [](int32 offset) {
+                    return static_cast<float32>(std::max(std::abs(offset) - 1, 0));
+                };
+                CHECK(std::hypot(apart(x), apart(z)) >= fog);
+            }
+        }
+    }
+}
