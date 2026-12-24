@@ -137,8 +137,9 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(marked(surface.material, normal));
     }
 
-    float skyLevel = (skips & SKIPS_SKY_LIGHT) == 0u
-                         ? lightField(leafRest(voxels, normal, surface.rayFlags), normal)
+    float skyZone  = (skips & SKIPS_SKY_LIGHT) == 0u ? lightFieldZone(voxels) : 0.0;
+    float skyLevel = skyZone > 0.0
+                         ? mix(LIGHT_OPEN, lightField(leafRest(voxels, normal, surface.rayFlags), normal), skyZone)
                          : LIGHT_OPEN;
     float skyReach = pow(skyLevel, ubo.sky_params.x);
     float sunReach = pow(skyLevel, ubo.sky_params.y);
