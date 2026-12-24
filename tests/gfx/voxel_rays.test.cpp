@@ -241,6 +241,9 @@ TEST_CASE(
     CHECK(gfx::voxel_ray_zone(vec3f{500.0F, 200.0F + 460.0F, 500.0F}, eye) == Approx(1.0F));
     CHECK(gfx::voxel_ray_zone(vec3f{500.0F, 200.0F - 472.0F, 500.0F}, eye) == Approx(0.5F));
     CHECK(gfx::voxel_ray_zone(vec3f{500.0F, 200.0F + 486.0F, 500.0F}, eye) == Approx(0.0F));
+
+    CHECK(gfx::voxel_ray_zone(vec3f{500.0F + 768.0F, 200.0F, 500.0F}, eye, 800.0F) == Approx(1.0F));
+    CHECK(gfx::voxel_ray_zone(vec3f{500.0F + 300.0F, 200.0F, 500.0F}, eye, 288.0F) == Approx(0.0F));
 }
 
 TEST_CASE(

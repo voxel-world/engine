@@ -644,3 +644,17 @@ TEST_CASE(
         }
     }
 }
+
+TEST_CASE(
+    "sun shadows of every preset reach the start of its fog", "[lod][residency]"
+) {
+    float32 shorter = 0.0F;
+    for (const auto& preset : quality_presets) {
+        const float32 seen = static_cast<float32>(preset.shells.visible.radius) *
+            static_cast<float32>(ecs::chunk::size);
+        CHECK(preset.shadow_distance - voxel_ray_fade.x + 0.5F >= preset.fog_near_share * seen);
+        CHECK(preset.shadow_distance <= voxel_ray_farthest);
+        CHECK(seen > shorter);
+        shorter = seen;
+    }
+}

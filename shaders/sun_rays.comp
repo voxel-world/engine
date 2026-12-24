@@ -52,7 +52,8 @@ void shade(ivec2 pixel, bool traces) {
     VoxelRay ray = voxelRayFrom(
         surface.voxels, surface.normal, surface.viewDepth * ubo.voxel_grid.w, surface.rayFlags
     );
-    ray.origin += surface.normal * voxelRaySlantLift(dot(surface.normal, toLight));
+    ray.origin += surface.normal * (voxelRaySlantLift(dot(surface.normal, toLight)) +
+                                    voxelRayCoarseLift(surface.voxels));
     VoxelHit hit = traceVoxelRay(ray, toLight, push.light.w);
 
     float shut = hit.level == VOXEL_HIT_MODEL ? RAY_SUN_SHUT_BY_MODEL : 0.0;

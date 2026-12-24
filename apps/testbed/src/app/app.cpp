@@ -66,6 +66,8 @@ testbed_app::testbed_app(
         gfx::preset_of(quality_).bloom && !args.flag("--no-bloom");
     renderer.set_frame_probe_enabled(args.flag("--pipeline-stats"));
     renderer.set_render_scale(gfx::preset_of(quality_).render_scale);
+    renderer.get_ray_settings().shadow_distance =
+        args.real("--shadow-distance", gfx::preset_of(quality_).shadow_distance);
 
     if (const auto occlusion = args.text("--occlusion")) {
         constexpr std::array<std::string_view, 3> known{"off", "on", "check"};
@@ -447,7 +449,8 @@ auto testbed_app::collect_report(
         .value("near_radius", static_cast<int64>(shells_.near.radius))
         .value("visible_half_height", static_cast<int64>(shells_.visible.half_height))
         .value("far_tiles", static_cast<int64>(shells_.far_tiles))
-        .value("lod_distance", lod_distance_);
+        .value("lod_distance", lod_distance_)
+        .value("shadow_distance", get_engine().get_renderer().get_ray_settings().shadow_distance);
     if (const auto* saver = world().system<ecs::world_grid_system>().saver()) {
         const auto saved = saver->stats();
         out.section("world writes")

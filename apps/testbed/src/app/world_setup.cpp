@@ -34,7 +34,7 @@ auto testbed_app::apply_view_reach_() -> void {
         static_cast<float32>(ecs::chunk::size) *
         static_cast<float32>(generator_params_.world_units_per_voxel);
     auto& fog         = renderer.get_fog_settings();
-    fog.near_distance = gfx::fog_near_share * draw_reach;
+    fog.near_distance = gfx::preset_of(quality_).fog_near_share * draw_reach;
     fog.far_distance  = gfx::fog_far_share * draw_reach;
     get_engine().get_camera().set_far(fog.far_distance);
 }
@@ -51,6 +51,7 @@ auto testbed_app::apply_quality_(
     renderer.set_render_scale(preset.render_scale);
     renderer.get_grass_settings().radius_columns = preset.grass_radius_columns;
     renderer.get_bloom_settings().enabled        = preset.bloom;
+    renderer.get_ray_settings().shadow_distance  = preset.shadow_distance;
     if (store_) {
         store_->set_cache_tiles(preset.store_cache_tiles);
     }

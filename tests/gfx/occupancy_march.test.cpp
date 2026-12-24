@@ -105,26 +105,50 @@ auto march(
 TEST_CASE(
     "the slots of a window tile the texture without overlap", "[occupancy]"
 ) {
-    for (int32 level = 0; level < occupancy_clipmap_layout::level_count; ++level) {
-        const vec3i side   = occupancy_clipmap_layout::window_chunks(level);
-        const vec3i origin = gfx::occupancy_window_origin({-1000, 37, 4000}, level);
+    for (const auto span : {gfx::occupancy_span::near, gfx::occupancy_span::far}) {
+        for (int32 level = 0; level < occupancy_clipmap_layout::level_count; ++level) {
+            const vec3i side   = occupancy_clipmap_layout::window_chunks(level, span);
+            const vec3i origin = gfx::occupancy_window_origin({-1000, 37, 4000}, level, span);
 
-        std::vector<bool> taken(
-            static_cast<std::size_t>(occupancy_clipmap_layout::slot_count(level)), false
-        );
-        for (int32 z = 0; z < side.z; ++z) {
-            for (int32 y = 0; y < side.y; ++y) {
-                for (int32 x = 0; x < side.x; ++x) {
-                    const vec3i chunk{origin.x + x, origin.y + y, origin.z + z};
-                    REQUIRE(gfx::occupancy_window_holds(chunk, origin, level));
+            std::vector<bool> taken(
+                static_cast<std::size_t>(occupancy_clipmap_layout::slot_count(level, span)), false
+            );
+            for (int32 z = 0; z < side.z; ++z) {
+                for (int32 y = 0; y < side.y; ++y) {
+                    for (int32 x = 0; x < side.x; ++x) {
+                        const vec3i chunk{origin.x + x, origin.y + y, origin.z + z};
+                        REQUIRE(gfx::occupancy_window_holds(chunk, origin, level, span));
 
-                    const auto index = static_cast<std::size_t>(
-                        gfx::occupancy_slot_index(gfx::occupancy_slot_of(chunk, level), level)
-                    );
-                    REQUIRE_FALSE(taken[index]);
-                    taken[index] = true;
+                        const auto index = static_cast<std::size_t>(gfx::occupancy_slot_index(
+                            gfx::occupancy_slot_of(chunk, level, span), level, span
+                        ));
+                        REQUIRE_FALSE(taken[index]);
+                        taken[index] = true;
+                    }
                 }
             }
+        }
+    }
+}
+
+TEST_CASE(
+    "the wide window holds every surface a far shadow is traced from", "[occupancy]"
+) {
+    constexpr int32 chunk = occupancy_clipmap_layout::chunk_voxels;
+    constexpr auto far    = gfx::occupancy_span::far;
+    const auto reach      = static_cast<int32>(gfx::voxel_ray_farthest);
+
+    CHECK(gfx::occupancy_span_for(gfx::voxel_ray_reach.x) == gfx::occupancy_span::near);
+    CHECK(gfx::occupancy_span_for(gfx::voxel_ray_reach.x + 1.0F) == far);
+
+    for (const int32 at : {-130, -64, -33, -32, -1, 0, 31, 32, 63, 64, 500}) {
+        for (const int32 level : {1, 2}) {
+            const vec3i origin = gfx::occupancy_window_origin({at, at, at}, level, far);
+            const vec3i window = occupancy_clipmap_layout::window_chunks(level, far);
+            CHECK(at - (origin.x * chunk) >= reach);
+            CHECK(((origin.x + window.x) * chunk) - at > reach);
+            CHECK(at - (origin.z * chunk) >= reach);
+            CHECK(((origin.z + window.z) * chunk) - at > reach);
         }
     }
 }

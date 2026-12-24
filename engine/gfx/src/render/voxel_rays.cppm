@@ -15,10 +15,11 @@ import vulkan;
 export namespace vw::gfx {
 
 struct ray_settings {
-    bool sun_shadows      = true;
-    bool show_raw         = false;
-    float32 sun_reach     = 384.0F;
-    uint32 history_frames = 32;
+    bool sun_shadows        = true;
+    bool show_raw           = false;
+    float32 sun_reach       = 384.0F;
+    float32 shadow_distance = voxel_ray_reach.x;
+    uint32 history_frames   = 32;
 };
 
 namespace ray_flags {

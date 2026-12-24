@@ -10,6 +10,7 @@ const float VOXEL_RAY_TAU         = 6.28318530718;
 const float VOXEL_RAY_STILL       = 1.5;
 const float VOXEL_RAY_NEVER       = 1.0e30;
 const int VOXEL_RAY_SWAY_CELL     = 2;
+const float VOXEL_RAY_COARSE_LIFT = 2.5;
 
 struct VoxelRay {
     vec3 origin;
@@ -42,10 +43,16 @@ float voxelRaySlantLift(float slant) {
     return VOXEL_RAY_SLANT_LIFT * sqrt(max(1.0 - (slant * slant), 0.0));
 }
 
+float voxelRayCoarseLift(vec3 voxels) {
+    vec3 fromEye = abs(voxels - ubo.occupancy_eye.xyz);
+    return VOXEL_RAY_COARSE_LIFT *
+           smoothstep(VOXEL_RAY_REACH.x - VOXEL_RAY_FADE.x, VOXEL_RAY_REACH.x, max(fromEye.x, fromEye.z));
+}
+
 bool voxelRaySwayed;
 
 OccupancyHit marchSwayingOccupancy(ivec3 baseChunk, vec3 origin, vec3 direction, float maxDistance,
-                                   float still) {
+                                   float still, bool far) {
     const float never = 1.0e30;
 
     ivec3 baseVoxel = baseChunk << OCCUPANCY_CHUNK_SHIFT;
@@ -70,7 +77,9 @@ OccupancyHit marchSwayingOccupancy(ivec3 baseChunk, vec3 origin, vec3 direction,
         ivec3 chunk = voxel >> OCCUPANCY_CHUNK_SHIFT;
 
         if (chunk != knownChunk) {
-            known = bvec3(occupancyKnows(chunk, 0), occupancyKnows(chunk, 1), occupancyKnows(chunk, 2));
+            bool sees = far || occupancyHolds(chunk, 0);
+            known = bvec3(sees && occupancyKnows(chunk, 0), sees && occupancyKnows(chunk, 1),
+                          sees && occupancyKnows(chunk, 2));
             finest     = known.x ? 0 : (known.y ? 1 : (known.z ? 2 : -1));
             knownChunk = chunk;
         }
@@ -133,7 +142,7 @@ const int VOXEL_HIT_MODEL = -2;
 
 VoxelHit traceVoxelRay(VoxelRay ray, vec3 direction, float reach) {
     OccupancyHit hit =
-        marchSwayingOccupancy(ubo.occupancy_base.xyz, ray.origin, direction, reach, ray.still);
+        marchSwayingOccupancy(ubo.occupancy_base.xyz, ray.origin, direction, reach, ray.still, true);
 #ifdef VOXEL_RAYS_MODELS
     float model = traceModelRays(ray.origin, direction, hit.found ? hit.distance : reach);
     if (model >= 0.0) {

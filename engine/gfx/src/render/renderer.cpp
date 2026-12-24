@@ -724,6 +724,7 @@ auto renderer::render(
     model_volumes_->next_frame();
 
     stats_.timing.occupancy_update_ms = measure_ms([&] {
+        occupancy_->set_span(occupancy_span_for(ray_settings_.shadow_distance));
         occupancy_->update(world, camera.get_position(), current_frame_);
         occupancy_->record_uploads(cmd, current_frame_);
     });
@@ -2765,7 +2766,7 @@ auto renderer::update_uniform_buffer(
         (eye.x - voxel_grid.x) * voxel_grid.w,
         (eye.y - voxel_grid.y) * voxel_grid.w,
         (eye.z - voxel_grid.z) * voxel_grid.w,
-        0.0f,
+        std::clamp(ray_settings_.shadow_distance, 0.0F, voxel_ray_farthest),
     };
     ubo.occupancy_base = vec4<int32>{base_chunk.x, base_chunk.y, base_chunk.z, 0};
 

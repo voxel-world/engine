@@ -37,6 +37,8 @@ struct quality_preset {
     int32 grass_radius_columns;
     bool bloom;
     uint32 store_cache_tiles;
+    float32 shadow_distance;
+    float32 fog_near_share;
 
     [[nodiscard]] constexpr auto view_distance_columns() const -> uint32 {
         return static_cast<uint32>(shells.visible.radius);
@@ -53,6 +55,8 @@ inline constexpr std::array<quality_preset, quality_tier_names.size()> quality_p
         .grass_radius_columns = 1,
         .bloom                = false,
         .store_cache_tiles    = 24,
+        .shadow_distance      = 288.0F,
+        .fog_near_share       = 0.6F,
     },
     {
         .shells =
@@ -63,36 +67,44 @@ inline constexpr std::array<quality_preset, quality_tier_names.size()> quality_p
         .grass_radius_columns = 1,
         .bloom                = false,
         .store_cache_tiles    = 32,
+        .shadow_distance      = 384.0F,
+        .fog_near_share       = 0.6F,
     },
     {
         .shells =
             {.near      = {.radius = 3, .half_height = 3},
-             .visible   = {.radius = 12, .half_height = 4},
+             .visible   = {.radius = 10, .half_height = 4},
              .far_tiles = 6},
         .render_scale         = 0.85F,
         .grass_radius_columns = 2,
         .bloom                = true,
         .store_cache_tiles    = 48,
+        .shadow_distance      = 416.0F,
+        .fog_near_share       = 0.6F,
     },
     {
         .shells =
             {.near      = {.radius = 3, .half_height = 3},
-             .visible   = {.radius = 16, .half_height = 6},
+             .visible   = {.radius = 12, .half_height = 6},
              .far_tiles = 8},
         .render_scale         = 1.0F,
         .grass_radius_columns = 2,
         .bloom                = true,
         .store_cache_tiles    = 64,
+        .shadow_distance      = 416.0F,
+        .fog_near_share       = 0.5F,
     },
     {
         .shells =
             {.near      = {.radius = 3, .half_height = 3},
-             .visible   = {.radius = 24, .half_height = 8},
+             .visible   = {.radius = 16, .half_height = 8},
              .far_tiles = 12},
         .render_scale         = 1.0F,
         .grass_radius_columns = 3,
         .bloom                = true,
         .store_cache_tiles    = 96,
+        .shadow_distance      = 800.0F,
+        .fog_near_share       = 0.6F,
     },
 }};
 
