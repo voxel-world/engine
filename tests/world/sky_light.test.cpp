@@ -607,6 +607,15 @@ TEST_CASE(
     };
     uint64 waves = 0;
     for (int32 round = 0; round < 6; ++round) {
+        uint32 lit_waves = 0;
+        for (int32 edit = 0; edit < 6; ++edit) {
+            const vec3i cell{within(19, 39), lid, within(19, 39)};
+            const bool solid = !grid.get_color(cell * grid_units).is_empty();
+            grid.set_voxel(cell * grid_units, solid ? voxel{} : brick);
+            lit_waves += live.step(300);
+        }
+        CHECK(lit_waves > 0);
+        waves += lit_waves;
         for (const int32 away : {2, 0}) {
             live.turn_to(level + (round % 2 == 0 ? away : -away));
             for (int32 frame = 0; frame < 40; ++frame) {
