@@ -530,6 +530,13 @@ auto world_grid::set_air_sky(
     air_sky_.insert_or_assign(chunk_coord, std::move(field));
 }
 
+auto world_grid::edit_air_sky(
+    vec3i chunk_coord
+) -> ::vw::content::light_field* {
+    const auto found = air_sky_.find(chunk_coord);
+    return found != air_sky_.end() ? &found->second : nullptr;
+}
+
 auto world_grid::take_air_sky(
     vec3i chunk_coord
 ) -> std::optional<::vw::content::light_field> {

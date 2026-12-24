@@ -39,6 +39,7 @@ struct world_grid_system_stats {
     uint32 light_backlog     = 0;
     uint32 light_waiting     = 0;
     uint32 light_built       = 0;
+    uint32 light_relit       = 0;
     float32 light_ms         = 0.0F;
 };
 
@@ -142,6 +143,9 @@ public:
     [[nodiscard]] auto get_generator_stats() const -> tile_generator_stats;
     [[nodiscard]] auto get_reader_stats() const -> column_reader_stats;
     [[nodiscard]] auto get_light_stats() const -> sky_light_stats;
+    [[nodiscard]] auto get_light_settings() -> light_settings& {
+        return light_settings_;
+    }
     [[nodiscard]] auto light_settled() const -> bool;
     [[nodiscard]] auto streaming_settled() const -> bool;
 
@@ -204,6 +208,8 @@ private:
         std::vector<vec3i> light_queue;
         std::unordered_map<vec3i, light_phase> light_phases;
         std::unordered_set<vec3i> light_blind;
+        std::unordered_map<vec3i, ::vw::content::light_field> light_held;
+        light_relight relight;
         bool light_sorted  = true;
         uint64 light_since = 0;
         std::vector<chunk_data> retired_staged;
@@ -237,6 +243,10 @@ private:
     auto accept_light_(chunk_layer& layer) -> void;
     auto apply_light_(chunk_layer& layer, vec3i coord, ::vw::content::light_field field) -> void;
     auto relight_(chunk_layer& layer, vec3i low, vec3i high) -> void;
+    [[nodiscard]] auto spread_edit_(
+        chunk_layer& layer, vec3i low, vec3i high, const ::vw::content::top_map_ptr& before
+    ) -> bool;
+    auto run_relight_(chunk_layer& layer) -> void;
     [[nodiscard]] auto find_top_(const chunk_layer& layer, vec3i from) const
         -> std::pair<int32, bool>;
     auto settle_tops_(chunk_layer& layer, vec3i chunk_coord, std::optional<vec3i> cell)
@@ -270,6 +280,7 @@ private:
     std::vector<fixture_host_entry> fixture_hosts_;
     chunk_layer chunks_;
     std::vector<residency_viewer> viewers_;
+    light_settings light_settings_;
     residency_status status_;
     std::unique_ptr<chunk_saver> saver_;
     ::vw::ecs::fixture_kinds fixture_kinds_;

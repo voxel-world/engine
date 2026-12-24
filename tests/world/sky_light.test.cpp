@@ -347,12 +347,18 @@ public:
     auto look_from(
         int32 level
     ) -> void {
+        turn_to(level);
+        settle();
+    }
+
+    auto turn_to(
+        int32 level
+    ) -> void {
         level_ = level;
         world_.edit<transform_component>(viewer_).set_position(
             vec3f{1.0F, (static_cast<float32>(level) + 0.5F) * side * grid_units, 1.0F}
         );
         world_.registry().request_change<world_view_component>(viewer_);
-        settle();
     }
 
     auto settle() -> void {
@@ -372,6 +378,27 @@ public:
 
     [[nodiscard]] auto grid() -> world_grid& {
         return *world_.system<world_grid_system>().grid();
+    }
+
+    [[nodiscard]] auto light_ms() -> float32 {
+        return world_.system<world_grid_system>().get_stats().light_ms;
+    }
+
+    [[nodiscard]] auto light_settled() -> bool {
+        return world_.system<world_grid_system>().light_settled();
+    }
+
+    auto step(
+        uint32 budget
+    ) -> uint32 {
+        world_.update(0.016F);
+        const uint32 relit = world_.system<world_grid_system>().get_stats().light_relit;
+        CHECK(relit <= budget);
+        return relit;
+    }
+
+    [[nodiscard]] auto settings() -> light_settings& {
+        return world_.system<world_grid_system>().get_light_settings();
     }
 
     [[nodiscard]] auto light_stats() -> sky_light_stats {
@@ -516,6 +543,145 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "a wave of light after small edits keeps to its budget and ends at the reference",
+    "[sky_light][world][grid]"
+) {
+    task_executor jobs;
+    const auto store = content::world_store::in_memory({}, {});
+    int32 level      = 0;
+    {
+        lit_world probe{store, rolling_ground(), jobs, 0};
+        level = *probe.grid().get_surface_voxel_y(20, 20) >> 6;
+    }
+    lit_world live{store, nullptr, jobs, level};
+    auto& grid          = live.grid();
+    const int32 surface = *grid.get_surface_voxel_y(20, 20);
+    const int32 lid     = surface + 8;
+    REQUIRE(grid.fill_voxels({2, lid, 2}, {60, lid, 60}, brick) > 0);
+    REQUIRE(grid.fill_voxels({18, surface - 20, 18}, {40, surface, 40}, voxel{}) > 0);
+    live.require_reference("room under a lid", level - 2, level + 2);
+
+    const uint64 built = live.light_stats().built;
+    std::mt19937 random{7};
+    const auto within = [&](int32 low, int32 high) {
+        return low + static_cast<int32>(random() % static_cast<uint32>(high - low + 1));
+    };
+    uint64 waves = 0;
+    for (const uint32 budget : {50U, 700U, 16384U}) {
+        live.settings().voxels_per_tick = budget;
+        for (int32 round = 0; round < 4; ++round) {
+            for (int32 edit = 0; edit < 6; ++edit) {
+                const bool roof = within(0, 1) == 0;
+                const vec3i cell{
+                    within(19, 39), roof ? lid : within(surface - 20, surface + 3), within(19, 39)
+                };
+                const bool solid = !grid.get_color(cell * grid_units).is_empty();
+                grid.set_voxel(cell * grid_units, solid ? voxel{} : brick);
+                waves += live.step(budget);
+            }
+            live.require_reference("wave", level - 2, level + 2);
+        }
+    }
+    CHECK(waves > 1000);
+    CHECK(live.light_stats().built == built);
+}
+
+TEST_CASE(
+    "edits made while chunks stream in still end at the reference light",
+    "[sky_light][world][grid]"
+) {
+    task_executor jobs;
+    const auto store = content::world_store::in_memory({}, {});
+    int32 level      = 0;
+    int32 surface    = 0;
+    {
+        lit_world probe{store, rolling_ground(), jobs, 0};
+        surface = *probe.grid().get_surface_voxel_y(20, 20);
+        level   = surface >> 6;
+    }
+    lit_world live{store, nullptr, jobs, level};
+    live.settings().voxels_per_tick = 300;
+    auto& grid                      = live.grid();
+    const int32 lid                 = surface + 8;
+    std::mt19937 random{11};
+    const auto within = [&](int32 low, int32 high) {
+        return low + static_cast<int32>(random() % static_cast<uint32>(high - low + 1));
+    };
+    uint64 waves = 0;
+    for (int32 round = 0; round < 6; ++round) {
+        for (const int32 away : {2, 0}) {
+            live.turn_to(level + (round % 2 == 0 ? away : -away));
+            for (int32 frame = 0; frame < 40; ++frame) {
+                if (frame % 13 == 0) {
+                    const vec3i low{within(-50, 40), lid, within(-50, 40)};
+                    static_cast<void>(grid.fill_voxels(low, low + vec3i{9, 0, 9}, brick));
+                }
+                if (frame % 3 == 0) {
+                    const vec3i cell{
+                        within(-50, 50), within(0, 1) == 0 ? lid : within(surface - 9, surface),
+                        within(-50, 50)
+                    };
+                    const bool solid = !grid.get_color(cell * grid_units).is_empty();
+                    grid.set_voxel(cell * grid_units, solid ? voxel{} : brick);
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds{1});
+                waves += live.step(300);
+            }
+        }
+        live.require_reference("round", level - 3, level + 3);
+    }
+    CHECK(waves > 1000);
+}
+
+TEST_CASE(
+    "a wave and a background rebuild of the same chunks do not overwrite each other",
+    "[sky_light][world][grid]"
+) {
+    task_executor jobs;
+    const auto store = content::world_store::in_memory({}, {});
+    int32 surface    = 0;
+    {
+        lit_world probe{store, rolling_ground(), jobs, 0};
+        surface = *probe.grid().get_surface_voxel_y(20, 20);
+    }
+    const int32 level = surface >> 6;
+    lit_world live{store, nullptr, jobs, level};
+    auto& grid          = live.grid();
+    const int32 floor   = (level * side) + 20;
+    const int32 lid     = floor + 12;
+    const auto far_wall = [&](bool solid) {
+        const voxel put = solid ? brick : voxel{};
+        REQUIRE(grid.fill_voxels({3, floor + 1, 3}, {12, floor + 6, 12}, put) > 0);
+    };
+    REQUIRE(grid.fill_voxels({-10, floor + 1, -10}, {100, (level * side) + 63, 60}, voxel{}) > 0);
+    static_cast<void>(grid.fill_voxels({-10, lid, -10}, {100, lid, 60}, brick));
+    live.require_reference("hall", level - 2, level + 2);
+
+    SECTION("a rebuild finishes while the wave is still crossing the seam") {
+        for (int32 round = 0; round < 6; ++round) {
+            live.settings().voxels_per_tick = 20;
+            grid.set_voxel(vec3i{60, lid, 30} * grid_units, round % 2 == 0 ? voxel{} : brick);
+            CHECK(live.step(20) == 20);
+            far_wall(round % 2 == 0);
+            for (int32 frame = 0; frame < 10; ++frame) {
+                CHECK(live.step(20) == 20);
+                std::this_thread::sleep_for(std::chrono::milliseconds{2});
+            }
+            live.settings().voxels_per_tick = 16384;
+            live.require_reference("seam", level - 2, level + 2);
+        }
+    }
+    SECTION("an edit lands while a rebuild of its chunk is in flight") {
+        for (int32 round = 0; round < 6; ++round) {
+            far_wall(round % 2 == 0);
+            static_cast<void>(live.step(16384));
+            grid.set_voxel(vec3i{30, lid, 30} * grid_units, round % 2 == 0 ? voxel{} : brick);
+            live.require_reference("in flight", level - 2, level + 2);
+        }
+    }
+}
+
+TEST_CASE(
     "the surface of a column is right whatever chunk is placed first", "[sky_light][world][grid]"
 ) {
     world w;
@@ -576,10 +742,32 @@ TEST_CASE(
         content::world_store::in_memory({}, {}), rolling_ground(), jobs, 0
     };
     const int32 mixed = live.require_reference("measured", -3, 4);
+    auto& grid        = live.grid();
+    const int32 lid   = *grid.get_surface_voxel_y(20, 20) + 8;
+    REQUIRE(grid.fill_voxels({2, lid, 2}, {60, lid, 60}, brick) > 0);
+    live.settle();
+    float32 worst  = 0.0F;
+    float64 spent  = 0.0;
+    uint64 relit   = 0;
+    int32 ticks    = 0;
+    const int32 edits = 40;
+    for (int32 edit = 0; edit < edits; ++edit) {
+        grid.set_voxel(
+            vec3i{30, lid, 30} * grid_units, edit % 2 == 0 ? voxel{} : brick
+        );
+        do {
+            relit += live.step(live.settings().voxels_per_tick);
+            worst = std::max(worst, live.light_ms());
+            spent += static_cast<float64>(live.light_ms());
+            ++ticks;
+        } while (!live.light_settled());
+    }
     const auto stats  = live.light_stats();
     WARN(
         stats.built << " chunks built, " << mixed << " mixed in view, "
                     << (stats.work_ms / static_cast<float64>(std::max<uint64>(stats.built, 1)))
-                    << " ms mean, " << stats.max_ms << " ms max"
+                    << " ms mean, " << stats.max_ms << " ms max; one lid voxel: "
+                    << (relit / edits) << " voxels, " << (static_cast<float64>(ticks) / edits)
+                    << " ticks, " << (spent / edits) << " ms, worst tick " << worst << " ms"
     );
 }

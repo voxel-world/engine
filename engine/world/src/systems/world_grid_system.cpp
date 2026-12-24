@@ -343,6 +343,7 @@ auto world_grid_system::update(
     });
     stats_.light_ms = measure_ms([&] {
         follow_edits_(layer);
+        run_relight_(layer);
         accept_light_(layer);
         find_ready_(layer);
         build_light_(layer);
@@ -910,7 +911,7 @@ auto world_grid_system::update_grid_stats_() -> void {
     stats_.tiles_known   = static_cast<uint32>(chunks_.known_tiles.size());
     stats_.tiles_pending = chunks_.generator->pending_count();
     stats_.reads_pending = chunks_.reader->pending_count();
-    stats_.light_backlog = static_cast<uint32>(chunks_.light_phases.size());
+    stats_.light_backlog = static_cast<uint32>(chunks_.light_phases.size()) + chunks_.relight.backlog();
     stats_.light_waiting = static_cast<uint32>(chunks_.light_blind.size());
 }
 
@@ -966,6 +967,8 @@ auto world_grid_system::clear_transient_state_(
     layer.light_queue.clear();
     layer.light_phases.clear();
     layer.light_blind.clear();
+    layer.light_held.clear();
+    layer.relight.clear();
     if (layer.light_builder) {
         layer.light_builder->wait_idle();
         while (layer.light_builder->try_pop()) {}
@@ -987,7 +990,7 @@ auto world_grid_system::get_light_stats() const -> sky_light_stats {
 
 auto world_grid_system::light_settled() const -> bool {
     const auto& layer = chunks_;
-    return layer.light_phases.empty() && layer.touched.empty() && layer.wanted_reads.empty() &&
+    return layer.light_phases.empty() && layer.relight.backlog() == 0 && layer.touched.empty() && layer.wanted_reads.empty() &&
         (!layer.reader || layer.reader->pending_count() == 0);
 }
 
@@ -1269,6 +1272,18 @@ auto world_grid_system::accept_light_(
     if (!layer.light_builder) {
         return;
     }
+    if (layer.relight.backlog() == 0) {
+        for (auto& [coord, field] : std::exchange(layer.light_held, {})) {
+            const auto phase = layer.light_phases.find(coord);
+            const bool again =
+                phase != layer.light_phases.end() && phase->second == light_phase::stale;
+            layer.light_phases.erase(coord);
+            if (again) {
+                queue_light_(layer, coord);
+            }
+            apply_light_(layer, coord, std::move(field));
+        }
+    }
     while (auto arrival = layer.light_builder->try_pop()) {
         ++stats_.light_built;
         const auto phase = layer.light_phases.find(arrival->chunk);
@@ -1287,6 +1302,16 @@ auto world_grid_system::accept_light_(
 auto world_grid_system::apply_light_(
     chunk_layer& layer, vec3i coord, ::vw::content::light_field field
 ) -> void {
+    if (layer.relight.backlog() > 0) {
+        const auto staged = layer.staged.find(coord);
+        if (layer.grid->sky_of(coord) != nullptr ||
+            (staged != layer.staged.end() && staged->second.volume->is_lit())) {
+            if (layer.light_phases.try_emplace(coord, light_phase::building).second) {
+                layer.light_held.insert_or_assign(coord, std::move(field));
+            }
+            return;
+        }
+    }
     const auto renew = [&](::vw::content::chunk_volume& volume) {
         if (!volume.is_lit() || !(*volume.light() == field)) {
             volume.set_light(std::move(field));
@@ -1337,6 +1362,94 @@ auto world_grid_system::relight_(
             }
         }
     }
+}
+
+auto world_grid_system::spread_edit_(
+    chunk_layer& layer, vec3i low, vec3i high, const ::vw::content::top_map_ptr& before
+) -> bool {
+    auto& grid = *layer.grid;
+    const vec3i from{(low.x - sky_reach) >> 6, (low.y - sky_reach) >> 6, (low.z - sky_reach) >> 6};
+    const vec3i to{(high.x + sky_reach) >> 6, (high.y + sky_reach) >> 6, (high.z + sky_reach) >> 6};
+    const vec2i edited{low.x >> 6, low.z >> 6};
+    std::vector<vec3i> opened;
+    for (int32 z = from.z; z <= to.z; ++z) {
+        for (int32 x = from.x; x <= to.x; ++x) {
+            const vec2i column{x, z};
+            const auto tops = grid.tops_of(column);
+            const auto was  = column == edited ? before : tops;
+            if (!tops || !was || !::vw::content::inside_world_columns(column)) {
+                return false;
+            }
+            for (int32 y = from.y; y <= to.y; ++y) {
+                const vec3i coord{x, y, z};
+                if (!::vw::content::inside_world_height(y)) {
+                    continue;
+                }
+                if (layer.light_phases.contains(coord) || layer.light_blind.contains(coord)) {
+                    return false;
+                }
+                if (grid.sky_of(coord) != nullptr) {
+                    continue;
+                }
+                if (const auto staged = layer.staged.find(coord); staged != layer.staged.end()) {
+                    if (!staged->second.volume->is_lit()) {
+                        return false;
+                    }
+                    continue;
+                }
+                const auto kind = grid.chunk_kind(coord);
+                if (kind == world_chunk_kind::stone) {
+                    continue;
+                }
+                if (kind != world_chunk_kind::air || was->high() >= y * chunk::size) {
+                    return false;
+                }
+                if (tops->high() >= y * chunk::size) {
+                    opened.push_back(coord);
+                }
+            }
+        }
+    }
+    for (const vec3i coord : opened) {
+        grid.set_air_sky(
+            coord, ::vw::content::light_field{::vw::content::light_field::max_level}
+        );
+    }
+    layer.relight.note_span(low, high);
+    return true;
+}
+
+auto world_grid_system::run_relight_(
+    chunk_layer& layer
+) -> void {
+    stats_.light_relit = 0;
+    if (layer.relight.backlog() == 0) {
+        return;
+    }
+    const auto find = [&](vec3i coord) -> std::optional<relight_place> {
+        auto& grid = *layer.grid;
+        relight_place place{.tops = grid.tops_of({coord.x, coord.z})};
+        ::vw::content::chunk_volume* volume = nullptr;
+        if (auto* placed = grid.get_chunk(coord)) {
+            volume = placed->get_volume().get();
+        } else if (const auto staged = layer.staged.find(coord); staged != layer.staged.end()) {
+            volume = staged->second.volume.get();
+        } else {
+            const auto kind = grid.chunk_kind(coord);
+            place.solid     = kind == world_chunk_kind::stone;
+            place.field     = grid.edit_air_sky(coord);
+            const bool open = place.tops && place.tops->high() < coord.y * chunk::size;
+            const bool lit  = kind == world_chunk_kind::air && (place.field != nullptr || open);
+            return place.solid || lit ? std::optional{std::move(place)} : std::nullopt;
+        }
+        if (volume == nullptr || !volume->is_lit() || !place.tops) {
+            return std::nullopt;
+        }
+        place.voxels = volume->read_voxels();
+        place.field  = volume->light();
+        return place;
+    };
+    stats_.light_relit = layer.relight.run(find, light_settings_);
 }
 
 auto world_grid_system::find_top_(
@@ -1452,14 +1565,17 @@ auto world_grid_system::follow_edits_(
                       ::vw::content::light_field{layer.grid->absent_sky(coord)}
             );
         }
-        const auto moved = settle_tops_(layer, coord, cell);
+        const auto before = layer.grid->tops_of({coord.x, coord.z});
+        const auto moved  = settle_tops_(layer, coord, cell);
         vec3i low        = cell ? *cell : coord * chunk::size;
         vec3i high       = cell ? *cell : low + vec3i{chunk::size - 1};
         if (moved.any()) {
             low.y  = std::min(low.y, moved.low);
             high.y = std::max(high.y, moved.high);
         }
-        relight_(layer, low, high);
+        if (!cell || !spread_edit_(layer, low, high, before)) {
+            relight_(layer, low, high);
+        }
     };
     if (!changes) {
         std::vector<vec3i> resident;

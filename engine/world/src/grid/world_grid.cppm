@@ -208,6 +208,7 @@ public:
     // см. docs/architecture/world.md#свет-мира
     [[nodiscard]] auto sky_of(vec3i chunk_coord) const -> const ::vw::content::light_field*;
     auto set_air_sky(vec3i chunk_coord, ::vw::content::light_field field) -> void;
+    [[nodiscard]] auto edit_air_sky(vec3i chunk_coord) -> ::vw::content::light_field*;
     auto take_air_sky(vec3i chunk_coord) -> std::optional<::vw::content::light_field>;
     [[nodiscard]] auto tops_of(vec2i column) const -> ::vw::content::top_map_ptr;
     [[nodiscard]] auto edit_tops(vec2i column) -> ::vw::content::top_map*;

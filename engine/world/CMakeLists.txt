@@ -91,6 +91,7 @@ target_sources(vw_world
             src/components/world_view_component.cppm
             src/light/light.cppm
             src/light/sky_light.cppm
+            src/light/light_relight.cppm
             src/spatial/spatial.cppm
             src/spatial/collision_catalog.cppm
             src/grid/terrain.cppm
@@ -154,6 +155,7 @@ target_sources(vw_world
         src/scene/scene_codecs.cpp
         src/scene/scene_serial.cpp
         src/light/sky_light.cpp
+        src/light/light_relight.cpp
         src/grid/chunk.cpp
         src/grid/world_grid.cpp
         src/grid/world_grid_edit.cpp
