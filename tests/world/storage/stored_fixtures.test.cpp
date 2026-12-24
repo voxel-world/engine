@@ -105,8 +105,8 @@ public:
         gs.set_grid(std::make_unique<world_grid>(world_, units));
         auto tiles = std::make_unique<generation_queue>(store, std::move(generator), jobs, units);
         gs.set_generator(std::move(tiles));
-        auto saver = std::make_unique<chunk_saver>(store, jobs);
-        saver->set_quiet_seconds(0.25F);
+        auto saver = std::make_unique<checkpoint_writer>(store, jobs);
+        saver->set_interval(0.25F);
         gs.set_saver(std::move(saver));
         viewer_ =
             world_.create().with<transform_component>().with<world_view_component>().get_entity();

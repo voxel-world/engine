@@ -13,10 +13,9 @@ using ::vw::content::tile_of_chunk;
 
 namespace {
 
-constexpr log::log_category lc_saver{"chunk_saver"};
-constexpr uint32 chunks_per_scan = 256;
-constexpr float32 scan_share     = 1.0F;
-constexpr float32 shortest_round = 0.05F;
+constexpr log::log_category lc_saver{"checkpoint"};
+constexpr float32 step_ms       = 0.1F;
+constexpr uint32 checks_at_once = 16;
 
 auto open_air(
     const ::vw::content::encoded_chunk& chunk
@@ -27,18 +26,21 @@ auto open_air(
 
 }  // namespace
 
-chunk_saver::chunk_saver(
+checkpoint_writer::checkpoint_writer(
     std::shared_ptr<::vw::content::world_store> store, task_executor& jobs
 )
     : store_{std::move(store)}, jobs_{jobs, [this](uint32, tile_job& job) { write_(job); }, 1} {}
 
-chunk_saver::~chunk_saver() {
+checkpoint_writer::~checkpoint_writer() {
     jobs_.wait();
     jobs_.close();
     release_finished_();
+    for (const auto& tile : pending_ | std::views::keys) {
+        store_->release_writes(tile);
+    }
 }
 
-auto chunk_saver::release_finished_() -> void {
+auto checkpoint_writer::release_finished_() -> void {
     std::vector<finished_job> done;
     {
         const std::scoped_lock lock{finished_mutex_};
@@ -48,37 +50,47 @@ auto chunk_saver::release_finished_() -> void {
         held_.erase(job.serial);
         for (const uint16 slot : job.failed_slots) {
             const vec3i coord = chunk_of_slot(job.tile, slot);
-            const auto entry  = tracked_.find(coord);
-            if (entry == tracked_.end()) {
-                log::error(
-                    lc_saver,
-                    "chunk {} {} {} left before its failed save could be retried",
-                    coord.x,
-                    coord.y,
-                    coord.z
-                );
+            if (auto* stored = stored_(coord)) {
+                *stored = {};
                 continue;
             }
-            entry->second.stored     = {};
-            entry->second.changed_at = clock_;
+            log::error(
+                lc_saver,
+                "chunk {} {} {} left before its failed save could be retried",
+                coord.x,
+                coord.y,
+                coord.z
+            );
         }
     }
 }
 
-auto chunk_saver::set_fixture_source(
+auto checkpoint_writer::set_fixture_source(
     fixtures_of records, extra_of signature
 ) -> void {
     fixtures_ = std::move(records);
     extra_    = std::move(signature);
 }
 
-auto chunk_saver::set_quiet_seconds(
+auto checkpoint_writer::set_interval(
     float32 seconds
 ) -> void {
-    quiet_seconds_ = std::max(seconds, 0.0F);
+    interval_ = std::max(seconds, 0.0F);
 }
 
-auto chunk_saver::signature_(
+auto checkpoint_writer::stored_(
+    vec3i coord
+) -> chunk_signature* {
+    const auto slot = chunk_slot(coord);
+    const auto tile = tracked_.find(tile_of_chunk(coord));
+    if (!slot || tile == tracked_.end()) {
+        return nullptr;
+    }
+    const auto found = tile->second.find(*slot);
+    return found != tile->second.end() ? &found->second : nullptr;
+}
+
+auto checkpoint_writer::signature_(
     const world_grid& grid, vec3i coord
 ) const -> chunk_signature {
     const auto* held = grid.find_chunk(coord);
@@ -93,39 +105,37 @@ auto chunk_saver::signature_(
     };
 }
 
-auto chunk_saver::adopt(
+auto checkpoint_writer::adopt(
     const world_grid& grid, vec3i chunk
 ) -> void {
-    auto [found, inserted] = tracked_.try_emplace(chunk);
-    if (inserted) {
-        order_.push_back(chunk);
+    if (const auto slot = chunk_slot(chunk)) {
+        tracked_[tile_of_chunk(chunk)].insert_or_assign(*slot, signature_(grid, chunk));
     }
-    const auto now = signature_(grid, chunk);
-    found->second  = {.stored = now, .seen = now, .changed_at = clock_};
 }
 
-auto chunk_saver::track(
+auto checkpoint_writer::track(
     vec3i chunk
 ) -> void {
-    if (tracked_.try_emplace(chunk, tracked_chunk{.stored = {}, .seen = {}, .changed_at = clock_})
-            .second) {
-        order_.push_back(chunk);
+    if (const auto slot = chunk_slot(chunk)) {
+        tracked_[tile_of_chunk(chunk)].try_emplace(*slot);
     }
 }
 
-auto chunk_saver::forget(
+auto checkpoint_writer::forget(
     vec3i chunk
 ) -> void {
-    if (tracked_.erase(chunk) > 0) {
-        const auto at = std::ranges::find(order_, chunk);
-        if (at != order_.end()) {
-            *at = order_.back();
-            order_.pop_back();
-        }
+    const auto slot = chunk_slot(chunk);
+    const auto tile = tracked_.find(tile_of_chunk(chunk));
+    if (!slot || tile == tracked_.end()) {
+        return;
+    }
+    tile->second.erase(*slot);
+    if (tile->second.empty()) {
+        tracked_.erase(tile);
     }
 }
 
-auto chunk_saver::capture_(
+auto checkpoint_writer::capture_(
     const world_grid& grid, vec3i coord, chunk_signature now
 ) -> void {
     const auto slot  = chunk_slot(coord);
@@ -149,110 +159,148 @@ auto chunk_saver::capture_(
         .cover    = grid.export_cover_payload(coord),
         .fixtures = fixtures_ ? fixtures_(coord) : std::vector<::vw::content::fixture_record>{},
     };
-    pending_held_[tile].push_back(std::move(*snapshot));
-    auto& job = pending_[tile];
+    auto [entry, fresh] = pending_.try_emplace(tile);
+    if (fresh) {
+        store_->hold_writes(tile);
+    }
+    entry->second.held.push_back(std::move(*snapshot));
+    auto& job = entry->second.job;
     job.tile  = tile;
     std::erase_if(job.chunks, [&](const saved_chunk& old) { return old.slot == *slot; });
     job.chunks.push_back(std::move(saved));
     if (auto tops = grid.tops_of({coord.x, coord.z})) {
         job.tops.insert_or_assign(vec2i{coord.x, coord.z}, std::move(tops));
     }
-    tracked_[coord].stored = now;
+    tracked_[tile].insert_or_assign(*slot, now);
+    const std::scoped_lock lock{stats_mutex_};
+    ++stats_.captured;
 }
 
-auto chunk_saver::check_chunk_(
-    const world_grid& grid, vec3i coord, bool force
-) -> void {
+auto checkpoint_writer::check_chunk_(
+    const world_grid& grid, vec3i coord
+) -> bool {
+    const auto* stored = stored_(coord);
+    if (stored == nullptr || !grid.has_chunk(coord)) {
+        return false;
+    }
     const auto now = signature_(grid, coord);
-    auto [found, fresh] =
-        tracked_.try_emplace(coord, tracked_chunk{.stored = {}, .seen = now, .changed_at = clock_});
-    auto& entry = found->second;
-    if (!fresh && entry.seen != now) {
-        entry.seen       = now;
-        entry.changed_at = clock_;
-    }
-    if (entry.stored == now) {
-        return;
-    }
-    if (!force && clock_ - entry.changed_at < quiet_seconds_) {
-        return;
+    if (*stored == now) {
+        return false;
     }
     capture_(grid, coord, now);
     capture_column_(grid, coord);
+    return true;
 }
 
-auto chunk_saver::capture_column_(
+auto checkpoint_writer::capture_column_(
     const world_grid& grid, vec3i coord
 ) -> void {
     for (const int32 level : grid.column_levels({coord.x, coord.z})) {
         const vec3i beside{coord.x, level, coord.z};
-        const auto found = tracked_.find(beside);
-        if (level == coord.y || found == tracked_.end()) {
+        const auto* stored = stored_(beside);
+        if (level == coord.y || stored == nullptr) {
             continue;
         }
         const auto now = signature_(grid, beside);
-        if (found->second.stored != now) {
-            found->second.seen = now;
+        if (*stored != now) {
             capture_(grid, beside, now);
         }
     }
 }
 
-auto chunk_saver::submit_pending_() -> void {
-    for (auto& [tile, job] : pending_) {
-        if (job.chunks.empty()) {
-            continue;
-        }
-        job.serial        = next_serial_++;
-        held_[job.serial] = std::move(pending_held_[tile]);
-        queued_.fetch_add(1, std::memory_order_relaxed);
-        const uint64 serial = job.serial;
-        store_->hold_writes(tile);
-        if (!jobs_.submit(std::move(job))) {
-            store_->release_writes(tile);
-            queued_.fetch_sub(1, std::memory_order_relaxed);
-            held_.erase(serial);
-            const std::scoped_lock lock{stats_mutex_};
-            ++stats_.failures;
-        }
+auto checkpoint_writer::mark_ready_(
+    ::vw::content::tile_coord tile
+) -> void {
+    if (const auto found = pending_.find(tile); found != pending_.end()) {
+        found->second.ready = true;
     }
-    pending_.clear();
-    pending_held_.clear();
 }
 
-auto chunk_saver::scan(
+auto checkpoint_writer::submit_ready_() -> void {
+    for (auto entry = pending_.begin(); entry != pending_.end();) {
+        auto& [tile, waiting] = *entry;
+        if (!waiting.ready) {
+            ++entry;
+            continue;
+        }
+        const uint64 serial = next_serial_++;
+        waiting.job.serial  = serial;
+        std::vector<uint16> slots;
+        for (const auto& saved : waiting.job.chunks) {
+            slots.push_back(saved.slot);
+        }
+        held_[serial] = std::move(waiting.held);
+        queued_.fetch_add(1, std::memory_order_relaxed);
+        if (!jobs_.submit(std::move(waiting.job))) {
+            store_->release_writes(tile);
+            queued_.fetch_sub(1, std::memory_order_relaxed);
+            {
+                const std::scoped_lock lock{stats_mutex_};
+                ++stats_.failures;
+            }
+            const std::scoped_lock lock{finished_mutex_};
+            finished_.push_back({.serial = serial, .tile = tile, .failed_slots = std::move(slots)});
+        }
+        entry = pending_.erase(entry);
+    }
+}
+
+auto checkpoint_writer::begin_checkpoint_() -> void {
+    waited_ = 0.0F;
+    tiles_left_.assign_range(tracked_ | std::views::keys);
+    const std::scoped_lock lock{stats_mutex_};
+    ++stats_.checkpoints;
+    stats_.captured = 0;
+}
+
+auto checkpoint_writer::visit_tiles_(
+    const world_grid& grid, budget_slice& slice
+) -> void {
+    while (in_checkpoint() && !slice.exhausted()) {
+        if (!tile_now_) {
+            tile_now_ = tiles_left_.back();
+            tiles_left_.pop_back();
+            if (const auto marks = tracked_.find(*tile_now_); marks != tracked_.end()) {
+                slots_left_.assign_range(marks->second | std::views::keys);
+            }
+        }
+        for (uint32 check = 0; check < checks_at_once && !slots_left_.empty(); ++check) {
+            const auto slot = slots_left_.back();
+            slots_left_.pop_back();
+            slice.done_one();
+            if (check_chunk_(grid, chunk_of_slot(*tile_now_, slot))) {
+                break;
+            }
+        }
+        if (slots_left_.empty()) {
+            mark_ready_(*tile_now_);
+            tile_now_.reset();
+        }
+    }
+}
+
+auto checkpoint_writer::in_checkpoint() const -> bool {
+    return tile_now_ || !tiles_left_.empty();
+}
+
+auto checkpoint_writer::step(
     const world_grid& grid, frame_budget& budget, float32 dt
 ) -> void {
-    static constexpr float32 own_ms = 0.1F;
-    const auto started              = std::chrono::steady_clock::now();
-    clock_ += std::max(dt, 0.0F);
+    const auto started = std::chrono::steady_clock::now();
+    waited_ += std::max(dt, 0.0F);
     release_finished_();
-    {
-        budget_slice slice{budget, own_ms};
-        const float32 round = std::max(quiet_seconds_ * scan_share, shortest_round);
-        scan_credit_        = std::min(
-            scan_credit_ + (static_cast<float32>(order_.size()) * std::max(dt, 0.0F) / round),
-            static_cast<float32>(chunks_per_scan)
-        );
-        const auto allowed = static_cast<uint32>(scan_credit_);
-        uint32 visited     = 0;
-        while (!order_.empty() && visited < order_.size() && visited < allowed &&
-               !slice.exhausted()) {
-            cursor_ %= order_.size();
-            const vec3i chunk = order_[cursor_++];
-            if (grid.has_chunk(chunk)) {
-                check_chunk_(grid, chunk, false);
-            }
-            ++visited;
-            slice.done_one();
-        }
-        scan_credit_ -= static_cast<float32>(visited);
+    if (!in_checkpoint() && waited_ >= interval_) {
+        begin_checkpoint_();
     }
-    submit_pending_();
+    if (in_checkpoint()) {
+        budget_slice slice{budget, step_ms};
+        visit_tiles_(grid, slice);
+    }
+    submit_ready_();
     note_frame_(started, true);
 }
 
-auto chunk_saver::note_frame_(
+auto checkpoint_writer::note_frame_(
     std::chrono::steady_clock::time_point started, bool fresh
 ) -> void {
     const float32 spent =
@@ -263,50 +311,54 @@ auto chunk_saver::note_frame_(
     stats_.max_frame_ms  = std::max(stats_.max_frame_ms, stats_.last_frame_ms);
 }
 
-auto chunk_saver::flush_chunk(
+auto checkpoint_writer::flush_chunk(
     const world_grid& grid, vec3i chunk
 ) -> void {
     const auto started = std::chrono::steady_clock::now();
-    if (tracked_.contains(chunk) && grid.has_chunk(chunk)) {
-        check_chunk_(grid, chunk, true);
-    }
+    static_cast<void>(check_chunk_(grid, chunk));
+    mark_ready_(tile_of_chunk(chunk));
     forget(chunk);
     note_frame_(started, false);
 }
 
-auto chunk_saver::flush_all(
+auto checkpoint_writer::flush_all(
     const world_grid& grid
 ) -> void {
-    for (const vec3i chunk : order_) {
-        if (grid.has_chunk(chunk)) {
-            check_chunk_(grid, chunk, true);
+    tiles_left_.clear();
+    slots_left_.clear();
+    tile_now_.reset();
+    waited_ = 0.0F;
+    for (const auto& [tile, marks] : tracked_) {
+        for (const uint16 slot : marks | std::views::keys | std::ranges::to<std::vector>()) {
+            static_cast<void>(check_chunk_(grid, chunk_of_slot(tile, slot)));
         }
+        mark_ready_(tile);
     }
-    submit_pending_();
+    for (auto& waiting : pending_ | std::views::values) {
+        waiting.ready = true;
+    }
+    submit_ready_();
 }
 
-auto chunk_saver::wait() -> void {
+auto checkpoint_writer::wait() -> void {
     jobs_.wait();
     release_finished_();
 }
 
-auto chunk_saver::stats() const -> chunk_saver_stats {
-    chunk_saver_stats copy;
+auto checkpoint_writer::stats() const -> checkpoint_stats {
+    checkpoint_stats copy;
     {
         const std::scoped_lock lock{stats_mutex_};
         copy = stats_;
     }
-    copy.queued  = queued_.load(std::memory_order_relaxed);
-    copy.tracked = static_cast<uint32>(order_.size());
-    uint32 dirty = 0;
-    for (const auto& [chunk, entry] : tracked_) {
-        dirty += entry.stored != entry.seen ? 1U : 0U;
+    copy.queued = queued_.load(std::memory_order_relaxed);
+    for (const auto& marks : tracked_ | std::views::values) {
+        copy.tracked += static_cast<uint32>(marks.size());
     }
-    copy.dirty = dirty;
     return copy;
 }
 
-auto chunk_saver::write_(
+auto checkpoint_writer::write_(
     tile_job& job
 ) -> void {
     const auto started = std::chrono::steady_clock::now();

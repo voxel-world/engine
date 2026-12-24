@@ -120,7 +120,7 @@ auto world_grid_system::unbind_fixture_host_(
 }
 
 auto world_grid_system::set_saver(
-    std::unique_ptr<chunk_saver> saver
+    std::unique_ptr<checkpoint_writer> saver
 ) -> void {
     save_all();
     saver_ = std::move(saver);
@@ -143,11 +143,11 @@ auto world_grid_system::wire_saver_() -> void {
     }
 }
 
-auto world_grid_system::saver() -> chunk_saver* {
+auto world_grid_system::saver() -> checkpoint_writer* {
     return saver_.get();
 }
 
-auto world_grid_system::saver() const -> const chunk_saver* {
+auto world_grid_system::saver() const -> const checkpoint_writer* {
     return saver_.get();
 }
 
@@ -351,7 +351,7 @@ auto world_grid_system::update(
     adopt_bared_(layer);
     settle_retired_(layer);
     if (saver_) {
-        saver_->scan(*layer.grid, world_->resource<frame_budget>(), dt);
+        saver_->step(*layer.grid, world_->resource<frame_budget>(), dt);
     }
     restore_boundaries_();
     stats_.light_ms += measure_ms([&] {

@@ -325,7 +325,7 @@ public:
         gs.set_generator(
             std::make_unique<generation_queue>(store_, std::move(generator), jobs, grid_units)
         );
-        gs.set_saver(std::make_unique<chunk_saver>(store_, jobs));
+        gs.set_saver(std::make_unique<checkpoint_writer>(store_, jobs));
         viewer_ =
             world_.create().with<transform_component>().with<world_view_component>().get_entity();
         world_.edit<world_view_component>(viewer_).shells = {

@@ -220,6 +220,9 @@ private:
     float32 ring_radius_chunks_    = 4.0f;
     float32 ring_voxels_per_frame_ = 2.0f;
     float32 quit_after_seconds_    = 0.0f;
+    float32 dig_every_seconds_     = 0.0f;
+    float32 since_dig_             = 0.0f;
+    float32 checkpoint_seconds_    = ecs::checkpoint_writer::default_interval_seconds;
     float32 run_seconds_           = 0.0f;
 
     pipeline_probe pipeline_;

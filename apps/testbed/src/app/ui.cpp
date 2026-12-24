@@ -261,9 +261,9 @@ auto testbed_app::storage_ui_() -> void {
             saved.max_write_ms
         );
         ImGui::Text(
-            "chunks saved %llu, dirty %u, queued %u, failures %llu",
+            "chunks saved %llu, in the last checkpoint %u, queued %u, failures %llu",
             static_cast<unsigned long long>(saved.chunks_saved),
-            saved.dirty,
+            saved.captured,
             saved.queued,
             static_cast<unsigned long long>(saved.failures)
         );

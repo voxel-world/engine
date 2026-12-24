@@ -103,7 +103,7 @@ target_sources(vw_world
             src/generation/world_levels.cppm
             src/generation/generation_queue.cppm
             src/storage/column_reader.cppm
-            src/storage/chunk_saver.cppm
+            src/storage/checkpoint_writer.cppm
             src/storage/fixtures.cppm
             src/storage/storage.cppm
             src/grid/grid.cppm
@@ -136,7 +136,7 @@ target_sources(vw_world
         src/storage/column_reader.cpp
         src/generation/world_levels.cpp
         src/generation/generation_queue.cpp
-        src/storage/chunk_saver.cpp
+        src/storage/checkpoint_writer.cpp
         src/storage/fixtures.cpp
         src/world.cpp
         src/ecs/entity.cpp

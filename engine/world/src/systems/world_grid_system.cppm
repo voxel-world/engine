@@ -87,9 +87,9 @@ public:
 
     auto set_grid(std::unique_ptr<world_grid> grid) -> void;
     auto set_generator(std::unique_ptr<generation_queue> generator) -> void;
-    auto set_saver(std::unique_ptr<chunk_saver> saver) -> void;
-    [[nodiscard]] auto saver() -> chunk_saver*;
-    [[nodiscard]] auto saver() const -> const chunk_saver*;
+    auto set_saver(std::unique_ptr<checkpoint_writer> saver) -> void;
+    [[nodiscard]] auto saver() -> checkpoint_writer*;
+    [[nodiscard]] auto saver() const -> const checkpoint_writer*;
     auto save_all() -> void;
 
     [[nodiscard]] auto fixture_kinds() -> ::vw::ecs::fixture_kinds& {
@@ -283,7 +283,7 @@ private:
     std::vector<residency_viewer> viewers_;
     light_settings light_settings_;
     residency_status status_;
-    std::unique_ptr<chunk_saver> saver_;
+    std::unique_ptr<checkpoint_writer> saver_;
     ::vw::ecs::fixture_kinds fixture_kinds_;
     fixture_state_codecs fixture_codecs_;
     std::unordered_map<vec3i, std::vector<entity>> stored_fixtures_;

@@ -231,7 +231,7 @@ TEST_CASE(
     settled_grid streamed{w, jobs};
     auto& gs     = w.system<world_grid_system>();
     auto& models = w.system<model_system>();
-    gs.set_saver(std::make_unique<chunk_saver>(gs.generator()->store(), jobs));
+    gs.set_saver(std::make_unique<checkpoint_writer>(gs.generator()->store(), jobs));
     auto& grid        = *gs.grid();
     const auto levels = grid.column_levels({0, 0});
     REQUIRE_FALSE(levels.empty());
@@ -339,7 +339,7 @@ TEST_CASE(
     world w;
     settled_grid streamed{w, jobs};
     auto& gs = w.system<world_grid_system>();
-    gs.set_saver(std::make_unique<chunk_saver>(gs.generator()->store(), jobs));
+    gs.set_saver(std::make_unique<checkpoint_writer>(gs.generator()->store(), jobs));
     auto& grid        = *gs.grid();
     const auto levels = grid.column_levels({0, 0});
     REQUIRE_FALSE(levels.empty());

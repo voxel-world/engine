@@ -203,7 +203,7 @@ auto setup_world_grid(
     game::register_chest_state(gs.fixture_codecs());
     gs.set_grid(std::make_unique<ecs::world_grid>(world, params.world_units_per_voxel));
     gs.set_generator(std::move(tiles));
-    gs.set_saver(std::make_unique<ecs::chunk_saver>(store, executor));
+    gs.set_saver(std::make_unique<ecs::checkpoint_writer>(store, executor));
 
     const auto chunk_units = static_cast<float32>(ecs::chunk::size * params.world_units_per_voxel);
 

@@ -29,6 +29,10 @@ testbed_app::testbed_app(
     , ring_radius_chunks_{args.real("--ring-radius", 4.0f)}
     , ring_voxels_per_frame_{args.real("--ring-speed", 2.0f)}
     , quit_after_seconds_{args.real("--quit-after", 0.0f)}
+    , dig_every_seconds_{args.real("--dig-every", 0.0f)}
+    , checkpoint_seconds_{args.real(
+          "--checkpoint-seconds", ecs::checkpoint_writer::default_interval_seconds
+      )}
     , pipeline_{args.flag("--pipeline-stats") || args.text("--occlusion") == "check"}
     , streaming_{args.flag("--streaming-stats")} {
     if (const auto shot = args.text("--shot")) {
@@ -316,6 +320,14 @@ auto testbed_app::render(
         scene_->on_world_ready();
     }
 
+    if (world_ready_ && dig_every_seconds_ > 0.0f) {
+        since_dig_ += delta_time;
+        if (since_dig_ >= dig_every_seconds_) {
+            since_dig_ = 0.0f;
+            dig_pit_();
+        }
+    }
+
     scene_->tick(delta_time);
     pipeline_.collect(get_engine().get_renderer(), !benching_ || bench_ready_);
     streaming_.collect(
@@ -435,6 +447,17 @@ auto testbed_app::collect_report(
         .value("visible_half_height", static_cast<int64>(shells_.visible.half_height))
         .value("far_tiles", static_cast<int64>(shells_.far_tiles))
         .value("lod_distance", lod_distance_);
+    if (const auto* saver = world().system<ecs::world_grid_system>().saver()) {
+        const auto saved = saver->stats();
+        out.section("world writes")
+            .value("checkpoints", saved.checkpoints)
+            .value("chunks_tracked", static_cast<uint64>(saved.tracked))
+            .value("chunks_saved", saved.chunks_saved)
+            .value("tiles_written", saved.tiles_written)
+            .value("failures", saved.failures)
+            .value("longest_frame_ms", static_cast<float64>(saved.max_frame_ms))
+            .value("longest_write_ms", static_cast<float64>(saved.max_write_ms));
+    }
     const auto& camera  = get_engine().get_camera();
     const auto position = camera.get_position();
     const auto hint     = aimed_(scene_->default_camera());

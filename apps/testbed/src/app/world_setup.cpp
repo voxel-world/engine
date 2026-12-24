@@ -99,7 +99,9 @@ auto testbed_app::install_terrain_(
     world_grid_ = grid.get();
     gs.set_grid(std::move(grid));
     gs.set_generator(std::move(tiles));
-    gs.set_saver(std::make_unique<ecs::chunk_saver>(store_, *executor_));
+    auto writer = std::make_unique<ecs::checkpoint_writer>(store_, *executor_);
+    writer->set_interval(checkpoint_seconds_);
+    gs.set_saver(std::move(writer));
 
     const auto chunk_units =
         static_cast<float32>(ecs::chunk::size * generator_params_.world_units_per_voxel);
