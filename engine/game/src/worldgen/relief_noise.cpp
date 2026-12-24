@@ -60,9 +60,10 @@ auto relief_noise::region_field_of(
         }
         slot = held;
     }
-    std::call_once(slot->built, [&] {
+    const std::scoped_lock lock{slot->mutex};
+    if (!slot->field) {
         slot->field = std::make_shared<const region_field>(regions_.field(tile));
-    });
+    }
     return slot->field;
 }
 

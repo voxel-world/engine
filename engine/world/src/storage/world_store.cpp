@@ -367,7 +367,7 @@ auto world_store::open_on_disk(
     }
     for (const std::string_view name : {world_tiles_folder, world_plans_folder}) {
         const auto folder = root / std::filesystem::path{name};
-        if (const auto present = fs::exists(folder); present && !*present) {
+        if (const auto found = fs::exists(folder); found && !*found) {
             if (!fs::create_directory(folder)) {
                 return std::unexpected(store_error::io);
             }

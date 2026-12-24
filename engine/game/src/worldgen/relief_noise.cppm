@@ -78,7 +78,7 @@ private:
     region_layout regions_;
 
     struct region_field_slot {
-        std::once_flag built;
+        std::mutex mutex;
         std::shared_ptr<const region_field> field;
     };
     static constexpr std::size_t kept_region_fields = 64;
