@@ -1,9 +1,10 @@
-module vw.world;
+module vw.game.worldgen;
 
 import std;
 import vw.core;
+import vw.world;
 
-namespace vw::ecs {
+namespace vw::game {
 
 namespace {
 
@@ -114,7 +115,7 @@ auto cover_form_at(
     }
 
     const auto height_class = static_cast<uint8>(std::min<int32>(
-        grass_height_classes - 1, static_cast<int32>(*lushness * grass_height_classes)
+        ecs::grass_height_classes - 1, static_cast<int32>(*lushness * ecs::grass_height_classes)
     ));
 
     if (column_unit(column.x, column.z, 0x666C6F776572ULL) <
@@ -122,15 +123,16 @@ auto cover_form_at(
         const float64 bed_x = std::floor(column.x / flower_bed_cells);
         const float64 bed_z = std::floor(column.z / flower_bed_cells);
         const auto color =
-            static_cast<uint8>(column_hash(bed_x, bed_z, 0x636F6C6FULL) % flower_colors);
-        const auto bunch =
-            static_cast<uint8>(column_hash(column.x, column.z, 0x62756E63ULL) % flower_bunch_count);
-        return flower_form_of(color, bunch);
+            static_cast<uint8>(column_hash(bed_x, bed_z, 0x636F6C6FULL) % ecs::flower_colors);
+        const auto bunch = static_cast<uint8>(
+            column_hash(column.x, column.z, 0x62756E63ULL) % ecs::flower_bunch_count
+        );
+        return ecs::flower_form_of(color, bunch);
     }
 
     const auto layout =
-        static_cast<uint8>(column_hash(column.x, column.z, 0x666F726DULL) % grass_layouts);
-    return grass_form_of(height_class, layout);
+        static_cast<uint8>(column_hash(column.x, column.z, 0x666F726DULL) % ecs::grass_layouts);
+    return ecs::grass_form_of(height_class, layout);
 }
 
 auto lend_tones(
@@ -150,4 +152,4 @@ auto default_biomes() -> std::vector<terrain_biome> {
     return {plains_biome{}, hills_biome{}};
 }
 
-}  // namespace vw::ecs
+}  // namespace vw::game

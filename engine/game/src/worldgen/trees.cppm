@@ -1,12 +1,13 @@
-export module vw.world:flora.trees;
-import :terrain.biomes;
+export module vw.game.worldgen:trees;
+import :biomes;
 
 import std;
 
 import vw.core;
 import vw.world.content;
+import vw.world;
 
-export namespace vw::ecs {
+export namespace vw::game {
 
 inline constexpr int32 tree_root_depth = 2;
 
@@ -26,4 +27,4 @@ struct plant_shape {
     const tree_species& species, uint64 seed, uint8 quarter_turns, voxel bark, voxel leaves
 ) -> plant_shape;
 
-}  // namespace vw::ecs
+}  // namespace vw::game

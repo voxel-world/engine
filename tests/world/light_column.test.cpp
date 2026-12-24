@@ -5,9 +5,11 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 
 using namespace vw;
 using namespace vw::ecs;
+using namespace vw::game;
 
 namespace {
 

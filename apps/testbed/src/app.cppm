@@ -6,6 +6,7 @@ import vw.core;
 import vw.gfx.window;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 import vw.gfx;
 
 import :args;
@@ -91,15 +92,15 @@ public:
         return *world_grid_;
     }
 
-    [[nodiscard]] auto terrain() const -> ecs::perlin_terrain_generator& {
+    [[nodiscard]] auto terrain() const -> game::perlin_terrain_generator& {
         return *generator_;
     }
 
-    [[nodiscard]] auto terrain_params() const -> const ecs::perlin_terrain_generator::params& {
+    [[nodiscard]] auto terrain_params() const -> const game::perlin_terrain_generator::params& {
         return generator_params_;
     }
 
-    auto rebuild_terrain(ecs::perlin_terrain_generator::params params) -> void;
+    auto rebuild_terrain(game::perlin_terrain_generator::params params) -> void;
 
     [[nodiscard]] auto world_units_per_voxel() const -> int32 {
         return generator_params_.world_units_per_voxel;
@@ -140,7 +141,7 @@ public:
 
 private:
     auto setup_world_grid() -> void;
-    auto install_terrain_(ecs::perlin_terrain_generator::params params) -> void;
+    auto install_terrain_(game::perlin_terrain_generator::params params) -> void;
     [[nodiscard]] auto open_store_() -> std::shared_ptr<::vw::content::world_store>;
     auto dig_pit_() -> void;
     auto build_tower_() -> void;
@@ -172,11 +173,11 @@ private:
 
     task_executor* executor_;
     std::unique_ptr<gfx::free_camera_controller> camera_controller_;
-    ecs::world_grid* world_grid_              = nullptr;
-    ecs::entity viewer_                       = ecs::invalid_entity;
-    ecs::perlin_terrain_generator* generator_ = nullptr;
-    ecs::perlin_terrain_generator::params generator_params_;
-    std::unique_ptr<ecs::perlin_terrain_generator> reference_terrain_;
+    ecs::world_grid* world_grid_               = nullptr;
+    ecs::entity viewer_                        = ecs::invalid_entity;
+    game::perlin_terrain_generator* generator_ = nullptr;
+    game::perlin_terrain_generator::params generator_params_;
+    std::unique_ptr<game::perlin_terrain_generator> reference_terrain_;
     std::shared_ptr<::vw::content::world_store> store_;
     std::optional<std::filesystem::path> world_dir_;
     bool no_generator_ = false;

@@ -1,9 +1,10 @@
-module vw.world;
+module vw.game.worldgen;
 
 import std;
 import vw.core;
+import vw.world;
 
-namespace vw::ecs {
+namespace vw::game {
 
 namespace {
 
@@ -455,4 +456,4 @@ auto save_terrain_settings(
     return {};
 }
 
-}  // namespace vw::ecs
+}  // namespace vw::game

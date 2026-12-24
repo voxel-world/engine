@@ -1,10 +1,11 @@
-module vw.world;
+module vw.game.worldgen;
 
 import std;
 import vw.core;
 import vw.world.content;
+import vw.world;
 
-namespace vw::ecs {
+namespace vw::game {
 
 namespace {
 
@@ -289,4 +290,4 @@ auto perlin_terrain_generator::plant_chunk_(
     }
 }
 
-}  // namespace vw::ecs
+}  // namespace vw::game

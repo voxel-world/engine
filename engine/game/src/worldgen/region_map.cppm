@@ -1,12 +1,13 @@
-export module vw.world:terrain.regions;
-import :terrain.noise;
+export module vw.game.worldgen:regions;
+import :noise;
 
 import std;
 
 import vw.core;
 import vw.world.content;
+import vw.world;
 
-export namespace vw::ecs {
+export namespace vw::game {
 
 struct region_sample {
     vec2i cell{};
@@ -115,4 +116,4 @@ private:
     region_registry registry_;
 };
 
-}  // namespace vw::ecs
+}  // namespace vw::game

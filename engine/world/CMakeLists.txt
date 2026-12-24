@@ -96,12 +96,6 @@ target_sources(vw_world
             src/storage/chunk_saver.cppm
             src/storage/fixtures.cppm
             src/storage/storage.cppm
-            src/grid/terrain_palette.cppm
-            src/grid/perlin_noise.cppm
-            src/grid/terrain_biomes.cppm
-            src/grid/region_map.cppm
-            src/grid/perlin_terrain_generator.cppm
-            src/grid/terrain_settings.cppm
             src/grid/grid.cppm
             src/grid/coord_map.cppm
             src/grid/chunk_storage.cppm
@@ -109,7 +103,6 @@ target_sources(vw_world
             src/grid/cell.cppm
             src/grid/placement.cppm
             src/flora/grass_tuft.cppm
-            src/flora/trees.cppm
             src/grid/chunk.cppm
             src/grid/world_grid.cppm
             src/grid/grid_voxels.cppm
@@ -158,13 +151,6 @@ target_sources(vw_world
         src/scene/scene_serial.cpp
         src/light/light_column.cpp
         src/light/light_bake.cpp
-        src/grid/terrain.cpp
-        src/grid/plants_gen.cpp
-        src/grid/region_map.cpp
-        src/grid/terrain_biomes.cpp
-        src/grid/biome_plains.cpp
-        src/grid/biome_hills.cpp
-        src/grid/terrain_settings.cpp
         src/grid/chunk.cpp
         src/grid/world_grid.cpp
         src/grid/world_grid_edit.cpp
@@ -172,7 +158,6 @@ target_sources(vw_world
         src/grid/placement.cpp
         src/grid/grid_voxels.cpp
         src/flora/grass_tuft.cpp
-        src/flora/trees.cpp
         src/systems/animation_fsm_system.cpp
         src/residency/shells.cpp
         src/residency/dormancy.cpp

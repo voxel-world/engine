@@ -4,11 +4,13 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 import vw.testing;
 import vw.testing.scratch;
 
 using namespace vw;
 using namespace vw::ecs;
+using namespace vw::game;
 
 namespace {
 

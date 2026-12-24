@@ -3,6 +3,7 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 import vw.gfx;
 
 using namespace vw;
@@ -16,8 +17,8 @@ constexpr std::size_t repeats  = 7;
 
 struct terrain_world final {
     ecs::world world;
-    ecs::perlin_terrain_generator generator{ecs::perlin_terrain_generator::params{}};
-    ecs::world_grid grid{world, ecs::perlin_terrain_generator::params{}.world_units_per_voxel};
+    game::perlin_terrain_generator generator{game::perlin_terrain_generator::params{}};
+    ecs::world_grid grid{world, game::perlin_terrain_generator::params{}.world_units_per_voxel};
 
     terrain_world() {
         for (int32 cx = -columns_across / 2; cx < columns_across / 2; ++cx) {

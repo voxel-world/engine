@@ -1,10 +1,11 @@
-module vw.world;
+module vw.game.worldgen;
 
 import std;
 import vw.core;
 import vw.world.content;
+import vw.world;
 
-namespace vw::ecs {
+namespace vw::game {
 
 namespace {
 
@@ -156,7 +157,7 @@ auto perlin_terrain_generator::cave_openness_at(
 
 auto perlin_terrain_generator::carve_caves_(
     ::vw::content::model_draft& voxels,
-    terrain_context& ctx,
+    ecs::terrain_context& ctx,
     int32 chunk_y,
     const column_profile& profile
 ) const -> void {
@@ -521,7 +522,7 @@ auto perlin_terrain_generator::surface_color_at(
 }
 
 auto perlin_terrain_generator::generate(
-    terrain_context& ctx
+    ecs::terrain_context& ctx
 ) -> void {
     constexpr int32 s = 64;
 
@@ -659,7 +660,7 @@ auto perlin_terrain_generator::sample_column_(
 
 // см. docs/architecture/world.md#мировая-сетка
 auto perlin_terrain_generator::cover_of_(
-    const terrain_context&,
+    const ecs::terrain_context&,
     int32 chunk_y,
     const column_profile& profile,
     const ::vw::content::model_draft& voxels,
@@ -699,7 +700,7 @@ auto perlin_terrain_generator::cover_of_(
 }
 
 auto perlin_terrain_generator::generate_chunk(
-    terrain_context& ctx,
+    ecs::terrain_context& ctx,
     int32 chunk_y,
     const column_profile& profile,
     std::span<const placed_plant> plants,
@@ -790,4 +791,4 @@ auto perlin_terrain_generator::generate_chunk(
     ctx.chunks.push_back({coord, std::move(voxels), std::move(cover)});
 }
 
-}  // namespace vw::ecs
+}  // namespace vw::game

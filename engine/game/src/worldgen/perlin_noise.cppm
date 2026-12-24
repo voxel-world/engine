@@ -1,11 +1,12 @@
-export module vw.world:terrain.noise;
+export module vw.game.worldgen:noise;
 
 import std;
 
 import vw.core;
 import vw.world.content;
+import vw.world;
 
-export namespace vw::ecs {
+export namespace vw::game {
 
 class perlin_noise {
 public:
@@ -156,4 +157,4 @@ private:
     std::array<int32, 512> perm_{};
 };
 
-}  // namespace vw::ecs
+}  // namespace vw::game

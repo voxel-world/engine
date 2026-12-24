@@ -21,6 +21,4 @@ if(VW_BUILD_GFX)
     add_subdirectory(gfx)
 endif()
 
-if(VW_BUILD_GAME)
-    add_subdirectory(game)
-endif()
+add_subdirectory(game)

@@ -1,22 +1,22 @@
-export module vw.world:terrain.perlin;
-import :terrain.generator;
-import :terrain.biomes;
-import :terrain.noise;
-import :terrain.regions;
-import :flora.trees;
+export module vw.game.worldgen:perlin;
+import :biomes;
+import :noise;
+import :regions;
+import :trees;
 
 import std;
 
 import vw.core;
 import vw.world.content;
+import vw.world;
 
-export namespace vw::ecs {
+export namespace vw::game {
 
-class perlin_terrain_generator final : public terrain_generator {
+class perlin_terrain_generator final : public ecs::terrain_generator {
 public:
     struct params {
         uint32 seed                 = 42;
-        int32 world_units_per_voxel = default_world_units_per_voxel;
+        int32 world_units_per_voxel = ecs::default_world_units_per_voxel;
 
         int32 world_bottom_y  = ::vw::content::world_chunk_min_y * ::vw::content::stored_chunk_side;
         int32 cave_bottom_y   = -448;
@@ -83,7 +83,7 @@ public:
 
     explicit perlin_terrain_generator(params p);
 
-    auto generate(terrain_context& ctx) -> void override;
+    auto generate(ecs::terrain_context& ctx) -> void override;
 
     [[nodiscard]] auto surface_height_at(int32 wx, int32 wz) const -> std::optional<int32>;
 
@@ -200,7 +200,7 @@ private:
     };
 
     [[nodiscard]] auto cover_of_(
-        const terrain_context& ctx,
+        const ecs::terrain_context& ctx,
         int32 chunk_y,
         const column_profile& profile,
         const ::vw::content::model_draft& voxels,
@@ -208,13 +208,13 @@ private:
     ) const -> ::vw::content::cover_layer;
     auto carve_caves_(
         ::vw::content::model_draft& voxels,
-        terrain_context& ctx,
+        ecs::terrain_context& ctx,
         int32 chunk_y,
         const column_profile& profile
     ) const -> void;
 
     auto generate_chunk(
-        terrain_context& ctx,
+        ecs::terrain_context& ctx,
         int32 chunk_y,
         const column_profile& profile,
         std::span<const placed_plant> plants,
@@ -258,4 +258,4 @@ private:
     uint64 instance_ = 0;
 };
 
-}  // namespace vw::ecs
+}  // namespace vw::game

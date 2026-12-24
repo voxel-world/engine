@@ -1,13 +1,13 @@
-export module vw.world:terrain.biomes;
-import :terrain.noise;
-import :grid.cell;
+export module vw.game.worldgen:biomes;
+import :noise;
 
 import std;
 
 import vw.core;
 import vw.world.content;
+import vw.world;
 
-namespace vw::ecs {
+namespace vw::game {
 
 [[nodiscard]] inline auto smoothstep(
     float64 edge0, float64 edge1, float64 x
@@ -22,9 +22,9 @@ namespace vw::ecs {
     return (n + 1.0) * 0.5;
 }
 
-}  // namespace vw::ecs
+}  // namespace vw::game
 
-export namespace vw::ecs {
+export namespace vw::game {
 
 struct tone_ramp {
     color_span row         = color_ids::green;
@@ -372,4 +372,4 @@ auto visit_biome_fields(
 
 auto lend_tones(const terrain_biome& biome, column_facts& column) -> void;
 
-}  // namespace vw::ecs
+}  // namespace vw::game

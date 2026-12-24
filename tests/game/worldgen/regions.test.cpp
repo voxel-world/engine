@@ -4,9 +4,11 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 
 using namespace vw;
 using namespace vw::ecs;
+using namespace vw::game;
 using ::vw::content::region_cell_voxels;
 using ::vw::content::region_raster_side;
 using ::vw::content::tile_side_voxels;

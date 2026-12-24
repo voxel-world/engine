@@ -8,6 +8,7 @@ import vw.core;
 import vw.gfx.window;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 import vw.game;
 import vw.game.client;
 import vw.gfx;
@@ -180,7 +181,7 @@ auto lay_level_plains(
 ) -> void {
     testing::lay_terrain(
         place.world,
-        std::make_unique<ecs::perlin_terrain_generator>(testing::level_plains()),
+        std::make_unique<game::perlin_terrain_generator>(testing::level_plains()),
         {.units_per_voxel = 8}
     );
 }

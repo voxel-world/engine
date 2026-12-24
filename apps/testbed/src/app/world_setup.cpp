@@ -4,6 +4,7 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 import vw.gfx.window;
 import vw.gfx;
 
@@ -13,7 +14,7 @@ auto testbed_app::setup_world_grid() -> void {
     auto& world = get_engine().get_world();
 
     install_terrain_(
-        ecs::perlin_terrain_generator::params{
+        game::perlin_terrain_generator::params{
             .island = islands_,
         }
     );
@@ -65,18 +66,18 @@ auto testbed_app::apply_quality_(
 }
 
 auto testbed_app::rebuild_terrain(
-    ecs::perlin_terrain_generator::params params
+    game::perlin_terrain_generator::params params
 ) -> void {
     install_terrain_(std::move(params));
 }
 
 auto testbed_app::install_terrain_(
-    ecs::perlin_terrain_generator::params params
+    game::perlin_terrain_generator::params params
 ) -> void {
     auto& world = get_engine().get_world();
 
     generator_params_  = std::move(params);
-    reference_terrain_ = std::make_unique<ecs::perlin_terrain_generator>(generator_params_);
+    reference_terrain_ = std::make_unique<game::perlin_terrain_generator>(generator_params_);
     generator_         = reference_terrain_.get();
     const int32 units  = generator_params_.world_units_per_voxel;
 
@@ -86,7 +87,7 @@ auto testbed_app::install_terrain_(
 
     std::unique_ptr<ecs::terrain_generator> generator;
     if (!no_generator_) {
-        generator = std::make_unique<ecs::perlin_terrain_generator>(generator_params_);
+        generator = std::make_unique<game::perlin_terrain_generator>(generator_params_);
     }
     store_->set_cache_tiles(gfx::preset_of(quality_).store_cache_tiles);
     auto tiles =

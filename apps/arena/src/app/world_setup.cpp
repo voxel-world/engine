@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 import vw.game;
 import vw.gfx.window;
 import vw.gfx;
@@ -33,7 +34,7 @@ auto spot_seed(
 }  // namespace
 
 arena_decorator::arena_decorator(
-    ecs::perlin_terrain_generator::params params, vec2i centre
+    game::perlin_terrain_generator::params params, vec2i centre
 )
     : generator_{params}, centre_{centre}, units_{params.world_units_per_voxel} {}
 
@@ -122,9 +123,9 @@ auto setup_world_grid(
 ) -> world_setup_result {
     constexpr log::log_category lc{"arena"};
 
-    ecs::perlin_terrain_generator::params params{};
+    game::perlin_terrain_generator::params params{};
     if (auto loaded =
-            ecs::load_terrain_settings("assets/data/world_gen.json", world.catalog(), params)) {
+            game::load_terrain_settings("assets/data/world_gen.json", world.catalog(), params)) {
         params = std::move(*loaded);
     } else {
         log::warn(
@@ -132,7 +133,7 @@ auto setup_world_grid(
         );
     }
 
-    auto generator = std::make_unique<ecs::perlin_terrain_generator>(params);
+    auto generator = std::make_unique<game::perlin_terrain_generator>(params);
     auto store     = ::vw::content::world_store::in_memory(
         {.generator = "perlin", .generator_settings = {}},
         ::vw::content::catalog_versions::engine_defaults()

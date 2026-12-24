@@ -1,9 +1,10 @@
-module vw.world;
+module vw.game.worldgen;
 
 import std;
 import vw.core;
+import vw.world;
 
-namespace vw::ecs {
+namespace vw::game {
 
 namespace {
 
@@ -300,4 +301,4 @@ auto grow_tree(
     return shape.harvest(root, quarter_turns);
 }
 
-}  // namespace vw::ecs
+}  // namespace vw::game

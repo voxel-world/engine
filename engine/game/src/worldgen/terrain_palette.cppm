@@ -1,11 +1,12 @@
-export module vw.world:terrain.palette;
+export module vw.game.worldgen:palette;
 
 import std;
 
 import vw.core;
 import vw.world.content;
+import vw.world;
 
-export namespace vw::ecs::terrain {
+export namespace vw::game::terrain {
 
 inline constexpr auto grass      = color_span{color_ids::green[4].value, 5};
 inline constexpr auto grass_dark = color_span{color_ids::green[0].value, 5};
@@ -30,4 +31,4 @@ inline constexpr auto crystal = voxel{color_ids::blue[8], material_ids::glow};
 inline constexpr auto magma   = voxel{color_ids::red[8], material_ids::lamp};
 inline constexpr auto lava    = voxel{color_ids::red[8], material_ids::lava};
 
-}  // namespace vw::ecs::terrain
+}  // namespace vw::game::terrain

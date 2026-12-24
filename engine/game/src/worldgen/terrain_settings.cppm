@@ -1,13 +1,14 @@
-export module vw.world:terrain.settings;
-import :terrain.perlin;
-import :terrain.biomes;
+export module vw.game.worldgen:settings;
+import :perlin;
+import :biomes;
 
 import std;
 
 import vw.core;
 import vw.world.content;
+import vw.world;
 
-export namespace vw::ecs {
+export namespace vw::game {
 
 using terrain_params = perlin_terrain_generator::params;
 
@@ -39,4 +40,4 @@ struct terrain_number_slot {
     const std::filesystem::path& file, const terrain_params& params, const voxel_catalog& voxels
 ) -> std::expected<void, std::string>;
 
-}  // namespace vw::ecs
+}  // namespace vw::game

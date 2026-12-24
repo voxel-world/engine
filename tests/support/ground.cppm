@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.world;
+import vw.game.worldgen;
 
 export namespace vw::testing {
 
@@ -22,7 +23,7 @@ struct terrain_ground {
     int32 view_distance   = 2;
 };
 
-[[nodiscard]] auto level_plains() -> ecs::perlin_terrain_generator::params;
+[[nodiscard]] auto level_plains() -> game::perlin_terrain_generator::params;
 
 auto lay_ground(ecs::world& w, const flat_ground& ground = {}) -> ecs::world_grid&;
 

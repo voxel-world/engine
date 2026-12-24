@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.world;
+import vw.game.worldgen;
 import vw.gfx;
 
 export namespace vw::testbed {
@@ -42,7 +43,7 @@ public:
         const gfx::renderer& renderer,
         ecs::world& world,
         const gfx::camera& camera,
-        const ecs::perlin_terrain_generator& terrain,
+        const game::perlin_terrain_generator& terrain,
         uint32 view_distance,
         bool waiting,
         bool measuring
@@ -68,7 +69,7 @@ private:
         const ecs::world_grid& grid,
         const ecs::residency_planner& planner,
         const gfx::camera& camera,
-        const ecs::perlin_terrain_generator& terrain,
+        const game::perlin_terrain_generator& terrain,
         uint32 view_distance
     ) -> streaming_holes;
 

@@ -1,9 +1,10 @@
-module vw.world;
+module vw.game.worldgen;
 
 import std;
 import vw.core;
+import vw.world;
 
-namespace vw::ecs {
+namespace vw::game {
 
 using ::vw::content::region_cell_voxels;
 using ::vw::content::region_id;
@@ -323,4 +324,4 @@ auto region_layout::field(
     return field;
 }
 
-}  // namespace vw::ecs
+}  // namespace vw::game

@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 
 namespace vw::testing {
 
@@ -99,11 +100,11 @@ auto place_columns(
 
 }  // namespace
 
-auto level_plains() -> ecs::perlin_terrain_generator::params {
-    ecs::perlin_terrain_generator::params terrain{};
+auto level_plains() -> game::perlin_terrain_generator::params {
+    game::perlin_terrain_generator::params terrain{};
     terrain.world_bottom_y = -192;
     terrain.island         = false;
-    ecs::plains_biome level{};
+    game::plains_biome level{};
     level.height   = 0.0F;
     terrain.biomes = {level};
     return terrain;
