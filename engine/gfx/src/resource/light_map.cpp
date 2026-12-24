@@ -108,8 +108,13 @@ auto sky_level_around(
         const vec3i chunk{voxel.x >> 6, voxel.y >> 6, voxel.z >> 6};
         const auto* placed = grid->find_chunk(chunk);
         if (placed == nullptr) {
-            return grid->absent_voxel(chunk).is_empty() ? std::optional{light_field::max_level} :
-                                                          std::nullopt;
+            if (!grid->absent_voxel(chunk).is_empty()) {
+                return std::nullopt;
+            }
+            const auto* field = grid->sky_of(chunk);
+            return field != nullptr ?
+                field->level_at({voxel.x & 63, voxel.y & 63, voxel.z & 63}) :
+                grid->absent_sky(chunk);
         }
         const auto& volume = placed->get_volume();
         if (volume == nullptr || !volume->is_lit()) {
@@ -336,13 +341,10 @@ auto light_map::refresh_(
     held_kind kind           = held_kind::unknown;
     const light_field* field = nullptr;
     if (grid != nullptr) {
-        if (const auto* placed = grid->find_chunk(chunk); placed != nullptr) {
-            const auto& volume = placed->get_volume();
-            if (volume != nullptr && volume->is_lit()) {
-                field = volume->light();
-                kind  = held_kind::field;
-            }
-        } else if (grid->chunk_known(chunk)) {
+        field = grid->sky_of(chunk);
+        if (field != nullptr) {
+            kind = held_kind::field;
+        } else if (!grid->has_chunk(chunk) && grid->chunk_known(chunk)) {
             kind = grid->absent_sky(chunk) == 0 ? held_kind::dark : held_kind::open;
         }
     }

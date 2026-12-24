@@ -145,7 +145,7 @@ auto testbed_app::try_place_camera() -> void {
     }
 
     for (auto column : {vec2i{0, 0}, vec2i{-1, 0}, vec2i{0, -1}, vec2i{-1, -1}}) {
-        if (!world_grid_->has_column(column)) {
+        if (world_grid_->tops_of(column) == nullptr) {
             return;
         }
     }
@@ -166,6 +166,7 @@ auto testbed_app::try_place_camera() -> void {
     if (!highest) {
         return;
     }
+    highest = ground_.value_or(*highest);
 
     auto scale    = static_cast<float32>(generator_params_.world_units_per_voxel);
     float32 cam_y = static_cast<float32>(*highest + eye_height) * scale;

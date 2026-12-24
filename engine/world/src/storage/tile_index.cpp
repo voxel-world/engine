@@ -8,8 +8,6 @@ namespace vw::content {
 
 namespace {
 
-constexpr uint8 absent_sky = 0xFF;
-
 auto put_catalogs(
     detail::byte_writer& out, std::span<const catalog_entry> catalogs
 ) -> void {
@@ -63,6 +61,7 @@ auto put_columns(
         out.put_u32(column.pages.count);
         out.put_u32(column.bytes);
         out.put_u64(column.checksum);
+        out.put_u32(column.top_bytes);
         out.put_u8(static_cast<uint8>(column.frames.size()));
         out.put_u8(static_cast<uint8>(column.uniform.size()));
         for (const auto& frame : column.frames) {
@@ -75,7 +74,6 @@ auto put_columns(
             out.put_u8(run.value.value.color.value);
             out.put_u8(run.value.value.material.value);
             out.put_u8(run.value.state.bits);
-            out.put_u8(run.value.sky.value_or(absent_sky));
         }
     }
     out.close_section(at);
@@ -89,6 +87,7 @@ auto read_column(
     column.pages.count       = in.u32();
     column.bytes             = in.u32();
     column.checksum          = in.u64();
+    column.top_bytes         = in.u32();
     const uint8 frame_count  = in.u8();
     const uint8 uniform_runs = in.u8();
     level_set taken;
@@ -97,7 +96,7 @@ auto read_column(
         taken.set(level);
         return fresh;
     };
-    uint64 offset = 0;
+    uint64 offset = column.top_bytes;
     for (uint8 i = 0; i < frame_count; ++i) {
         stored_frame frame{.level = read_level(in), .offset = static_cast<uint32>(offset)};
         frame.size = in.u32();
@@ -113,8 +112,6 @@ auto read_column(
         uniform_run run{.low = read_level(in), .high = read_level(in)};
         run.value.value    = voxel{color_id{in.u8()}, material_id{in.u8()}};
         run.value.state    = voxel_state{in.u8()};
-        const uint8 sky    = in.u8();
-        run.value.sky      = sky == absent_sky ? std::nullopt : std::optional{sky};
         const bool ordered = i == 0 || column.uniform.back().high < run.low;
         if (in.failed() || run.low > run.high || !ordered || !inside_world_height(run.high)) {
             return std::nullopt;
@@ -215,14 +212,13 @@ auto tile_index::directory() const -> tile_directory {
             column.set_data(frame.level);
         }
         for (const auto& run : columns[at].uniform) {
-            const bool plain = run.value.state == voxel_state{} && run.value.sky == uint8{0};
+            const bool plain =
+                run.value.state == voxel_state{} && !run.value.value.is_empty();
             for (int32 level = run.low; level <= run.high; ++level) {
-                if (!plain) {
-                    column.set_data(level);
-                } else if (run.value.value.is_empty()) {
-                    column.set_dark(level);
-                } else {
+                if (plain) {
                     column.set_stone(level, run.value.value);
+                } else {
+                    column.set_data(level);
                 }
             }
         }

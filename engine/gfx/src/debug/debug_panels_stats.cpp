@@ -198,9 +198,8 @@ auto debug_window::render_world_panel() -> void {
     );
     const auto memory = system.memory_stats();
     ImGui::Text(
-        "light %.1f MB, cache %.1f MB, %llu stored tiles",
+        "light %.1f MB, %llu stored tiles",
         static_cast<float64>(memory.light_bytes) / (1024.0 * 1024.0),
-        static_cast<float64>(memory.cache_bytes) / (1024.0 * 1024.0),
         static_cast<unsigned long long>(memory.stored_tiles)
     );
 

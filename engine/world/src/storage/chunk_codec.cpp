@@ -143,88 +143,6 @@ auto read_voxels(
     return in.done();
 }
 
-auto put_sky(
-    detail::byte_writer& out, const light_field& sky
-) -> void {
-    const auto at = out.open_section(static_cast<uint32>(chunk_section::sky));
-    if (sky.is_uniform()) {
-        out.put_u8(page_uniform);
-        out.put_u8(sky.uniform_level());
-        out.close_section(at);
-        return;
-    }
-    out.put_u8(page_raw);
-    for (int32 page = 0; page < light_field::page_count; ++page) {
-        const uint16 entry = sky.page_entry(page);
-        if (!light_field::is_mixed(entry)) {
-            out.put_u8(page_uniform);
-            out.put_u8(static_cast<uint8>(entry >> 1));
-            continue;
-        }
-        const auto& cells = sky.mixed_page(entry);
-        page_dictionary<uint8> coded;
-        if (page_dictionary<uint8>::encode(cells, coded)) {
-            out.put_u8(page_coded);
-            out.put_u8(coded.count);
-            out.put_bytes(std::span<const uint8>{coded.values.data(), coded.count});
-            out.put_bytes(coded.codes);
-        } else {
-            out.put_u8(page_raw);
-            out.put_bytes(cells);
-        }
-    }
-    out.close_section(at);
-}
-
-auto read_sky(
-    std::span<const uint8> bytes
-) -> std::optional<light_field> {
-    detail::byte_reader in{bytes};
-    const uint8 layout = in.u8();
-    if (layout == page_uniform) {
-        const uint8 level = in.u8();
-        if (in.failed() || !in.done() || level > light_field::max_level) {
-            return std::nullopt;
-        }
-        return light_field{level};
-    }
-    if (layout != page_raw) {
-        return std::nullopt;
-    }
-    std::vector<uint16> table(light_field::page_count);
-    std::vector<light_field::page_type> pages;
-    channel_buffer<uint8> page;
-    for (int32 index = 0; index < light_field::page_count; ++index) {
-        if (!read_channel(in, page)) {
-            return std::nullopt;
-        }
-        if (page.mode == page_uniform) {
-            if (page.uniform > light_field::max_level) {
-                return std::nullopt;
-            }
-            table[static_cast<std::size_t>(index)] = static_cast<uint16>(page.uniform << 1);
-            continue;
-        }
-        light_field::page_type cells{};
-        if (page.mode == page_coded) {
-            page.coded.expand(cells);
-        } else {
-            cells = page.dense;
-        }
-        if (std::ranges::any_of(cells, [](uint8 level) {
-                return level > light_field::max_level;
-            })) {
-            return std::nullopt;
-        }
-        table[static_cast<std::size_t>(index)] = static_cast<uint16>(1U | (pages.size() << 1));
-        pages.push_back(cells);
-    }
-    if (!in.done()) {
-        return std::nullopt;
-    }
-    return light_field{std::move(table), std::move(pages)};
-}
-
 auto put_cover(
     detail::byte_writer& out, const cover_layer& cover
 ) -> void {
@@ -370,9 +288,6 @@ auto uniform_of(
     if ((source.cover != nullptr && !source.cover->empty()) || !source.fixtures.empty()) {
         return std::nullopt;
     }
-    if (source.sky != nullptr && !source.sky->is_uniform()) {
-        return std::nullopt;
-    }
     std::optional<uniform_chunk> held;
     for (int32 z = 0; z < chunk_pages; ++z) {
         for (int32 y = 0; y < chunk_pages; ++y) {
@@ -385,9 +300,6 @@ auto uniform_of(
                 const uniform_chunk here{
                     .value = voxel{page.colors.uniform, page.materials.uniform},
                     .state = page.states.uniform,
-                    .sky   = source.sky != nullptr ?
-                          std::optional{source.sky->uniform_level()} :
-                          std::nullopt,
                 };
                 if (held && *held != here) {
                     return std::nullopt;
@@ -412,9 +324,6 @@ auto encode_chunk(
     }
     detail::byte_writer out;
     put_voxels(out, source.voxels);
-    if (source.sky != nullptr) {
-        put_sky(out, *source.sky);
-    }
     if (source.cover != nullptr && !source.cover->empty()) {
         put_cover(out, *source.cover);
     }
@@ -457,14 +366,7 @@ auto decode_chunk(
                 }
             }
         }
-        decoded_chunk result{.voxels = std::move(*voxels), .sky = {}, .cover = {}, .fixtures = {}};
-        if (source.uniform.sky) {
-            if (*source.uniform.sky > light_field::max_level) {
-                return std::unexpected(store_error::malformed);
-            }
-            result.sky = light_field{*source.uniform.sky};
-        }
-        return result;
+        return decoded_chunk{.voxels = std::move(*voxels), .cover = {}, .fixtures = {}};
     }
     if (source.kind != stored_chunk_kind::data) {
         return std::unexpected(store_error::malformed);
@@ -473,7 +375,7 @@ auto decode_chunk(
     if (!plain) {
         return std::unexpected(store_error::compression);
     }
-    decoded_chunk result{.voxels = std::move(*voxels), .sky = {}, .cover = {}, .fixtures = {}};
+    decoded_chunk result{.voxels = std::move(*voxels), .cover = {}, .fixtures = {}};
     bool has_voxels = false;
     detail::byte_reader in{*plain};
     while (!in.done()) {
@@ -490,14 +392,6 @@ auto decode_chunk(
                 }
                 has_voxels = true;
                 break;
-            case chunk_section::sky: {
-                auto sky = read_sky(payload);
-                if (!sky) {
-                    return std::unexpected(store_error::malformed);
-                }
-                result.sky = std::move(*sky);
-                break;
-            }
             case chunk_section::cover: {
                 auto cover = read_cover(payload);
                 if (!cover) {

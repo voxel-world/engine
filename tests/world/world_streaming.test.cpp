@@ -42,6 +42,8 @@ auto settle_streaming(
         quiet              = waiting ? 0 : quiet + 1;
         if (waiting && gs.status().tiles_pending > 0) {
             gs.generator()->wait_idle();
+        } else if (waiting) {
+            std::this_thread::sleep_for(std::chrono::microseconds{200});
         }
     }
     return quiet >= 4;
@@ -102,7 +104,7 @@ public:
 
             if (waiting && placed_this_frame_ == 0 && gs.status().tiles_pending > 0) {
                 gs.generator()->wait_idle();
-            } else if (waiting && placed_this_frame_ == 0 && gs.get_stats().reads_pending > 0) {
+            } else if (waiting && placed_this_frame_ == 0) {
                 std::this_thread::sleep_for(std::chrono::microseconds{200});
             }
         }
@@ -295,19 +297,20 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a dark directory record is air without sky and an erased record becomes air", "[world][grid]"
+    "known air takes its sky from the column tops and an erased record becomes air", "[world][grid]"
 ) {
     world w;
     world_grid grid{w, 1};
     vw::content::tile_directory directory;
     auto& column = directory.column_of(*vw::content::chunk_slot({1, 0, 1}));
     column.set_data(0);
-    column.set_dark(3);
     grid.set_tile_directory({0, 0}, directory);
 
     CHECK(grid.chunk_kind({1, 0, 1}) == world_chunk_kind::unknown);
     CHECK(grid.chunk_kind({1, 3, 1}) == world_chunk_kind::air);
+    grid.set_tops({1, 1}, std::make_shared<vw::content::top_map>((4 * chunk::size) - 1));
     CHECK(grid.absent_sky({1, 3, 1}) == 0);
+    grid.set_air_sky({1, 2, 1}, light_field{light_field::max_level});
     CHECK(grid.absent_sky({1, 2, 1}) == light_field::max_level);
     CHECK(grid.absent_sky({1, 4, 1}) == light_field::max_level);
     CHECK(grid.absent_sky({1, -1, 1}) == 0);
@@ -531,7 +534,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a column record keeps runs of rock apart from data and dark air", "[world][grid][stone]"
+    "a column record keeps runs of rock apart from data and air", "[world][grid][stone]"
 ) {
     using vw::content::column_record;
     const voxel grey{color_ids::gray[4]};
@@ -555,10 +558,6 @@ TEST_CASE(
     column.set_stone(-64, pale);
     CHECK(column.stone_at(-64) == pale);
     CHECK(column.stone_at(-63) == grey);
-    column.set_dark(63);
-    column.set_dark(0);
-    CHECK(column.is_dark(63));
-    CHECK_FALSE(column.is_dark(0));
     CHECK(column.data().lowest() == 0);
     CHECK(vw::content::level_set{}.lowest() == std::nullopt);
 }
@@ -943,6 +942,8 @@ TEST_CASE(
         backlog            = std::max(backlog, stats.ready_count + stats.reads_pending);
         if (waiting && gs.status().tiles_pending > 0) {
             gs.generator()->wait_idle();
+        } else if (waiting) {
+            std::this_thread::sleep_for(std::chrono::microseconds{200});
         }
     }
 
@@ -1095,7 +1096,7 @@ TEST_CASE(
     settle_sky(w);
 
     CHECK(sky_at(grid, roof) == 0);
-    CHECK(sky_at(grid, below) == light_field::max_level - ecs::light_column::sky_falloff);
+    CHECK(sky_at(grid, below) == light_field::max_level - ecs::sky_falloff);
 
     grid.set_voxel(roof * grid.world_units_per_voxel(), color_ids::air);
     settle_sky(w);
@@ -1214,38 +1215,4 @@ TEST_CASE(
 
     CHECK(gs.light_settled());
     CHECK(sky_at(grid, roof) == 0);
-}
-
-TEST_CASE(
-    "a relight wave keeps to its budget each tick and still settles", "[world][grid][sky_light]"
-) {
-    task_executor jobs;
-    world w;
-    settled_grid streamed{w, jobs};
-    settle_sky(w);
-
-    auto& gs                                = w.system<world_grid_system>();
-    gs.get_light_settings().voxels_per_tick = 16;
-
-    auto& grid        = *gs.grid();
-    const auto levels = grid.column_levels(vec2i{0, 0});
-    REQUIRE_FALSE(levels.empty());
-    const vec3i roof{32, (levels.back() * 64) + 63, 32};
-
-    grid.set_voxel(roof * grid.world_units_per_voxel(), color_ids::gray[8]);
-
-    int32 ticks = 0;
-    w.update(0.016F);
-    for (; ticks < 4000 && !gs.light_settled(); ++ticks) {
-        CHECK(gs.get_stats().light_relit <= 16);
-        w.update(0.016F);
-    }
-
-    CHECK(ticks > 1);
-    CHECK(gs.light_settled());
-    CHECK(sky_at(grid, roof) == 0);
-    CHECK(
-        sky_at(grid, roof - vec3i{0, 1, 0}) ==
-        light_field::max_level - ecs::light_column::sky_falloff
-    );
 }

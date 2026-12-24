@@ -14,6 +14,11 @@ struct chunk_arrival {
     bool failed = false;
 };
 
+struct tops_arrival {
+    vec2i column{};
+    ::vw::content::top_map_ptr tops{};
+};
+
 struct column_reader_stats {
     uint64 columns_read  = 0;
     uint64 chunks_read   = 0;
@@ -31,6 +36,7 @@ struct column_reader_stats {
 struct column_request {
     vec2i column{};
     ::vw::content::level_set levels{};
+    bool tops = false;
 };
 
 // см. docs/architecture/world.md#резидентность
@@ -48,11 +54,13 @@ public:
     column_reader(column_reader&&)                         = delete;
     auto operator=(column_reader&&) -> column_reader&      = delete;
 
-    auto request(vec2i column, const ::vw::content::level_set& levels) -> uint32;
+    auto request(const column_request& wanted) -> uint32;
     auto wait_idle() -> void;
 
     [[nodiscard]] auto try_pop() -> std::optional<chunk_arrival>;
+    [[nodiscard]] auto try_pop_tops() -> std::optional<tops_arrival>;
     [[nodiscard]] auto is_pending(vec3i chunk) const -> bool;
+    [[nodiscard]] auto tops_pending(vec2i column) const -> bool;
     [[nodiscard]] auto pending_count() const -> uint32;
     [[nodiscard]] auto stats() const -> column_reader_stats;
 
@@ -62,7 +70,7 @@ public:
 
 private:
     auto read_(const column_request& wanted) -> void;
-    auto finish_(std::vector<chunk_arrival> arrivals) -> void;
+    auto finish_(std::vector<chunk_arrival> arrivals, std::optional<tops_arrival> tops) -> void;
 
     struct resume_gate {
         std::mutex mutex;
@@ -73,7 +81,9 @@ private:
     int32 units_;
     mutable std::mutex mutex_;
     std::unordered_set<vec3i> pending_;
+    std::unordered_set<vec2i> pending_tops_;
     std::deque<chunk_arrival> completed_;
+    std::deque<tops_arrival> completed_tops_;
     column_reader_stats stats_;
     std::shared_ptr<resume_gate> gate_ = std::make_shared<resume_gate>();
     task_group<column_request> jobs_;

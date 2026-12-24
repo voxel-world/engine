@@ -246,18 +246,11 @@ public:
         return ~(data_ | stone_);
     }
 
-    [[nodiscard]] auto is_dark(
-        int32 chunk_y
-    ) const -> bool {
-        return dark_.has(chunk_y);
-    }
-
     [[nodiscard]] auto stone_at(int32 chunk_y) const -> voxel;
 
     auto set_data(int32 chunk_y) -> void;
     auto set_data(const level_set& levels) -> void;
     auto set_stone(int32 chunk_y, voxel value) -> void;
-    auto set_dark(int32 chunk_y) -> void;
     auto set_air(int32 chunk_y) -> void;
 
     auto operator==(const column_record&) const -> bool = default;
@@ -265,7 +258,6 @@ public:
 private:
     level_set data_;
     level_set stone_;
-    level_set dark_;
     std::vector<stone_run> runs_;
 };
 
@@ -323,7 +315,6 @@ enum class tile_section : uint32 {
 
 enum class chunk_section : uint32 {
     voxels   = section_tag("VOXL"),
-    sky      = section_tag("SKY_"),
     cover    = section_tag("COVR"),
     fixtures = section_tag("FIXT"),
     liquid   = section_tag("LIQD"),

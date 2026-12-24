@@ -20,7 +20,6 @@ struct terrain_chunk_draft {
     vec3i coord;
     ::vw::content::model_draft voxels;
     ::vw::content::cover_layer cover;
-    std::optional<::vw::content::light_field> sky{};
     std::vector<::vw::content::fixture_record> fixtures{};
 
     [[nodiscard]] auto publish(
@@ -37,9 +36,6 @@ struct terrain_chunk_draft {
         }
         auto volume =
             std::make_shared<::vw::content::chunk_volume>(owner->handle(), std::move(cover));
-        if (sky) {
-            volume->set_light(std::move(*sky));
-        }
         return chunk_data{coord, std::move(volume), std::move(*owner), std::move(fixtures)};
     }
 };

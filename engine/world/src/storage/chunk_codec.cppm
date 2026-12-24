@@ -4,7 +4,6 @@ import std;
 
 import vw.core;
 import :storage.format;
-import :light.field;
 import :grid.cover_layer;
 
 export namespace vw::content {
@@ -17,7 +16,6 @@ enum class stored_chunk_kind : uint8 {
 struct uniform_chunk {
     voxel value{};
     voxel_state state{};
-    std::optional<uint8> sky{};
 
     auto operator==(const uniform_chunk&) const -> bool = default;
 };
@@ -34,7 +32,6 @@ inline constexpr int32 default_chunk_compression = 9;
 
 struct chunk_source {
     model_view voxels{};
-    const light_field* sky   = nullptr;
     const cover_layer* cover = nullptr;
     std::span<const fixture_record> fixtures{};
     int32 compression_level = default_chunk_compression;
@@ -42,7 +39,6 @@ struct chunk_source {
 
 struct decoded_chunk {
     model_draft voxels;
-    std::optional<light_field> sky{};
     cover_layer cover{};
     std::vector<fixture_record> fixtures{};
 };

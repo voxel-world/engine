@@ -409,30 +409,42 @@ auto world_grid::get_surface_voxel_y(
     auto floor_div = [](int32 a, int32 b) -> int32 { return a >= 0 ? a / b : (a - b + 1) / b; };
     int32 cx       = floor_div(voxel_x, s);
     int32 cz       = floor_div(voxel_z, s);
-    vec2i col_coord{cx, cz};
+    const vec2i column{cx, cz};
+    const int32 local_x = ((voxel_x % s) + s) % s;
+    const int32 local_z = ((voxel_z % s) + s) % s;
 
-    const std::vector<int32>* held_levels = column_chunks_.find(col_coord);
-    if (held_levels == nullptr || held_levels->empty()) {
-        return std::nullopt;
-    }
-
-    const auto& y_levels = *held_levels;
-
-    int32 local_x = ((voxel_x % s) + s) % s;
-    int32 local_z = ((voxel_z % s) + s) % s;
-
-    for (auto it = y_levels.rbegin(); it != y_levels.rend(); ++it) {
-        int32 cy = *it;
-        vec3i chunk_coord{cx, cy, cz};
-        const chunk* chunk_it = find_chunk(chunk_coord);
-        if (chunk_it == nullptr) {
+    const auto* record = known_columns_.find(column);
+    const auto levels  = column_levels(column);
+    const auto tops    = tops_of(column);
+    for (int32 cy = ::vw::content::world_chunk_max_y; cy >= ::vw::content::world_chunk_min_y;
+         --cy) {
+        const bool placed = std::ranges::binary_search(levels, cy);
+        if (const chunk* held = placed ? find_chunk({cx, cy, cz}) : nullptr; held != nullptr) {
+            for (int32 local_y = s - 1; local_y >= 0; --local_y) {
+                if (!held->get_color(local_x, local_y, local_z).is_empty()) {
+                    return (cy * s) + local_y;
+                }
+            }
             continue;
         }
-
-        for (int32 local_y = s - 1; local_y >= 0; --local_y) {
-            if (!chunk_it->get_color(local_x, local_y, local_z).is_empty()) {
-                return (cy * s) + local_y;
-            }
+        if (record == nullptr) {
+            continue;
+        }
+        if (!record->stone_at(cy).is_empty()) {
+            return (cy * s) + s - 1;
+        }
+        if (!record->data().has(cy)) {
+            continue;
+        }
+        if (tops == nullptr || tops->unresolved().has(cy)) {
+            return std::nullopt;
+        }
+        const int32 top = tops->at(local_x, local_z);
+        if (top >= (cy + 1) * s) {
+            return std::nullopt;
+        }
+        if (top >= cy * s) {
+            return top;
         }
     }
 
@@ -484,15 +496,83 @@ auto world_grid::absent_sky(
     if (chunk_coord.y < ::vw::content::world_chunk_min_y) {
         return 0;
     }
+    if (const auto held = air_sky_.find(chunk_coord);
+        held != air_sky_.end() && held->second.is_uniform()) {
+        return held->second.uniform_level();
+    }
     const auto* known = known_columns_.find({chunk_coord.x, chunk_coord.z});
     if (known == nullptr) {
         return open_sky;
     }
-    if (known->is_dark(chunk_coord.y) || known->stone().has(chunk_coord.y)) {
+    if (known->stone().has(chunk_coord.y)) {
         return 0;
+    }
+    if (const auto tops = tops_.find({chunk_coord.x, chunk_coord.z}); tops != tops_.end()) {
+        return tops->second->low() >= ((chunk_coord.y + 1) * chunk::size) - 1 ? uint8{0} : open_sky;
     }
     const auto lowest = (known->data() | known->stone()).lowest();
     return lowest && chunk_coord.y < *lowest ? uint8{0} : open_sky;
+}
+
+auto world_grid::sky_of(
+    vec3i chunk_coord
+) const -> const ::vw::content::light_field* {
+    if (const auto* held = find_chunk(chunk_coord)) {
+        return held->get_volume() != nullptr ? held->get_volume()->light() : nullptr;
+    }
+    const auto found = air_sky_.find(chunk_coord);
+    return found != air_sky_.end() ? &found->second : nullptr;
+}
+
+auto world_grid::set_air_sky(
+    vec3i chunk_coord, ::vw::content::light_field field
+) -> void {
+    air_sky_.insert_or_assign(chunk_coord, std::move(field));
+}
+
+auto world_grid::take_air_sky(
+    vec3i chunk_coord
+) -> std::optional<::vw::content::light_field> {
+    auto held = air_sky_.extract(chunk_coord);
+    return held.empty() ? std::nullopt : std::optional{std::move(held.mapped())};
+}
+
+auto world_grid::tops_of(
+    vec2i column
+) const -> ::vw::content::top_map_ptr {
+    const auto found = tops_.find(column);
+    return found != tops_.end() ? found->second : nullptr;
+}
+
+auto world_grid::edit_tops(
+    vec2i column
+) -> ::vw::content::top_map* {
+    const auto found = tops_.find(column);
+    if (found == tops_.end()) {
+        return nullptr;
+    }
+    if (found->second.use_count() > 1) {
+        found->second = std::make_shared<::vw::content::top_map>(*found->second);
+    }
+    return found->second.get();
+}
+
+auto world_grid::set_tops(
+    vec2i column, ::vw::content::top_map_ptr tops
+) -> void {
+    tops_.insert_or_assign(column, std::make_shared<::vw::content::top_map>(*tops));
+}
+
+auto world_grid::drop_tops(
+    vec2i column
+) -> void {
+    tops_.erase(column);
+}
+
+auto world_grid::column_record_of(
+    vec2i column
+) const -> const ::vw::content::column_record* {
+    return known_columns_.find(column);
 }
 
 auto world_grid::forget_record(
@@ -620,7 +700,11 @@ auto world_grid::ensure_chunk(
         return nullptr;
     }
     auto volume = std::make_shared<::vw::content::chunk_volume>(owner->handle());
-    volume->set_light(::vw::content::light_field{absent_sky(chunk_coord)});
+    if (const auto* sky = sky_of(chunk_coord)) {
+        volume->set_light(*sky);
+    } else {
+        volume->set_light(::vw::content::light_field{absent_sky(chunk_coord)});
+    }
     return place_chunk(chunk_coord, std::move(volume), std::move(*owner));
 }
 

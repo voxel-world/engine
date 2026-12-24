@@ -48,7 +48,6 @@ struct terrain_column_draft {
             {.coord    = {coord.x, y, coord.y},
              .voxels   = std::move(*made),
              .cover    = {},
-             .sky      = {},
              .fixtures = {}}
         );
         return &chunks.back();

@@ -53,6 +53,34 @@ auto residency_planner::is_kept(
     });
 }
 
+auto residency_planner::visible_levels(
+    vec2i column
+) const -> ::vw::content::level_set {
+    ::vw::content::level_set levels;
+    for (const auto& viewer : viewers_) {
+        const shell_box& box = viewer.shells.visible;
+        if (std::abs(column.x - viewer.chunk.x) > box.radius ||
+            std::abs(column.y - viewer.chunk.z) > box.radius) {
+            continue;
+        }
+        for (int32 dy = -box.half_height; dy <= box.half_height; ++dy) {
+            levels.set(viewer.chunk.y + dy);
+        }
+    }
+    return levels;
+}
+
+auto residency_planner::keeps_column(
+    vec2i column
+) const -> bool {
+    return std::ranges::any_of(viewers_, [&](const residency_viewer& viewer) {
+        const int32 reach =
+            viewer.shells.visible.radius + residency_apron + viewer.shells.unload_margin;
+        return std::abs(column.x - viewer.chunk.x) <= reach &&
+            std::abs(column.y - viewer.chunk.z) <= reach;
+    });
+}
+
 auto residency_planner::keeps_tile(
     tile_coord tile
 ) const -> bool {

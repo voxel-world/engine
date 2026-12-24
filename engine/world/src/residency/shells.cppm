@@ -72,6 +72,8 @@ public:
     [[nodiscard]] auto is_visible(vec3i chunk) const -> bool;
     [[nodiscard]] auto is_wanted(vec3i chunk) const -> bool;
     [[nodiscard]] auto is_kept(vec3i chunk) const -> bool;
+    [[nodiscard]] auto visible_levels(vec2i column) const -> ::vw::content::level_set;
+    [[nodiscard]] auto keeps_column(vec2i column) const -> bool;
     [[nodiscard]] auto keeps_tile(::vw::content::tile_coord tile) const -> bool;
     [[nodiscard]] auto distance_sq(vec3i chunk) const -> int64;
 

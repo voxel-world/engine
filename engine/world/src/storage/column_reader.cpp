@@ -30,7 +30,6 @@ auto decode_stored_chunk(
         .coord    = chunk,
         .voxels   = std::move(decoded->voxels),
         .cover    = std::move(decoded->cover),
-        .sky      = std::move(decoded->sky),
         .fixtures = std::move(decoded->fixtures),
     }};
 }
@@ -54,23 +53,29 @@ column_reader::~column_reader() {
 }
 
 auto column_reader::request(
-    vec2i column, const ::vw::content::level_set& levels
+    const column_request& wanted
 ) -> uint32 {
-    column_request wanted{.column = column, .levels = {}};
+    column_request fresh{.column = wanted.column, .levels = {}, .tops = false};
     {
         const std::scoped_lock lock{mutex_};
-        levels.for_each([&](int32 level) {
-            if (pending_.insert({column.x, level, column.y}).second) {
-                wanted.levels.set(level);
+        wanted.levels.for_each([&](int32 level) {
+            if (pending_.insert({wanted.column.x, level, wanted.column.y}).second) {
+                fresh.levels.set(level);
             }
         });
+        fresh.tops = wanted.tops && pending_tops_.insert(wanted.column).second;
     }
-    const auto count = static_cast<uint32>(wanted.levels.count());
-    if (count == 0 || jobs_.submit(wanted)) {
+    const auto count = static_cast<uint32>(fresh.levels.count()) + (fresh.tops ? 1U : 0U);
+    if (count == 0 || jobs_.submit(fresh)) {
         return count;
     }
     const std::scoped_lock lock{mutex_};
-    wanted.levels.for_each([&](int32 level) { pending_.erase({column.x, level, column.y}); });
+    fresh.levels.for_each([&](int32 level) {
+        pending_.erase({wanted.column.x, level, wanted.column.y});
+    });
+    if (fresh.tops) {
+        pending_tops_.erase(wanted.column);
+    }
     return 0;
 }
 
@@ -78,10 +83,16 @@ auto column_reader::wait_idle() -> void {
     for (;;) {
         jobs_.wait();
         const std::scoped_lock lock{mutex_};
-        if (pending_.size() == completed_.size()) {
+        if (pending_.size() == completed_.size() &&
+            pending_tops_.size() == completed_tops_.size()) {
             return;
         }
         bool parked = true;
+        for (const vec2i column : pending_tops_) {
+            if (!std::ranges::contains(completed_tops_, column, &tops_arrival::column)) {
+                parked = parked && store_->is_held(::vw::content::tile_of_column(column));
+            }
+        }
         for (const vec3i chunk : pending_) {
             if (std::ranges::none_of(completed_, [&](const chunk_arrival& done) {
                     return done.coord == chunk;
@@ -106,6 +117,24 @@ auto column_reader::try_pop() -> std::optional<chunk_arrival> {
     return arrival;
 }
 
+auto column_reader::try_pop_tops() -> std::optional<tops_arrival> {
+    const std::scoped_lock lock{mutex_};
+    if (completed_tops_.empty()) {
+        return std::nullopt;
+    }
+    auto arrival = std::move(completed_tops_.front());
+    completed_tops_.pop_front();
+    pending_tops_.erase(arrival.column);
+    return arrival;
+}
+
+auto column_reader::tops_pending(
+    vec2i column
+) const -> bool {
+    const std::scoped_lock lock{mutex_};
+    return pending_tops_.contains(column);
+}
+
 auto column_reader::is_pending(
     vec3i chunk
 ) const -> bool {
@@ -115,20 +144,23 @@ auto column_reader::is_pending(
 
 auto column_reader::pending_count() const -> uint32 {
     const std::scoped_lock lock{mutex_};
-    return static_cast<uint32>(pending_.size());
+    return static_cast<uint32>(pending_.size() + pending_tops_.size());
 }
 
 auto column_reader::stats() const -> column_reader_stats {
     const std::scoped_lock lock{mutex_};
     auto copy    = stats_;
-    copy.pending = static_cast<uint32>(pending_.size());
+    copy.pending = static_cast<uint32>(pending_.size() + pending_tops_.size());
     return copy;
 }
 
 auto column_reader::finish_(
-    std::vector<chunk_arrival> arrivals
+    std::vector<chunk_arrival> arrivals, std::optional<tops_arrival> tops
 ) -> void {
     const std::scoped_lock lock{mutex_};
+    if (tops) {
+        completed_tops_.push_back(std::move(*tops));
+    }
     for (auto& arrival : arrivals) {
         if (arrival.failed) {
             ++stats_.failures;
@@ -190,6 +222,25 @@ auto column_reader::read_(
         }
         arrivals.push_back(std::move(arrival));
     });
+    std::optional<tops_arrival> tops;
+    if (wanted.tops) {
+        tops = tops_arrival{.column = wanted.column, .tops = nullptr};
+        if (stored && !*stored) {
+            tops->tops = open_tops();
+        } else if (stored) {
+            if (auto read = (*stored)->tops()) {
+                tops->tops = std::make_shared<const ::vw::content::top_map>(std::move(*read));
+            } else {
+                log::error(
+                    lc_reader,
+                    "tops of column {}.{} are damaged: {}",
+                    wanted.column.x,
+                    wanted.column.y,
+                    ::vw::content::describe(read.error())
+                );
+            }
+        }
+    }
     {
         const std::scoped_lock lock{mutex_};
         ++stats_.columns_read;
@@ -197,7 +248,7 @@ auto column_reader::read_(
             std::chrono::duration<float32, std::micro>(std::chrono::steady_clock::now() - started)
                 .count();
     }
-    finish_(std::move(arrivals));
+    finish_(std::move(arrivals), std::move(tops));
 }
 
 }  // namespace vw::ecs

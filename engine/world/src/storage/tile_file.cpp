@@ -179,6 +179,41 @@ auto column_data::find(
     return std::nullopt;
 }
 
+auto column_data::top_bytes() const -> std::span<const uint8> {
+    return std::span{bytes_}.first(layout_.top_bytes);
+}
+
+auto column_data::tops() const -> std::expected<top_map, store_error> {
+    if (layout_.top_bytes != 0) {
+        return decode_top_map(top_bytes());
+    }
+    auto levels = layout_.levels();
+    top_map tops;
+    auto voxels = std::make_unique<voxel_occupancy>();
+    for (int32 level = world_chunk_max_y; level >= world_chunk_min_y && !tops.is_closed();
+         --level) {
+        if (!levels.has(level)) {
+            continue;
+        }
+        const auto held = find(level);
+        if (held->kind == stored_chunk_kind::uniform) {
+            if (!held->uniform.value.is_empty()) {
+                tops.cover_all(level);
+            }
+            continue;
+        }
+        const auto decoded = decode_chunk(*held, 1);
+        if (!decoded) {
+            return std::unexpected(decoded.error());
+        }
+        voxels->clear();
+        if (build_x_rows(decoded->voxels.read(), *voxels)) {
+            tops.cover(level, *voxels);
+        }
+    }
+    return tops;
+}
+
 auto tile_change::put(
     uint16 slot, encoded_chunk chunk
 ) -> void {
@@ -189,6 +224,14 @@ auto tile_change::erase(
     uint16 slot
 ) -> void {
     chunks_.insert_or_assign(slot, std::nullopt);
+}
+
+auto tile_change::put_tops(
+    int32 lx, int32 lz, std::vector<uint8> encoded
+) -> void {
+    tops_.insert_or_assign(
+        static_cast<std::size_t>((lz * tile_chunks) + lx), std::move(encoded)
+    );
 }
 
 auto tile_change::set_regions(
@@ -350,7 +393,8 @@ auto tile_file::commit(
         auto changed = change.chunks_ | std::views::filter([&](const auto& entry) {
                            return entry.first % next.columns.size() == at;
                        });
-        if (changed.empty()) {
+        const auto fresh_tops = change.tops_.find(at);
+        if (changed.empty() && fresh_tops == change.tops_.end()) {
             continue;
         }
         auto& column = next.columns[at];
@@ -368,7 +412,9 @@ auto tile_file::commit(
                 uniform.emplace(level, run.value);
             }
         }
-        bool frames_changed = false;
+        const auto tops = fresh_tops != change.tops_.end() ? fresh_tops->second :
+                                                             std::vector<uint8>{};
+        bool frames_changed = !std::ranges::equal(tops, held->top_bytes());
         for (const auto& [slot, chunk] : changed) {
             const int32 level = tile_directory::level_of(slot);
             frames_changed |= frames.erase(level) > 0;
@@ -388,7 +434,8 @@ auto tile_file::commit(
             continue;
         }
         replaced.push_back(column.pages);
-        std::vector<uint8> bytes;
+        std::vector<uint8> bytes = tops;
+        column.top_bytes         = static_cast<uint32>(tops.size());
         column.frames.clear();
         for (const auto& [level, frame] : frames) {
             column.frames.push_back({

@@ -205,6 +205,34 @@ public:
     [[nodiscard]] auto take_bared() -> std::vector<vec3i>;
     // см. docs/architecture/world.md#резидентность
     [[nodiscard]] auto absent_sky(vec3i chunk_coord) const -> uint8;
+    // см. docs/architecture/world.md#свет-мира
+    [[nodiscard]] auto sky_of(vec3i chunk_coord) const -> const ::vw::content::light_field*;
+    auto set_air_sky(vec3i chunk_coord, ::vw::content::light_field field) -> void;
+    auto take_air_sky(vec3i chunk_coord) -> std::optional<::vw::content::light_field>;
+    [[nodiscard]] auto tops_of(vec2i column) const -> ::vw::content::top_map_ptr;
+    [[nodiscard]] auto edit_tops(vec2i column) -> ::vw::content::top_map*;
+    auto set_tops(vec2i column, ::vw::content::top_map_ptr tops) -> void;
+    auto drop_tops(vec2i column) -> void;
+    [[nodiscard]] auto column_record_of(vec2i column) const -> const ::vw::content::column_record*;
+
+    template <typename F>
+    auto for_each_air_sky(
+        F&& f
+    ) const -> void {
+        for (const auto& [coord, field] : air_sky_) {
+            f(coord, field);
+        }
+    }
+
+    template <typename F>
+    auto for_each_tops(
+        F&& f
+    ) const -> void {
+        for (const auto& [column, tops] : tops_) {
+            f(column, *tops);
+        }
+    }
+
     auto forget_record(vec3i chunk_coord) -> bool;
     [[nodiscard]] auto has_tile(::vw::content::tile_coord tile) const -> bool;
     auto set_tile_directory(
@@ -312,6 +340,8 @@ private:
     chunk_storage chunks_;
     coord_map<vec2i, std::vector<int32>> column_chunks_;
     coord_map<vec2i, ::vw::content::column_record> known_columns_;
+    std::unordered_map<vec2i, std::shared_ptr<::vw::content::top_map>> tops_;
+    std::unordered_map<vec3i, ::vw::content::light_field> air_sky_;
     std::vector<vec3i> bared_;
     uint32 drawn_chunks_ = 0;
 

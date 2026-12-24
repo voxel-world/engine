@@ -489,7 +489,7 @@ auto engine::write_bench_report_(
         "\nterrain: {} tiles generated, {} tiles read, {} columns; last tile {:.1f} ms, max {:.1f} "
         "ms\n"
         "  chunks read: {}, read failures: {}, tile failures: {}\n"
-        "  worker ms: probe {:.0f}, column {:.0f}, decorate {:.0f}, sky {:.0f}, encode {:.0f}, "
+        "  worker ms: probe {:.0f}, column {:.0f}, decorate {:.0f}, encode {:.0f}, "
         "seal {:.0f}; "
         "generator {:.0f} for {} chunks\n",
         tiles.tiles_generated,
@@ -505,7 +505,6 @@ auto engine::write_bench_report_(
         tiles.stage_ms[2],
         tiles.stage_ms[3],
         tiles.stage_ms[4],
-        tiles.stage_ms[5],
         tiles.generator_ms,
         tiles.generated_chunks
     );
@@ -515,14 +514,12 @@ auto engine::write_bench_report_(
     std::format_to(
         std::back_inserter(report_text),
         "world memory: {} resident and {} staged chunks, light {:.0f} MB; {} stored tiles {:.0f} "
-        "MB; "
-        "column cache {:.0f} MB\n",
+        "MB\n",
         world_memory.resident_chunks,
         world_memory.staged_chunks,
         static_cast<float64>(world_memory.light_bytes) / megabyte,
         world_memory.stored_tiles,
-        static_cast<float64>(world_memory.stored_bytes) / megabyte,
-        static_cast<float64>(world_memory.cache_bytes) / megabyte
+        static_cast<float64>(world_memory.stored_bytes) / megabyte
     );
 
     std::format_to(
@@ -659,10 +656,12 @@ auto engine::write_bench_report_(
 
     const auto& lit      = renderer_->get_stats().light_map;
     const auto& lit_grid = get_world().system<ecs::world_grid_system>().get_stats();
+    const auto sky       = get_world().system<ecs::world_grid_system>().get_light_stats();
     std::format_to(
         std::back_inserter(report_text),
         "light map: {} of {} chunks lit, {} of {} pages, {} chunks uploaded, {} pages overflowed\n"
-        "  {} relight backlog, {} chunks waiting for sky, {} seams fixed\n",
+        "  {} chunks queued for sky, {} lit without a neighbour; {} built, {:.3f} ms mean, {:.2f} ms "
+        "max\n",
         lit.lit_chunks,
         lit.chunks,
         lit.pages,
@@ -671,7 +670,9 @@ auto engine::write_bench_report_(
         lit.overflowed,
         lit_grid.light_backlog,
         lit_grid.light_waiting,
-        lit_grid.seams_fixed
+        sky.built,
+        sky.work_ms / static_cast<float64>(std::max<uint64>(sky.built, 1)),
+        sky.max_ms
     );
 
     const auto& model_rays = renderer_->get_stats().model_rays;

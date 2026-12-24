@@ -23,7 +23,7 @@ auto sample_manifest() -> world_manifest {
 auto stone_chunk() -> encoded_chunk {
     return {
         .kind    = stored_chunk_kind::uniform,
-        .uniform = {.value = voxel{color_id{70}, material_id{2}}, .state = {}, .sky = 0},
+        .uniform = {.value = voxel{color_id{70}, material_id{2}}, .state = {}},
         .frame   = {},
     };
 }

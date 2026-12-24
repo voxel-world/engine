@@ -353,54 +353,6 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a quiet save during a relight stores the edit at once and the sky once it settles",
-    "[storage][persistence]"
-) {
-    auto store = content::world_store::in_memory({}, content::catalog_versions::engine_defaults());
-    task_executor jobs;
-    stored_world session{store, shallow(), jobs};
-    bool pending = true;
-    session.saver().set_light_pending([&pending](vec3i) { return pending; });
-    auto& grid         = session.grid();
-    const auto surface = grid.get_surface_voxel_y(12, 12);
-    REQUIRE(surface);
-    const dig_site pit{.low = {10, *surface - 6, 10}, .high = {16, *surface, 16}};
-    REQUIRE(grid.carve(pit.low, pit.high) > 0);
-    const vec3i floor{13, pit.low.y, 13};
-    const vec3i chunk{0, floor.y >> 6, 0};
-
-    const auto stored = [&]() -> std::optional<content::decoded_chunk> {
-        const auto column = store->load_column({chunk.x, chunk.z});
-        REQUIRE(column);
-        REQUIRE(*column);
-        const auto held = (*column)->find(chunk.y);
-        REQUIRE(held);
-        auto decoded = content::decode_chunk(*held, units);
-        REQUIRE(decoded);
-        return std::move(*decoded);
-    };
-
-    session.pass_time(1.0F);
-    const auto during = stored();
-    const vec3i local = floor - chunk * chunk::size;
-    REQUIRE(during->voxels.read().voxel_at(local).is_empty());
-    REQUIRE_FALSE(during->sky.has_value());
-    const auto saves_during = session.saver().stats().chunks_saved;
-    session.pass_time(1.0F);
-    REQUIRE(session.saver().stats().chunks_saved == saves_during);
-
-    pending = false;
-    session.pass_time(1.0F);
-    const auto settled = stored();
-    REQUIRE(settled->voxels.read().voxel_at(local).is_empty());
-    REQUIRE(settled->sky.has_value());
-    const auto saves_settled = session.saver().stats().chunks_saved;
-    REQUIRE(saves_settled > saves_during);
-    session.pass_time(1.0F);
-    REQUIRE(session.saver().stats().chunks_saved == saves_settled);
-}
-
-TEST_CASE(
     "a chunk of a tile with a queued save is read only after the save is written",
     "[storage][tiles]"
 ) {
@@ -426,7 +378,7 @@ TEST_CASE(
     store->hold_writes(tile);
     content::level_set level;
     level.set(stored.y);
-    REQUIRE(reader.request({stored.x, stored.z}, level) == 1);
+    REQUIRE(reader.request({.column = {stored.x, stored.z}, .levels = level}) == 1);
     reader.wait_idle();
     REQUIRE_FALSE(reader.try_pop());
     REQUIRE(reader.stats().deferred == 1);

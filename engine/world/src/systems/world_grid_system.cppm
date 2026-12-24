@@ -38,8 +38,7 @@ struct world_grid_system_stats {
     uint32 boundary_restored = 0;
     uint32 light_backlog     = 0;
     uint32 light_waiting     = 0;
-    uint32 light_relit       = 0;
-    uint32 seams_fixed       = 0;
+    uint32 light_built       = 0;
     float32 light_ms         = 0.0F;
 };
 
@@ -68,7 +67,6 @@ struct world_memory_stats {
     uint64 known_tiles     = 0;
     uint64 stored_tiles    = 0;
     uint64 light_bytes     = 0;
-    uint64 cache_bytes     = 0;
     uint64 stored_bytes    = 0;
 };
 
@@ -143,9 +141,7 @@ public:
     [[nodiscard]] auto get_stats() const -> const world_grid_system_stats&;
     [[nodiscard]] auto get_generator_stats() const -> tile_generator_stats;
     [[nodiscard]] auto get_reader_stats() const -> column_reader_stats;
-    [[nodiscard]] auto get_light_settings() -> light_settings& {
-        return light_settings_;
-    }
+    [[nodiscard]] auto get_light_stats() const -> sky_light_stats;
     [[nodiscard]] auto light_settled() const -> bool;
     [[nodiscard]] auto streaming_settled() const -> bool;
 
@@ -160,6 +156,24 @@ private:
     [[nodiscard]] auto fixture_host_(entity owner) const -> world_grid*;
     auto bind_fixture_host_(entity owner, world_grid& host) -> void;
     auto unbind_fixture_host_(entity owner, const world_grid& host) -> void;
+
+    enum class light_phase : uint8 { queued, building, stale };
+
+    struct cell_span {
+        int32 low  = std::numeric_limits<int32>::max();
+        int32 high = std::numeric_limits<int32>::lowest();
+
+        auto add(
+            int32 from, int32 to
+        ) -> void {
+            low  = std::min({low, from, to});
+            high = std::max({high, from, to});
+        }
+
+        [[nodiscard]] auto any() const -> bool {
+            return low <= high;
+        }
+    };
 
     // см. docs/architecture/world.md#резидентность
     struct chunk_layer {
@@ -184,7 +198,13 @@ private:
         bool settled = false;
         bool entered = false;
         std::vector<vec3i> arrivals;
-        light_relight relight;
+        std::unordered_map<vec2i, ::vw::content::level_set> staged_levels;
+        std::unordered_set<vec2i> touched;
+        std::unique_ptr<sky_light_builder> light_builder;
+        std::vector<vec3i> light_queue;
+        std::unordered_map<vec3i, light_phase> light_phases;
+        std::unordered_set<vec3i> light_blind;
+        bool light_sorted  = true;
         uint64 light_since = 0;
         std::vector<chunk_data> retired_staged;
         std::vector<std::unique_ptr<chunk>> retired_chunks;
@@ -207,9 +227,20 @@ private:
     auto settle_retired_(chunk_layer& layer) -> void;
     auto update_status_(chunk_layer& layer) -> void;
     [[nodiscard]] auto compute_settled_(const chunk_layer& layer) const -> bool;
-    [[nodiscard]] auto chunk_defined_(const chunk_layer& layer, vec3i coord) const -> bool;
-    [[nodiscard]] auto chunk_ready_(const chunk_layer& layer, vec3i coord) const -> bool;
-    auto queue_if_ready_(chunk_layer& layer, vec3i coord) -> void;
+    auto stage_(chunk_layer& layer, vec3i coord, chunk_data data) -> void;
+    auto note_unstaged_(chunk_layer& layer, vec3i coord) -> void;
+    auto accept_tops_(chunk_layer& layer) -> void;
+    auto queue_place_(chunk_layer& layer, vec3i coord) -> void;
+    auto queue_light_(chunk_layer& layer, vec3i coord) -> void;
+    auto find_ready_(chunk_layer& layer) -> void;
+    auto build_light_(chunk_layer& layer) -> void;
+    auto accept_light_(chunk_layer& layer) -> void;
+    auto apply_light_(chunk_layer& layer, vec3i coord, ::vw::content::light_field field) -> void;
+    auto relight_(chunk_layer& layer, vec3i low, vec3i high) -> void;
+    [[nodiscard]] auto find_top_(const chunk_layer& layer, vec3i from) const
+        -> std::pair<int32, bool>;
+    auto settle_tops_(chunk_layer& layer, vec3i chunk_coord, std::optional<vec3i> cell)
+        -> cell_span;
     auto fill_face_(
         chunk_layer& layer,
         ::vw::content::chunk_volume& vol,
@@ -220,13 +251,9 @@ private:
     [[nodiscard]] auto model_at_(const chunk_layer& layer, vec3i chunk_coord) const
         -> ::vw::content::model_view;
     auto unload_chunk_(chunk_layer& layer, vec3i coord) -> void;
-    auto materialize_air_(chunk_layer& layer, vec3i coord) -> bool;
     auto wire_saver_() -> void;
-    auto wire_relight_() -> void;
     auto update_grid_stats_() -> void;
-    auto light_world_(chunk_layer& layer) -> void;
     auto follow_edits_(chunk_layer& layer) -> void;
-    auto settle_light_(chunk_layer& layer) -> void;
     auto clear_transient_state_(chunk_layer& layer) -> void;
     auto spawn_fixtures_(vec3i chunk_coord, std::span<const ::vw::content::fixture_record> records)
         -> void;
@@ -251,6 +278,5 @@ private:
     std::unordered_map<vec3i, std::vector<::vw::content::fixture_record>> orphan_fixtures_;
 
     world_grid_system_stats stats_;
-    light_settings light_settings_;
 };
 }  // namespace vw::ecs

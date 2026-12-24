@@ -10,7 +10,6 @@ export namespace vw::ecs {
 
 struct chunk_signature {
     uint64 voxels = 0;
-    uint64 sky    = 0;
     uint64 cover  = 0;
     uint64 extra  = 0;
 
@@ -36,7 +35,6 @@ class chunk_saver {
 public:
     using fixtures_of = std::function<std::vector<::vw::content::fixture_record>(vec3i)>;
     using extra_of    = std::function<uint64(vec3i)>;
-    using pending_of  = std::function<bool(vec3i)>;
 
     static constexpr float32 default_quiet_seconds = 2.0F;
 
@@ -48,7 +46,6 @@ public:
 
     auto set_fixture_source(fixtures_of records, extra_of signature) -> void;
     auto set_quiet_seconds(float32 seconds) -> void;
-    auto set_light_pending(pending_of pending) -> void;
 
     auto adopt(const world_grid& grid, vec3i chunk) -> void;
     auto track(vec3i chunk) -> void;
@@ -67,15 +64,23 @@ private:
     struct saved_chunk {
         uint16 slot = 0;
         ::vw::content::model_view voxels;
-        std::optional<::vw::content::light_field> sky;
         ::vw::content::cover_layer cover;
         std::vector<::vw::content::fixture_record> fixtures;
+    };
+
+    struct column_order {
+        auto operator()(
+            vec2i a, vec2i b
+        ) const -> bool {
+            return std::tie(a.x, a.y) < std::tie(b.x, b.y);
+        }
     };
 
     struct tile_job {
         ::vw::content::tile_coord tile{};
         uint64 serial = 0;
         std::vector<saved_chunk> chunks;
+        std::map<vec2i, ::vw::content::top_map_ptr, column_order> tops;
     };
 
     struct finished_job {
@@ -92,7 +97,8 @@ private:
 
     [[nodiscard]] auto signature_(const world_grid& grid, vec3i coord) const -> chunk_signature;
     auto check_chunk_(const world_grid& grid, vec3i coord, bool force) -> void;
-    auto capture_(const world_grid& grid, vec3i coord, chunk_signature now, bool with_sky) -> void;
+    auto capture_(const world_grid& grid, vec3i coord, chunk_signature now) -> void;
+    auto capture_column_(const world_grid& grid, vec3i coord) -> void;
     auto note_frame_(std::chrono::steady_clock::time_point started, bool fresh) -> void;
     auto submit_pending_() -> void;
     auto write_(tile_job& job) -> void;
@@ -101,7 +107,6 @@ private:
     std::shared_ptr<::vw::content::world_store> store_;
     fixtures_of fixtures_;
     extra_of extra_;
-    pending_of light_pending_;
     float32 quiet_seconds_ = default_quiet_seconds;
     float32 clock_         = 0.0F;
 

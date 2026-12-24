@@ -7,6 +7,7 @@ import :storage.format;
 import :storage.chunk_codec;
 import :storage.pages;
 import :storage.tile_index;
+import :light.top_map;
 
 export namespace vw::content {
 
@@ -65,6 +66,8 @@ public:
     column_data(stored_column layout, std::vector<uint8> bytes);
 
     [[nodiscard]] auto find(int32 level) const -> std::optional<encoded_chunk>;
+    [[nodiscard]] auto top_bytes() const -> std::span<const uint8>;
+    [[nodiscard]] auto tops() const -> std::expected<top_map, store_error>;
 
     [[nodiscard]] auto layout() const -> const stored_column& {
         return layout_;
@@ -79,6 +82,7 @@ class tile_change {
 public:
     auto put(uint16 slot, encoded_chunk chunk) -> void;
     auto erase(uint16 slot) -> void;
+    auto put_tops(int32 lx, int32 lz, std::vector<uint8> encoded) -> void;
     auto set_regions(std::optional<region_raster> regions) -> void;
     auto put_section(raw_tile_section section) -> void;
 
@@ -90,6 +94,7 @@ private:
     friend class tile_file;
 
     std::map<uint16, std::optional<encoded_chunk>> chunks_;
+    std::map<std::size_t, std::vector<uint8>> tops_;
     std::optional<std::optional<region_raster>> regions_;
     std::vector<raw_tile_section> sections_;
 };

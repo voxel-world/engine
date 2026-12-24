@@ -20,7 +20,7 @@ auto stone(
 ) -> encoded_chunk {
     return {
         .kind    = stored_chunk_kind::uniform,
-        .uniform = {.value = voxel{color_id{color}, material_id{2}}, .state = {}, .sky = 0},
+        .uniform = {.value = voxel{color_id{color}, material_id{2}}, .state = {}},
         .frame   = {},
     };
 }
@@ -312,19 +312,16 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "the tile directory names data, rock and dark air", "[storage][tile][directory]"
+    "the tile directory names data and rock", "[storage][tile][directory]"
 ) {
     auto file = tile_file::open(std::make_unique<memory_tile_device>(), home);
     REQUIRE(file);
     tile_change change;
     change.put(slot_at(4, 2, 5), frame_of(8, 1));
     change.put(slot_at(4, 1, 5), stone());
-    auto dark          = stone();
-    dark.uniform.value = {};
-    change.put(slot_at(4, 9, 5), dark);
-    auto lit        = stone();
-    lit.uniform.sky = 16;
-    change.put(slot_at(4, 11, 5), lit);
+    auto marked          = stone();
+    marked.uniform.state = voxel_state{1};
+    change.put(slot_at(4, 11, 5), marked);
     const auto index = file->commit(change, {});
     REQUIRE(index);
     const auto directory = (*index)->directory();
@@ -332,10 +329,52 @@ TEST_CASE(
     CHECK(column.data().has(2));
     CHECK(column.data().has(11));
     CHECK(column.stone_at(1) == stone().uniform.value);
-    CHECK(column.is_dark(9));
+    CHECK(column.air().has(9));
     CHECK(directory.data_count() == 2);
     CHECK(directory.stone_count() == 1);
     CHECK_FALSE(column.data().has(world_chunk_max_y + 1));
+}
+
+TEST_CASE(
+    "column tops live and die with the voxels they describe", "[storage][tile][tops]"
+) {
+    auto file = tile_file::open(std::make_unique<memory_tile_device>(), home);
+    REQUIRE(file);
+    top_map tops{41};
+    tops.set(3, 5, top_map::none);
+    tops.set(63, 63, -4096);
+    tops.set(0, 0, 4095);
+    tops.set_unresolved(-7);
+    tops.settle();
+    const auto packed = encode_top_map(tops);
+    REQUIRE(packed);
+
+    tile_change first;
+    first.put(slot_at(4, 0, 5), frame_of(5000, 1));
+    first.put(slot_at(4, -1, 5), frame_of(300, 2));
+    first.put_tops(4, 5, *packed);
+    REQUIRE(file->commit(first, {}));
+    auto column = file->read_column(4, 5);
+    REQUIRE(column);
+    REQUIRE(column->tops());
+    CHECK(*column->tops() == tops);
+    CHECK(column->find(0) == frame_of(5000, 1));
+    CHECK(column->find(-1) == frame_of(300, 2));
+
+    tile_change beside;
+    beside.put(slot_at(1, 0, 1), frame_of(10, 3));
+    REQUIRE(file->commit(beside, {}));
+    CHECK(*file->read_column(4, 5)->tops() == tops);
+
+    tile_change voxels_only;
+    voxels_only.put(slot_at(4, 0, 5), stone());
+    voxels_only.erase(slot_at(4, -1, 5));
+    REQUIRE(file->commit(voxels_only, {}));
+    column = file->read_column(4, 5);
+    REQUIRE(column);
+    CHECK(column->top_bytes().empty());
+    CHECK(*column->tops() == top_map{63});
+    CHECK_FALSE(decode_top_map(std::vector<uint8>{1, 2, 3}));
 }
 
 TEST_CASE(

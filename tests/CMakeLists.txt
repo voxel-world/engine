@@ -244,7 +244,7 @@ add_executable(world_tests
     world/occupancy_log.test.cpp
     world/placement_cover.test.cpp
     world/grass_tuft.test.cpp
-    world/light_column.test.cpp
+    world/sky_light.test.cpp
     world/emission.test.cpp
     world/chunk_links.test.cpp
     world/chunk_walk.test.cpp

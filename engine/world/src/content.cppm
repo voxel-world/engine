@@ -6,6 +6,7 @@ export import :grid.cover_layer;
 export import :grid.chunk_links;
 export import :grid.model_lod;
 export import :light.field;
+export import :light.top_map;
 export import :content;
 export import :storage.format;
 export import :storage.chunk_codec;

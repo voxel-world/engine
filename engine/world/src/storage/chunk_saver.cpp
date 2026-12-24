@@ -9,7 +9,6 @@ namespace vw::ecs {
 using ::vw::content::chunk_of_slot;
 using ::vw::content::chunk_slot;
 using ::vw::content::encode_chunk;
-using ::vw::content::light_field;
 using ::vw::content::tile_of_chunk;
 
 namespace {
@@ -23,8 +22,7 @@ auto open_air(
     const ::vw::content::encoded_chunk& chunk
 ) -> bool {
     return chunk.kind == ::vw::content::stored_chunk_kind::uniform &&
-        chunk.uniform.value.color.is_empty() && chunk.uniform.state == voxel_state{} &&
-        chunk.uniform.sky && *chunk.uniform.sky == light_field::max_level;
+        chunk.uniform.value.color.is_empty() && chunk.uniform.state == voxel_state{};
 }
 
 }  // namespace
@@ -74,12 +72,6 @@ auto chunk_saver::set_fixture_source(
     extra_    = std::move(signature);
 }
 
-auto chunk_saver::set_light_pending(
-    pending_of pending
-) -> void {
-    light_pending_ = std::move(pending);
-}
-
 auto chunk_saver::set_quiet_seconds(
     float32 seconds
 ) -> void {
@@ -94,10 +86,8 @@ auto chunk_saver::signature_(
         return {};
     }
     const auto& volume = *held->get_volume();
-    const auto* sky    = volume.light();
     return {
         .voxels = volume.read_voxels().revision(),
-        .sky    = sky != nullptr ? sky->revision() : 0,
         .cover  = grid.read_cover(coord).revision(),
         .extra  = extra_ ? extra_(coord) : 0,
     };
@@ -136,7 +126,7 @@ auto chunk_saver::forget(
 }
 
 auto chunk_saver::capture_(
-    const world_grid& grid, vec3i coord, chunk_signature now, bool with_sky
+    const world_grid& grid, vec3i coord, chunk_signature now
 ) -> void {
     const auto slot  = chunk_slot(coord);
     const auto* held = grid.find_chunk(coord);
@@ -154,10 +144,8 @@ auto chunk_saver::capture_(
     }
     const auto tile = tile_of_chunk(coord);
     saved_chunk saved{
-        .slot   = *slot,
-        .voxels = snapshot->read(),
-        .sky =
-            with_sky && volume.light() != nullptr ? std::optional{*volume.light()} : std::nullopt,
+        .slot     = *slot,
+        .voxels   = snapshot->read(),
         .cover    = grid.export_cover_payload(coord),
         .fixtures = fixtures_ ? fixtures_(coord) : std::vector<::vw::content::fixture_record>{},
     };
@@ -166,8 +154,8 @@ auto chunk_saver::capture_(
     job.tile  = tile;
     std::erase_if(job.chunks, [&](const saved_chunk& old) { return old.slot == *slot; });
     job.chunks.push_back(std::move(saved));
-    if (!with_sky) {
-        now.sky = 0;
+    if (auto tops = grid.tops_of({coord.x, coord.z})) {
+        job.tops.insert_or_assign(vec2i{coord.x, coord.z}, std::move(tops));
     }
     tracked_[coord].stored = now;
 }
@@ -186,18 +174,28 @@ auto chunk_saver::check_chunk_(
     if (entry.stored == now) {
         return;
     }
-    const bool pending = light_pending_ && light_pending_(coord);
-    if (!force) {
-        if (clock_ - entry.changed_at < quiet_seconds_) {
-            return;
+    if (!force && clock_ - entry.changed_at < quiet_seconds_) {
+        return;
+    }
+    capture_(grid, coord, now);
+    capture_column_(grid, coord);
+}
+
+auto chunk_saver::capture_column_(
+    const world_grid& grid, vec3i coord
+) -> void {
+    for (const int32 level : grid.column_levels({coord.x, coord.z})) {
+        const vec3i beside{coord.x, level, coord.z};
+        const auto found = tracked_.find(beside);
+        if (level == coord.y || found == tracked_.end()) {
+            continue;
         }
-        const bool sky_only = entry.stored.voxels == now.voxels &&
-            entry.stored.cover == now.cover && entry.stored.extra == now.extra;
-        if (pending && sky_only) {
-            return;
+        const auto now = signature_(grid, beside);
+        if (found->second.stored != now) {
+            found->second.seen = now;
+            capture_(grid, beside, now);
         }
     }
-    capture_(grid, coord, now, !pending);
 }
 
 auto chunk_saver::submit_pending_() -> void {
@@ -319,7 +317,6 @@ auto chunk_saver::write_(
     for (auto& saved : job.chunks) {
         auto packed = encode_chunk({
             .voxels   = saved.voxels,
-            .sky      = saved.sky ? &*saved.sky : nullptr,
             .cover    = &saved.cover,
             .fixtures = saved.fixtures,
         });
@@ -348,6 +345,13 @@ auto chunk_saver::write_(
             ++erased_count;
         }
     }
+    for (const auto& [column, tops] : job.tops) {
+        if (auto packed = ::vw::content::encode_top_map(*tops)) {
+            const vec2i local = column - (job.tile * ::vw::content::tile_chunks);
+            change.put_tops(local.x, local.y, std::move(*packed));
+        }
+    }
+    job.tops.clear();
     const auto written = store_->update_tile(job.tile, change);
     if (!written) {
         log::error(

@@ -41,6 +41,7 @@ struct stored_column {
     page_run pages{};
     uint32 bytes    = 0;
     uint64 checksum = 0;
+    uint32 top_bytes = 0;
     std::vector<stored_frame> frames{};
     std::vector<uniform_run> uniform{};
 

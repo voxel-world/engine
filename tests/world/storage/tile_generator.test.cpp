@@ -77,81 +77,17 @@ auto require_same_column(
         const auto& left  = expected.chunks[i];
         const auto& right = actual.chunks[i];
         REQUIRE(left.coord == right.coord);
-        REQUIRE(left.sky.has_value() == right.sky.has_value());
         for (int32 z = 0; z < 64; z += 3) {
             for (int32 y = 0; y < 64; y += 3) {
                 for (int32 x = 0; x < 64; x += 3) {
                     if (left.voxels.read().voxel_at({x, y, z}) !=
-                            right.voxels.read().voxel_at({x, y, z}) ||
-                        (left.sky && left.sky->level_at(x, y, z) != right.sky->level_at(x, y, z))) {
+                        right.voxels.read().voxel_at({x, y, z})) {
                         FAIL("column differs at " << x << " " << y << " " << z);
                     }
                 }
             }
         }
     }
-}
-
-auto generated_column(
-    terrain_generator& generator, vec2i coord
-) -> terrain_column_draft {
-    terrain_context context{.cx = coord.x, .cz = coord.y};
-    generator.generate(context);
-    terrain_column_draft column{
-        .coord = coord, .chunks = std::move(context.chunks), .solid = std::move(context.solid)
-    };
-    while (!column.solid.empty()) {
-        static_cast<void>(column.chunk_at(column.solid.front().y, default_world_units_per_voxel));
-    }
-    return column;
-}
-
-auto generated_neighbourhood(
-    terrain_generator& generator, vec2i coord
-) -> std::array<terrain_column_draft, 9> {
-    std::array<terrain_column_draft, 9> around;
-    int32 top = std::numeric_limits<int32>::lowest();
-    for (int32 dz = -1; dz <= 1; ++dz) {
-        for (int32 dx = -1; dx <= 1; ++dx) {
-            auto column = generated_column(generator, {coord.x + dx, coord.y + dz});
-            for (const auto& chunk : column.chunks) {
-                top = std::max(top, chunk.coord.y);
-            }
-            around[static_cast<std::size_t>(((dz + 1) * 3) + dx + 1)] = std::move(column);
-        }
-    }
-    auto& middle = around[4];
-    for (int32 y = top; !middle.chunks.empty() && y > middle.chunks.front().coord.y; --y) {
-        static_cast<void>(middle.chunk_at(y, default_world_units_per_voxel));
-    }
-    for (auto& column : around) {
-        std::ranges::sort(column.chunks, {}, [](const auto& chunk) { return chunk.coord.y; });
-    }
-    return around;
-}
-
-auto baked_sky(
-    std::array<terrain_column_draft, 9>& around
-) -> std::pair<int32, std::vector<content::light_field>> {
-    int32 bottom = std::numeric_limits<int32>::max();
-    for (const auto& column : around) {
-        if (!column.chunks.empty()) {
-            bottom = std::min(bottom, column.chunks.front().coord.y);
-        }
-    }
-    std::array<std::vector<content::model_view>, 9> stacks;
-    for (std::size_t slot = 0; slot < 9; ++slot) {
-        const auto& chunks = around[slot].chunks;
-        if (chunks.empty()) {
-            continue;
-        }
-        stacks[slot].resize(static_cast<std::size_t>(chunks.back().coord.y - bottom + 1));
-        for (const auto& chunk : chunks) {
-            stacks[slot][static_cast<std::size_t>(chunk.coord.y - bottom)] = chunk.voxels.read();
-        }
-    }
-    sky_bake_scratch space;
-    return {bottom, bake_sky_stacks(stacks, space)};
 }
 
 using stored_slots = std::map<uint16, content::encoded_chunk>;
@@ -221,7 +157,7 @@ auto slab_tile(
 }  // namespace
 
 TEST_CASE(
-    "a tile with an overhang baked on many sky lanes is byte for byte the one-worker tile",
+    "a decorated tile built by many workers is byte for byte the one-worker tile",
     "[storage][tiles]"
 ) {
     const auto serial = slab_tile(1);
@@ -232,28 +168,40 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "dark air under an overhang is a dark directory record, not a chunk", "[storage][tiles]"
+    "a generated column stores the topmost solid voxel of every cell", "[storage][tiles][tops]"
 ) {
-    auto file = content::tile_file::open(std::make_unique<content::memory_tile_device>(), {0, 0});
-    REQUIRE(file);
-    content::tile_change change;
-    for (auto& [slot, chunk] : slab_tile(8)) {
-        change.put(slot, chunk);
+    task_executor jobs;
+    auto store = content::world_store::in_memory({}, {});
+    tile_generator tiles{store, hills(), jobs};
+    tiles.set_decorator(std::make_shared<floating_slab>());
+    REQUIRE(tiles.request({0, 0}));
+    tiles.wait_idle();
+    for (const vec2i coord : {vec2i{0, 0}, vec2i{1, 1}, vec2i{7, 6}}) {
+        const auto column = store->load_column(coord);
+        REQUIRE(column);
+        REQUIRE(*column);
+        REQUIRE_FALSE((*column)->top_bytes().empty());
+        const auto stored = (*column)->tops();
+        REQUIRE(stored);
+        const auto drafts = load_now(tiles, coord);
+        for (int32 z = 0; z < chunk::size; ++z) {
+            for (int32 x = 0; x < chunk::size; ++x) {
+                int32 top = content::top_map::none;
+                for (const auto& draft : drafts->chunks) {
+                    const auto view = draft.voxels.read();
+                    for (int32 y = chunk::size - 1; y >= 0; --y) {
+                        if (!view.voxel_at({x, y, z}).is_empty()) {
+                            top = std::max(top, (draft.coord.y * chunk::size) + y);
+                            break;
+                        }
+                    }
+                }
+                if (stored->at(x, z) != top) {
+                    FAIL("top at " << x << " " << z << ": " << stored->at(x, z) << " not " << top);
+                }
+            }
+        }
     }
-    const auto index = file->commit(change, {});
-    REQUIRE(index);
-    const auto directory = (*index)->directory();
-    int32 dark           = 0;
-    for (int32 y = 2; y < floating_slab::level; ++y) {
-        const vec3i under{2, y, 2};
-        REQUIRE_FALSE(directory.at_chunk(under).data().has(under.y));
-        dark += directory.at_chunk(under).is_dark(under.y) ? 1 : 0;
-        const vec3i away{6, y, 6};
-        REQUIRE_FALSE(directory.at_chunk(away).data().has(away.y));
-        REQUIRE_FALSE(directory.at_chunk(away).is_dark(away.y));
-    }
-    REQUIRE(dark == floating_slab::level - 2);
-    REQUIRE(directory.column(2, 2).data().has(floating_slab::level));
 }
 
 TEST_CASE(
@@ -269,9 +217,6 @@ TEST_CASE(
         REQUIRE(tiles.stats().tiles_generated == 1);
     }
     REQUIRE_FALSE(first->chunks.empty());
-    for (const auto& chunk : first->chunks) {
-        REQUIRE(chunk.sky.has_value());
-    }
     REQUIRE(std::filesystem::exists(root / "tiles" / "0.0.vwt"));
 
     task_executor jobs;
@@ -283,56 +228,6 @@ TEST_CASE(
 
     const auto unknown = load_now(offline, {40, 40});
     REQUIRE(unknown->chunks.empty());
-}
-
-TEST_CASE(
-    "stored sky matches a bake over freshly generated neighbours", "[storage][tiles]"
-) {
-    task_executor jobs;
-    tile_generator tiles{content::world_store::in_memory({}, {}), hills(), jobs};
-    auto reference = hills();
-    for (const vec2i coord : {vec2i{0, 0}, vec2i{3, 4}, vec2i{7, 7}}) {
-        const auto stored           = load_now(tiles, coord);
-        auto around                 = generated_neighbourhood(*reference, coord);
-        const auto [bottom, fields] = baked_sky(around);
-        for (const auto& chunk : stored->chunks) {
-            REQUIRE(chunk.sky.has_value());
-            const auto level = static_cast<std::size_t>(chunk.coord.y - bottom);
-            REQUIRE(level < fields.size());
-            const auto& expected = fields[level];
-            for (int32 z = 0; z < 64; z += 2) {
-                for (int32 y = 0; y < 64; y += 2) {
-                    for (const int32 x : {0, 1, 31, 62, 63}) {
-                        if (chunk.sky->level_at(x, y, z) != expected.level_at(x, y, z)) {
-                            FAIL(
-                                "sky differs in column "
-                                << coord.x << " " << coord.y << " at " << x << " " << y << " " << z
-                            );
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-TEST_CASE(
-    "a neighbouring tile takes its ring from the file and its edge from the cache",
-    "[storage][tiles]"
-) {
-    task_executor jobs;
-    tile_generator tiles{content::world_store::in_memory({}, {}), plains(), jobs};
-    static_cast<void>(load_now(tiles, {0, 0}));
-    const auto before = tiles.stats();
-    REQUIRE(before.ring_generated == 36);
-    REQUIRE(before.ring_from_files == 0);
-
-    static_cast<void>(load_now(tiles, {8, 0}));
-    const auto after = tiles.stats();
-    REQUIRE(after.tiles_generated == 2);
-    REQUIRE(after.ring_from_files == 8);
-    REQUIRE(after.ring_from_cache - before.ring_from_cache == 4);
-    REQUIRE(after.inner_from_cache == 8);
 }
 
 TEST_CASE(
@@ -409,13 +304,6 @@ TEST_CASE(
     REQUIRE(deep > 32);
     REQUIRE(data < 24);
     REQUIRE(column->chunks.front().coord.y == content::world_chunk_min_y);
-    for (const auto& chunk : column->chunks) {
-        if (chunk.coord.y < -16) {
-            REQUIRE(chunk.sky.has_value());
-            REQUIRE(chunk.sky->is_uniform());
-            REQUIRE(chunk.sky->uniform_level() == 0);
-        }
-    }
 }
 
 TEST_CASE(
@@ -464,7 +352,6 @@ TEST_CASE(
     );
     for (const int32 level : {3, 9, 15}) {
         uint64 voxels_only = 0;
-        uint64 with_sky    = 0;
         uint64 everything  = 0;
         uint32 data_chunks = 0;
         uint32 flat_chunks = 0;
@@ -485,13 +372,10 @@ TEST_CASE(
                     REQUIRE(encoded);
                     return static_cast<uint64>(encoded->frame.size());
                 };
-                const light_field* sky = decoded->sky ? &*decoded->sky : nullptr;
                 voxels_only += size_of({.voxels = view});
-                with_sky += size_of({.voxels = view, .sky = sky});
                 const auto timed = std::chrono::steady_clock::now();
                 everything += size_of(
                     {.voxels   = view,
-                     .sky      = sky,
                      .cover    = &decoded->cover,
                      .fixtures = decoded->fixtures}
                 );
@@ -502,14 +386,13 @@ TEST_CASE(
             return static_cast<float64>(bytes) / static_cast<float64>(picked.size()) / 1024.0;
         };
         std::println(
-            "level {}: {} data and {} flat chunks; voxels {:.1f} KiB, sky {:.1f} KiB, cover and "
+            "level {}: {} data and {} flat chunks; voxels {:.1f} KiB, cover and "
             "fixtures {:.1f} KiB per tile, {:.3f} ms per chunk",
             level,
             data_chunks,
             flat_chunks,
             per_tile(voxels_only),
-            per_tile(with_sky - voxels_only),
-            per_tile(everything - with_sky),
+            per_tile(everything - voxels_only),
             std::chrono::duration<float64, std::milli>(encoding).count() /
                 static_cast<float64>(std::max(data_chunks, 1U))
         );

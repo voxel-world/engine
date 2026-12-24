@@ -20,7 +20,6 @@ auto column_record::set_data(
 ) -> void {
     data_.set(chunk_y);
     stone_.clear(chunk_y);
-    dark_.clear(chunk_y);
 }
 
 auto column_record::set_data(
@@ -28,7 +27,6 @@ auto column_record::set_data(
 ) -> void {
     data_  = data_ | levels;
     stone_ = stone_ & ~levels;
-    dark_  = dark_ & ~levels;
 }
 
 auto column_record::set_stone(
@@ -64,20 +62,11 @@ auto column_record::set_stone(
     runs_.insert(after, {.low = chunk_y, .high = chunk_y, .value = value});
 }
 
-auto column_record::set_dark(
-    int32 chunk_y
-) -> void {
-    if (!data_.has(chunk_y) && !stone_.has(chunk_y)) {
-        dark_.set(chunk_y);
-    }
-}
-
 auto column_record::set_air(
     int32 chunk_y
 ) -> void {
     data_.clear(chunk_y);
     stone_.clear(chunk_y);
-    dark_.clear(chunk_y);
 }
 
 auto tile_directory::data_count() const -> int32 {

@@ -210,6 +210,7 @@ private:
     int32 lod_level_      = -1;
 
     float32 bench_altitude_   = 0.0f;
+    std::optional<int32> ground_;
     mutable bool bench_ready_ = false;
     bool world_ready_         = false;
     bool benching_            = false;

@@ -36,6 +36,9 @@ testbed_app::testbed_app(
         shot_frame_ = std::max(args.integer("--shot-frame", 0), 0);
         shot_count_ = std::max(args.integer("--shot-count", 1), 1);
     }
+    if (args.text("--ground")) {
+        ground_ = args.integer("--ground", 0);
+    }
     if (args.text("--pitch")) {
         pitch_ = args.real("--pitch", 0.0f);
     }
