@@ -834,9 +834,7 @@ TEST_CASE(
         w.update(0.016F);
         return gs.status().visible_ready;
     };
-    REQUIRE(testing::wait_until(visible_placed, [] {
-        std::this_thread::sleep_for(std::chrono::milliseconds{1});
-    }));
+    REQUIRE(testing::wait_for_background_work(visible_placed));
 
     auto& grid        = *gs.grid();
     const vec2i edge  = {tile_edge - 1, 0};
@@ -848,15 +846,10 @@ TEST_CASE(
     }
 
     release(released);
-    REQUIRE(
-        testing::wait_until(
-            [&] {
-                w.update(0.016F);
-                return grid.has_tile({1, 0});
-            },
-            [] { std::this_thread::sleep_for(std::chrono::milliseconds{1}); }
-        )
-    );
+    REQUIRE(testing::wait_for_background_work([&] {
+        w.update(0.016F);
+        return grid.has_tile({1, 0});
+    }));
     REQUIRE(settle_streaming(w));
 
     for (const int32 level : grid.column_levels(edge)) {
