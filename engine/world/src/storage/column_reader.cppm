@@ -1,5 +1,5 @@
 export module vw.world:storage.column_reader;
-import :terrain.generator;
+import :generation.tile_builder;
 
 import std;
 

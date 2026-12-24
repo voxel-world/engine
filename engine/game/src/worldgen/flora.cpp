@@ -11,7 +11,6 @@ namespace {
 
 constexpr int32 chunk_side         = 64;
 constexpr float32 trunk_gap_voxels = 5.0F;
-constexpr float32 cave_root_margin = 0.15F;
 
 auto placement_hash(
     uint32 seed, vec2i cell, uint64 salt
@@ -40,45 +39,36 @@ auto floor_div(
 
 }  // namespace
 
-auto perlin_terrain_generator::cave_near_root_(
-    int32 x, int32 surface, int32 z
-) const -> bool {
-    if (!params_.caves) {
-        return false;
-    }
-    for (int32 depth = 0; depth <= tree_root_depth; ++depth) {
-        const int32 y      = surface - depth;
-        const float32 leak = cave_entrance_leak_at(x, z);
-        const float32 field =
-            std::max(cave_field_at(x, y, z, depth), leak * params_.cave_entrance_field);
-        if (field <= 0.0F) {
-            continue;
-        }
-        if (cave_openness_at(x, y, z, field, surface, leak) > -cave_root_margin) {
-            return true;
-        }
-    }
-    return false;
-}
+flora::flora(
+    std::shared_ptr<const relief_noise> relief
+)
+    : relief_{std::move(relief)} {}
 
 // см. docs/architecture/world.md#мировая-сетка
-auto perlin_terrain_generator::plant_candidate_(
-    vec2i cell
+auto flora::plant_candidate_(
+    vec2i cell, ground_patches cleared
 ) const -> std::optional<plant_candidate> {
     constexpr int32 side = plant_cell_voxels;
 
-    const uint64 h = placement_hash(params_.seed, cell, 0x7265736964ULL);
+    const uint64 h = placement_hash(relief_->params().seed, cell, 0x7265736964ULL);
     const int32 x  = (cell.x * side) + static_cast<int32>(h % side);
     const int32 z  = (cell.y * side) + static_cast<int32>((h >> 8U) % side);
 
-    const column_shape shape = shape_at(x, z);
+    const bool taken = std::ranges::any_of(cleared, [&](const auto& patch) {
+        return patch.distance_to(x, z) <= static_cast<float32>(patch.blend);
+    });
+    if (taken) {
+        return std::nullopt;
+    }
+
+    const column_shape shape = relief_->shape_at(x, z);
     if (shape.is_void()) {
         return std::nullopt;
     }
 
-    const forest& woods = woods_of(biomes_[shape.biome]);
+    const forest& woods = woods_of(relief_->biomes()[shape.biome]);
     const float64 f     = woods.patch_frequency;
-    const float64 n     = noise_.fractal(
+    const float64 n     = relief_->noise().fractal(
         (static_cast<float64>(x) * f) + 3301.0, (static_cast<float64>(z) * f) - 3301.0, 2
     );
     const float64 patch = 0.5 + (0.5 * std::tanh(n * 2.5));
@@ -89,32 +79,32 @@ auto perlin_terrain_generator::plant_candidate_(
         return std::nullopt;
     }
 
-    const float32 slope = slope_between(
-        shape_at(x - 1, z).height,
+    const float32 slope = relief_noise::slope_between(
+        relief_->shape_at(x - 1, z).height,
         shape.height,
-        shape_at(x + 1, z).height,
-        shape_at(x, z - 1).height,
-        shape_at(x, z + 1).height
+        relief_->shape_at(x + 1, z).height,
+        relief_->shape_at(x, z - 1).height,
+        relief_->shape_at(x, z + 1).height
     );
-    if (!paint_at_(x, z, shape, slope).fertile || cave_near_root_(x, shape.surface, z)) {
+    if (!relief_->paint_at(x, z, shape, slope).fertile) {
         return std::nullopt;
     }
 
     return plant_candidate{
         .root  = {x, shape.surface + 1, z},
-        .id    = (placement_hash(params_.seed, cell, 0x74726565ULL) | 1U),
+        .id    = (placement_hash(relief_->params().seed, cell, 0x74726565ULL) | 1U),
         .biome = shape.biome,
         .turns = static_cast<uint8>((h >> 48U) & 3U),
     };
 }
 
-auto perlin_terrain_generator::grow_plant_(
+auto flora::grow_plant_(
     const plant_candidate& candidate
 ) const -> plant_shape {
-    const forest& woods = woods_of(biomes_[candidate.biome]);
+    const forest& woods = woods_of(relief_->biomes()[candidate.biome]);
 
     column_facts facts{
-        .noise   = &noise_,
+        .noise   = &relief_->noise(),
         .x       = static_cast<float64>(candidate.root.x),
         .z       = static_cast<float64>(candidate.root.z),
         .surface = candidate.root.y - 1,
@@ -129,10 +119,10 @@ auto perlin_terrain_generator::grow_plant_(
     );
 }
 
-auto perlin_terrain_generator::reach_of_(
+auto flora::reach_of_(
     const plant_candidate& candidate
 ) const -> int32 {
-    const auto& tree = woods_of(biomes_[candidate.biome]).tree;
+    const auto& tree = woods_of(relief_->biomes()[candidate.biome]).tree;
     return static_cast<int32>(std::ceil(
                static_cast<float32>(tree.max_height) *
                ((tree.branch_reach * 1.25F) + (tree.crown_share * 1.15F))
@@ -140,7 +130,7 @@ auto perlin_terrain_generator::reach_of_(
         4;
 }
 
-auto perlin_terrain_generator::grown_plant_(
+auto flora::grown_plant_(
     const plant_candidate& candidate
 ) const -> std::shared_ptr<const plant_shape> {
     constexpr std::size_t kept = 8192;
@@ -160,14 +150,14 @@ auto perlin_terrain_generator::grown_plant_(
 }
 
 // см. docs/architecture/world.md#мировая-сетка
-auto perlin_terrain_generator::plants_near_(
-    int32 cx, int32 cz
+auto flora::plants_near(
+    int32 cx, int32 cz, ground_patches cleared
 ) const -> std::vector<placed_plant> {
     constexpr int32 s    = chunk_side;
     constexpr int32 side = plant_cell_voxels;
 
     int32 margin = side;
-    for (std::size_t b = 0; b < biomes_.size(); ++b) {
+    for (std::size_t b = 0; b < relief_->biomes().size(); ++b) {
         margin = std::max(margin, reach_of_({.biome = static_cast<uint8>(b)}));
     }
 
@@ -181,7 +171,7 @@ auto perlin_terrain_generator::plants_near_(
     candidates.reserve(static_cast<std::size_t>(width * (gz1 - gz0 + 1)));
     for (int32 gz = gz0; gz <= gz1; ++gz) {
         for (int32 gx = gx0; gx <= gx1; ++gx) {
-            candidates.push_back(plant_candidate_({gx, gz}));
+            candidates.push_back(plant_candidate_({gx, gz}, cleared));
         }
     }
     const auto candidate_at = [&](int32 gx, int32 gz) -> const std::optional<plant_candidate>& {
@@ -234,60 +224,6 @@ auto perlin_terrain_generator::plants_near_(
     }
     std::ranges::sort(out, {}, &placed_plant::id);
     return out;
-}
-
-auto perlin_terrain_generator::footing_of_(
-    int32 cx, int32 cz, const column_profile& profile, std::span<const placed_plant> plants
-) -> plant_footing {
-    constexpr int32 s = chunk_side;
-
-    plant_footing footing;
-    for (const placed_plant& plant : plants) {
-        for (const plant_voxel& v : plant.shape->voxels) {
-            const vec3i at = plant.root + v.offset;
-            const int32 x  = at.x - (cx * s);
-            const int32 z  = at.z - (cz * s);
-            if (x < 0 || z < 0 || x >= s || z >= s) {
-                continue;
-            }
-            if (at.y == profile.surface[column_profile::ring_index(x, z)] + 1) {
-                footing.set(static_cast<std::size_t>((x * s) + z));
-            }
-        }
-    }
-    return footing;
-}
-
-// см. docs/architecture/world.md#мировая-сетка
-auto perlin_terrain_generator::plant_chunk_(
-    ::vw::content::model_draft& voxels, vec3i base, std::span<const placed_plant> plants
-) -> void {
-    constexpr int32 s = chunk_side;
-
-    for (const bool wood_pass : {false, true}) {
-        for (const placed_plant& plant : plants) {
-            const vec3i lo = plant.root + plant.shape->min - base;
-            const vec3i hi = plant.root + plant.shape->max - base;
-            if (hi.x <= 0 || hi.y <= 0 || hi.z <= 0 || lo.x >= s || lo.y >= s || lo.z >= s) {
-                continue;
-            }
-            for (const plant_voxel& v : plant.shape->voxels) {
-                if ((v.look.material == material_ids::wood) != wood_pass) {
-                    continue;
-                }
-                const vec3i at = plant.root + v.offset - base;
-                if (at.x < 0 || at.y < 0 || at.z < 0 || at.x >= s || at.y >= s || at.z >= s) {
-                    continue;
-                }
-                const voxel here = voxels.read().voxel_at(at);
-                const bool open  = here.is_empty() || here.material == material_ids::leaves ||
-                    (wood_pass && here.material == material_ids::wood);
-                if (open) {
-                    voxels.set_voxel(at, v.look).value();
-                }
-            }
-        }
-    }
 }
 
 }  // namespace vw::game

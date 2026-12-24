@@ -8,7 +8,12 @@ target_sources(vw_game_worldgen
             src/worldgen/terrain_biomes.cppm
             src/worldgen/region_map.cppm
             src/worldgen/trees.cppm
-            src/worldgen/perlin_terrain_generator.cppm
+            src/worldgen/terrain_params.cppm
+            src/worldgen/relief_noise.cppm
+            src/worldgen/flora.cppm
+            src/worldgen/overworld_tile_builder.cppm
+            src/worldgen/cave_network.cppm
+            src/worldgen/overworld.cppm
             src/worldgen/terrain_settings.cppm
     PRIVATE
         src/worldgen/terrain_biomes.cpp
@@ -16,8 +21,11 @@ target_sources(vw_game_worldgen
         src/worldgen/biome_hills.cpp
         src/worldgen/region_map.cpp
         src/worldgen/trees.cpp
-        src/worldgen/perlin_terrain_generator.cpp
-        src/worldgen/plants_gen.cpp
+        src/worldgen/relief_noise.cpp
+        src/worldgen/flora.cpp
+        src/worldgen/overworld_tile_builder.cpp
+        src/worldgen/cave_network.cpp
+        src/worldgen/overworld.cpp
         src/worldgen/terrain_settings.cpp
 )
 target_link_libraries(vw_game_worldgen PUBLIC vw_core vw_world_content vw_world)

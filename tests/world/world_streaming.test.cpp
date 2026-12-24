@@ -24,9 +24,9 @@ constexpr residency_shells test_shells{
 };
 
 auto tiles_of(
-    std::unique_ptr<terrain_generator> generator, task_executor& jobs
-) -> std::unique_ptr<tile_generator> {
-    return std::make_unique<tile_generator>(
+    generation_levels generator, task_executor& jobs
+) -> std::unique_ptr<generation_queue> {
+    return std::make_unique<generation_queue>(
         vw::content::world_store::in_memory({}, {}), std::move(generator), jobs, grid_units
     );
 }
@@ -57,8 +57,8 @@ auto top_level(
     return levels.back();
 }
 
-auto shallow_params() -> perlin_terrain_generator::params {
-    perlin_terrain_generator::params p{};
+auto shallow_params() -> terrain_params {
+    terrain_params p{};
     p.world_bottom_y = -192;
     p.island         = false;
     hills_biome hills{};
@@ -81,12 +81,12 @@ public:
     }
 
     auto install(
-        const perlin_terrain_generator::params& params
+        const terrain_params& params
     ) -> void {
         auto& gs = world_->system<world_grid_system>();
 
         gs.set_grid(std::make_unique<world_grid>(*world_, grid_units));
-        gs.set_generator(tiles_of(std::make_unique<perlin_terrain_generator>(params), *executor_));
+        gs.set_generator(tiles_of(std::make_unique<overworld_tile_builder>(params), *executor_));
         first_seen_.clear();
     }
 
@@ -449,11 +449,11 @@ TEST_CASE(
         return std::ranges::any_of(spatial::cube::faces, [&](spatial::cube::face face) {
             const vec3i at    = coord + spatial::cube::normal_offset(face);
             const auto* other = grid.find_chunk(at);
-            return other != nullptr ? !other->get_volume()->closes_face(
-                                          spatial::cube::opposite(face),
-                                          w.catalog().materials.swaying()
-                                      ) :
-                                      grid.chunk_kind(at) == world_chunk_kind::air;
+            return other != nullptr ?
+                !other->get_volume()->closes_face(
+                    spatial::cube::opposite(face), w.catalog().materials.swaying()
+                ) :
+                grid.chunk_kind(at) == world_chunk_kind::air;
         });
     };
 
@@ -749,19 +749,32 @@ TEST_CASE(
 
 namespace {
 
-class stalling_decorator final : public tile_decorator {
+class stalling_layout final : public world_layout {
 public:
-    stalling_decorator(
+    stalling_layout(
         int32 stalled_from, std::atomic<bool>& released
     )
         : stalled_from_{stalled_from}, released_{&released} {}
 
-    auto decorate(
-        vw::content::tile_coord tile, std::span<terrain_column_draft>
-    ) -> void override {
+    [[nodiscard]] auto region_at(
+        vec2i
+    ) const -> vw::content::region_id override {
+        return vw::content::void_region;
+    }
+
+    [[nodiscard]] auto regions_near(
+        vw::content::tile_coord
+    ) const -> std::vector<vw::content::region_id> override {
+        return {};
+    }
+
+    [[nodiscard]] auto raster_of(
+        vw::content::tile_coord tile
+    ) const -> vw::content::region_raster override {
         if (tile.x >= stalled_from_) {
             released_->wait(false);
         }
+        return {};
     }
 
 private:
@@ -798,8 +811,9 @@ TEST_CASE(
 
     constexpr int32 tile_edge = vw::content::tile_chunks;
     gs.set_grid(std::make_unique<world_grid>(w, grid_units));
-    auto tiles = tiles_of(std::make_unique<perlin_terrain_generator>(shallow_params()), jobs);
-    tiles->set_decorator(std::make_shared<stalling_decorator>(1, released));
+    generation_levels source{std::make_unique<overworld_tile_builder>(shallow_params())};
+    source.layout = std::make_shared<const stalling_layout>(1, released);
+    auto tiles    = tiles_of(std::move(source), jobs);
     gs.set_generator(std::move(tiles));
     const release_on_exit guard{&released};
 
@@ -861,13 +875,13 @@ TEST_CASE(
 
 namespace {
 
-class slab_generator final : public terrain_generator {
+class slab_generator final : public tile_builder {
 public:
     static constexpr int32 levels = 4;
 
-    auto generate(
+    auto build_column(
         terrain_context& ctx
-    ) -> void override {
+    ) const -> void override {
         for (int32 level = 0; level < levels; ++level) {
             auto draft = vw::content::model_draft::create(vec3i{chunk::size}).value();
             for (int32 z = 0; z < chunk::size; ++z) {
@@ -892,7 +906,7 @@ TEST_CASE(
 
     auto store = vw::content::world_store::in_memory({}, {});
     {
-        tile_generator ahead{store, std::make_unique<slab_generator>(), jobs, grid_units};
+        generation_queue ahead{store, std::make_unique<slab_generator>(), jobs, grid_units};
         for (int32 tz = -1; tz <= 0; ++tz) {
             for (int32 tx = -1; tx <= 0; ++tx) {
                 REQUIRE(ahead.request({tx, tz}));
@@ -904,7 +918,7 @@ TEST_CASE(
     auto& gs = w.system<world_grid_system>();
     gs.set_grid(std::make_unique<world_grid>(w, grid_units));
     gs.set_generator(
-        std::make_unique<tile_generator>(
+        std::make_unique<generation_queue>(
             store, std::make_unique<slab_generator>(), jobs, grid_units
         )
     );
@@ -1209,7 +1223,7 @@ TEST_CASE(
     REQUIRE(sky_at(grid, roof) == light_field::max_level);
 
     grid.fill_voxels(roof - vec3i{4, 0, 4}, roof + vec3i{4, 0, 4}, voxel{color_ids::gray[4]});
-    gs.set_generator(tiles_of(std::make_unique<perlin_terrain_generator>(shallow_params()), jobs));
+    gs.set_generator(tiles_of(std::make_unique<overworld_tile_builder>(shallow_params()), jobs));
     REQUIRE(settle_streaming(w));
     settle_sky(w);
 

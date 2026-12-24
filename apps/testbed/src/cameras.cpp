@@ -175,8 +175,9 @@ auto fly_rig::ground_ahead_(
 
     std::optional<int32> highest;
     for (int32 ahead = 0; ahead <= columns_ahead; ++ahead) {
-        const auto surface =
-            stand().terrain().surface_height_at(voxel_x + (ahead * ecs::chunk::size), voxel_z);
+        const auto surface = stand().terrain().relief().surface_height_at(
+            voxel_x + (ahead * ecs::chunk::size), voxel_z
+        );
         if (surface) {
             highest = highest ? std::max(*highest, *surface) : *surface;
         }
@@ -196,8 +197,7 @@ auto cave_rig::find_pocket_() const -> std::optional<vec3f> {
     const auto cell_at = [&grid, scale](vec3i at) -> cell {
         const vec3i world{at.x * scale, at.y * scale, at.z * scale};
         const vec3i chunk = grid.world_to_chunk_coord(world);
-        if (!grid.has_chunk(chunk) &&
-            grid.chunk_kind(chunk) != ecs::world_chunk_kind::stone) {
+        if (!grid.has_chunk(chunk) && grid.chunk_kind(chunk) != ecs::world_chunk_kind::stone) {
             return cell::unknown;
         }
         return grid.get_color(world).is_empty() ? cell::air : cell::solid;

@@ -136,6 +136,12 @@ auto tile_file_name(
     return std::format("{}.{}.vwt", tile.x, tile.y);
 }
 
+auto plan_file_name(
+    region_id region
+) -> std::string {
+    return std::format("{}.plan", region);
+}
+
 struct world_store::state {
     struct open_tile {
         std::shared_mutex mutex;
@@ -162,6 +168,7 @@ struct world_store::state {
     mutable std::mutex mutex;
     std::unordered_map<tile_coord, held_tile> tiles;
     std::unordered_map<tile_coord, held_writes> write_holds;
+    std::unordered_map<region_id, region_plan> plans;
     uint64 clock = 0;
     world_store_stats stats;
 
@@ -169,6 +176,12 @@ struct world_store::state {
         tile_coord tile
     ) const -> std::filesystem::path {
         return root / std::filesystem::path{world_tiles_folder} / tile_file_name(tile);
+    }
+
+    [[nodiscard]] auto plan_path(
+        region_id region
+    ) const -> std::filesystem::path {
+        return root / std::filesystem::path{world_plans_folder} / plan_file_name(region);
     }
 
     auto trim() -> void {
@@ -296,7 +309,8 @@ auto world_store::create_on_disk(
     std::filesystem::path root, world_manifest manifest, catalog_versions catalogs
 ) -> std::expected<std::shared_ptr<world_store>, store_error> {
     const auto tiles = root / std::filesystem::path{world_tiles_folder};
-    for (const auto& folder : {root, tiles}) {
+    const auto plans = root / std::filesystem::path{world_plans_folder};
+    for (const auto& folder : {root, tiles, plans}) {
         const auto present = fs::exists(folder);
         if (!present) {
             return std::unexpected(store_error::io);
@@ -336,10 +350,12 @@ auto world_store::open_on_disk(
     if (!manifest) {
         return std::unexpected(manifest.error());
     }
-    const auto tiles = root / std::filesystem::path{world_tiles_folder};
-    if (const auto has_tiles = fs::exists(tiles); has_tiles && !*has_tiles) {
-        if (!fs::create_directory(tiles)) {
-            return std::unexpected(store_error::io);
+    for (const std::string_view name : {world_tiles_folder, world_plans_folder}) {
+        const auto folder = root / std::filesystem::path{name};
+        if (const auto present = fs::exists(folder); present && !*present) {
+            if (!fs::create_directory(folder)) {
+                return std::unexpected(store_error::io);
+            }
         }
     }
     auto held      = std::make_unique<state>();
@@ -389,9 +405,8 @@ auto world_store::load_column(
         if (!file.index()) {
             return {};
         }
-        auto data = file.read_column(
-            column.x - (tile.x * tile_chunks), column.y - (tile.y * tile_chunks)
-        );
+        auto data =
+            file.read_column(column.x - (tile.x * tile_chunks), column.y - (tile.y * tile_chunks));
         if (!data) {
             return std::unexpected(data.error());
         }
@@ -435,6 +450,52 @@ auto world_store::update_tile(
     state_->stats.bytes_written += file.written_bytes() - before;
     state_->stats.largest_tile = std::max(state_->stats.largest_tile, file.file_bytes());
     return *written;
+}
+
+auto world_store::load_plan(
+    region_id region
+) -> std::expected<std::optional<region_plan>, store_error> {
+    if (!state_->disk) {
+        const std::scoped_lock lock{state_->mutex};
+        const auto found = state_->plans.find(region);
+        return found != state_->plans.end() ? std::optional{found->second} : std::nullopt;
+    }
+    constexpr uint64 most_bytes = 64ULL * 1024ULL * 1024ULL;
+    const auto path             = state_->plan_path(region);
+    const auto present          = fs::exists(path);
+    if (!present) {
+        return std::unexpected(store_error::io);
+    }
+    if (!*present) {
+        return std::nullopt;
+    }
+    const auto bytes = fs::read_bytes(path, most_bytes);
+    if (!bytes) {
+        return std::unexpected(store_error::io);
+    }
+    auto plan = decode_region_plan(*bytes);
+    if (!plan) {
+        return std::unexpected(plan.error());
+    }
+    if (plan->region != region) {
+        return std::unexpected(store_error::malformed);
+    }
+    return std::move(*plan);
+}
+
+auto world_store::save_plan(
+    const region_plan& plan
+) -> std::expected<void, store_error> {
+    if (!state_->disk) {
+        const std::scoped_lock lock{state_->mutex};
+        state_->plans.insert_or_assign(plan.region, plan);
+        return {};
+    }
+    const auto bytes = encode_region_plan(plan);
+    if (!fs::write_bytes(state_->plan_path(plan.region), bytes, fs::write_mode::replace)) {
+        return std::unexpected(store_error::io);
+    }
+    return {};
 }
 
 auto world_store::hold_writes(

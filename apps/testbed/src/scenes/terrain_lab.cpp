@@ -25,8 +25,8 @@ auto settings_file(
     return std::filesystem::path{asset_root} / "data" / "world_gen.json";
 }
 
-auto lab_base() -> game::perlin_terrain_generator::params {
-    return game::perlin_terrain_generator::params{};
+auto lab_base() -> game::terrain_params {
+    return game::terrain_params{};
 }
 
 }  // namespace
@@ -205,7 +205,7 @@ auto terrain_lab_scene::focus_ui_() -> bool {
     return changed;
 }
 
-auto terrain_lab_scene::shown_() const -> game::perlin_terrain_generator::params {
+auto terrain_lab_scene::shown_() const -> game::terrain_params {
     auto shown = params_;
     if (biome_ >= 0 && biome_ < static_cast<int32>(shown.biomes.size())) {
         shown.biomes = {shown.biomes[static_cast<std::size_t>(biome_)]};

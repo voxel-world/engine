@@ -22,24 +22,24 @@ constexpr residency_shells tall_view{
 };
 constexpr voxel tower{color_ids::red[5], material_id{2}};
 
-auto shallow() -> std::unique_ptr<terrain_generator> {
-    perlin_terrain_generator::params params{};
+auto shallow() -> std::unique_ptr<tile_builder> {
+    terrain_params params{};
     params.world_bottom_y = -128;
     params.island         = false;
-    return std::make_unique<perlin_terrain_generator>(params);
+    return std::make_unique<overworld_tile_builder>(params);
 }
 
 class stored_world {
 public:
     stored_world(
         std::shared_ptr<content::world_store> store,
-        std::unique_ptr<terrain_generator> generator,
+        std::unique_ptr<tile_builder> generator,
         task_executor& jobs
     ) {
         auto& gs = world_.system<world_grid_system>();
         gs.set_grid(std::make_unique<world_grid>(world_, units));
         gs.set_generator(
-            std::make_unique<tile_generator>(store, std::move(generator), jobs, units)
+            std::make_unique<generation_queue>(store, std::move(generator), jobs, units)
         );
         auto saver = std::make_unique<chunk_saver>(store, jobs);
         saver->set_quiet_seconds(0.5F);
@@ -358,7 +358,7 @@ TEST_CASE(
 ) {
     auto store = content::world_store::in_memory({}, content::catalog_versions::engine_defaults());
     task_executor jobs;
-    tile_generator tiles{store, shallow(), jobs};
+    generation_queue tiles{store, shallow(), jobs};
     const content::tile_coord tile{0, 0};
     REQUIRE(tiles.request(tile));
     tiles.wait_idle();

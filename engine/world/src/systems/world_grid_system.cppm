@@ -9,7 +9,7 @@ import :systems.scheduler;
 import :components;
 import :grid;
 import :spatial;
-import :terrain;
+import :generation;
 import :light;
 import :storage;
 import :residency.shells;
@@ -85,7 +85,7 @@ public:
     auto operator=(world_grid_system&&) noexcept -> world_grid_system&;
 
     auto set_grid(std::unique_ptr<world_grid> grid) -> void;
-    auto set_generator(std::unique_ptr<tile_generator> generator) -> void;
+    auto set_generator(std::unique_ptr<generation_queue> generator) -> void;
     auto set_saver(std::unique_ptr<chunk_saver> saver) -> void;
     [[nodiscard]] auto saver() -> chunk_saver*;
     [[nodiscard]] auto saver() const -> const chunk_saver*;
@@ -106,8 +106,8 @@ public:
 
     [[nodiscard]] auto grid() -> world_grid*;
     [[nodiscard]] auto grid() const -> const world_grid*;
-    [[nodiscard]] auto generator() -> tile_generator*;
-    [[nodiscard]] auto generator() const -> const tile_generator*;
+    [[nodiscard]] auto generator() -> generation_queue*;
+    [[nodiscard]] auto generator() const -> const generation_queue*;
     [[nodiscard]] auto reader() const -> const column_reader*;
     [[nodiscard]] auto has_grid() const -> bool;
     [[nodiscard]] auto has_generator() const -> bool;
@@ -140,7 +140,7 @@ public:
     auto on_remove(entity e) -> void;
 
     [[nodiscard]] auto get_stats() const -> const world_grid_system_stats&;
-    [[nodiscard]] auto get_generator_stats() const -> tile_generator_stats;
+    [[nodiscard]] auto get_generator_stats() const -> generation_stats;
     [[nodiscard]] auto get_reader_stats() const -> column_reader_stats;
     [[nodiscard]] auto get_light_stats() const -> sky_light_stats;
     [[nodiscard]] auto get_light_settings() -> light_settings& {
@@ -185,7 +185,7 @@ private:
         bool replan   = false;
 
         std::unique_ptr<world_grid> grid;
-        std::unique_ptr<tile_generator> generator;
+        std::unique_ptr<generation_queue> generator;
         std::unique_ptr<column_reader> reader;
         residency_planner planner;
 

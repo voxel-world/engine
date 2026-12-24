@@ -18,19 +18,24 @@ public:
     static constexpr int32 chunk = 64;
 
     sampled_column(
-        perlin_terrain_generator& gen, int32 cx, int32 cz
+        overworld_tile_builder& gen, int32 cx, int32 cz
     ) {
         terrain_context ctx{
             .cx = cx,
             .cz = cz,
         };
-        gen.generate(ctx);
+        gen.build_column(ctx);
 
         for (auto& data : ctx.chunks) {
             const int32 cy = data.coord.y;
             models_.emplace(cy, std::move(data.voxels));
             min_y_ = std::min(min_y_, cy * chunk);
             max_y_ = std::max(max_y_, (cy * chunk) + chunk - 1);
+        }
+        for (const auto& rock : ctx.solid) {
+            solid_.emplace(rock.y, rock.value.color);
+            min_y_ = std::min(min_y_, rock.y * chunk);
+            max_y_ = std::max(max_y_, (rock.y * chunk) + chunk - 1);
         }
     }
 
@@ -47,6 +52,9 @@ public:
     ) const -> color_id {
         const int32 cy = wy >= 0 ? wy / chunk : ((wy - chunk) + 1) / chunk;
 
+        if (const auto rock = solid_.find(cy); rock != solid_.end()) {
+            return rock->second;
+        }
         const auto it = models_.find(cy);
         if (it == models_.end()) {
             return color_ids::air;
@@ -67,12 +75,13 @@ public:
 
 private:
     std::unordered_map<int32, vw::content::model_draft> models_;
+    std::unordered_map<int32, color_id> solid_;
     int32 min_y_ = std::numeric_limits<int32>::max();
     int32 max_y_ = std::numeric_limits<int32>::lowest();
 };
 
-auto settled_params() -> perlin_terrain_generator::params {
-    perlin_terrain_generator::params p{};
+auto settled_params() -> terrain_params {
+    terrain_params p{};
     p.caves  = false;
     p.plants = false;
     p.island = false;
@@ -100,7 +109,7 @@ TEST_CASE(
 ) {
     const auto p = settled_params();
 
-    perlin_terrain_generator gen{p};
+    overworld_tile_builder gen{p};
 
     const sampled_column column{gen, 0, 0};
 
@@ -149,7 +158,7 @@ TEST_CASE(
 ) {
     const auto p = settled_params();
 
-    perlin_terrain_generator gen{p};
+    overworld_tile_builder gen{p};
 
     const sampled_column column{gen, 3, 5};
 
@@ -180,8 +189,8 @@ TEST_CASE(
 
     std::get<hills_biome>(p.biomes[0]).stone_slope = 1.0e6F;
 
-    perlin_terrain_generator gentle{p};
-    perlin_terrain_generator strict{settled_params()};
+    overworld_tile_builder gentle{p};
+    overworld_tile_builder strict{settled_params()};
 
     int32 soft_soil = 0;
     int32 hard_soil = 0;
@@ -242,19 +251,19 @@ TEST_CASE(
 TEST_CASE(
     "past the edge of the home region there is no ground at all", "[world][regions]"
 ) {
-    const perlin_terrain_generator::params p{};
-    perlin_terrain_generator gen{p};
+    const terrain_params p{};
+    overworld_tile_builder gen{p};
 
-    REQUIRE(gen.surface_height_at(0, 0).has_value());
+    REQUIRE(gen.relief().surface_height_at(0, 0).has_value());
 
     const auto far = static_cast<int32>(p.region_spacing_voxels * 2.0F);
-    REQUIRE_FALSE(gen.surface_height_at(far, 0).has_value());
-    REQUIRE_FALSE(gen.surface_height_at(0, -far).has_value());
+    REQUIRE_FALSE(gen.relief().surface_height_at(far, 0).has_value());
+    REQUIRE_FALSE(gen.relief().surface_height_at(0, -far).has_value());
 
-    perlin_terrain_generator::params endless = p;
-    endless.island                           = false;
-    perlin_terrain_generator open{endless};
-    REQUIRE(open.surface_height_at(far, 0).has_value());
+    terrain_params endless = p;
+    endless.island         = false;
+    overworld_tile_builder open{endless};
+    REQUIRE(open.relief().surface_height_at(far, 0).has_value());
 }
 
 TEST_CASE(
@@ -270,7 +279,7 @@ TEST_CASE(
     );
     REQUIRE(settings.has_value());
 
-    perlin_terrain_generator gen{*settings};
+    overworld_tile_builder gen{*settings};
 
     constexpr int32 half = 800;
     constexpr int32 step = 2;
@@ -282,9 +291,13 @@ TEST_CASE(
     tops.reserve(static_cast<std::size_t>(side) * side);
     for (int32 z = -half; z < half; z += step) {
         for (int32 x = -half; x < half; x += step) {
-            heights.push_back(static_cast<int16>(gen.surface_height_at(x, z).value_or(-1000)));
+            heights.push_back(
+                static_cast<int16>(gen.relief().surface_height_at(x, z).value_or(-1000))
+            );
             tops.push_back(
-                static_cast<uint8>(gen.surface_color_at(x, z).value_or(color_ids::air).value)
+                static_cast<uint8>(
+                    gen.relief().surface_color_at(x, z).value_or(color_ids::air).value
+                )
             );
         }
     }
@@ -303,11 +316,11 @@ TEST_CASE(
 TEST_CASE(
     "a step up has no trench dug in front of it", "[world][surface]"
 ) {
-    perlin_terrain_generator::params p{};
+    terrain_params p{};
     for (auto& biome : p.biomes) {
         std::visit([](auto& b) { b.shape.frequency = 0.004F; }, biome);
     }
-    perlin_terrain_generator gen{p};
+    overworld_tile_builder gen{p};
 
     constexpr int32 reach = 384;
     int32 steps           = 0;
@@ -317,7 +330,7 @@ TEST_CASE(
         std::vector<int32> row;
         row.reserve(static_cast<std::size_t>(2 * reach));
         for (int32 x = -reach; x < reach; ++x) {
-            row.push_back(gen.surface_height_at(x, z).value_or(0));
+            row.push_back(gen.relief().surface_height_at(x, z).value_or(0));
         }
         for (std::size_t i = 1; i + 2 < row.size(); ++i) {
             const int32 before = row[i - 1];
@@ -476,14 +489,14 @@ TEST_CASE(
     );
     REQUIRE(loaded.has_value());
 
-    perlin_terrain_generator gen{*loaded};
+    overworld_tile_builder gen{*loaded};
 
     std::set<std::string> seen;
     const auto reach = static_cast<int32>(loaded->region_spacing_voxels * 0.45F);
     for (int32 z = -reach; z <= reach; z += 16) {
         for (int32 x = -reach; x <= reach; x += 16) {
-            if (gen.surface_height_at(x, z)) {
-                seen.insert(std::string{biome_name(gen.biome_at(x, z))});
+            if (gen.relief().surface_height_at(x, z)) {
+                seen.insert(std::string{biome_name(gen.relief().biome_at(x, z))});
             }
         }
     }

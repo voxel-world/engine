@@ -8,7 +8,7 @@ export import :scene;
 export import :spatial;
 export import :spatial.collision_catalog;
 export import :components;
-export import :terrain;
+export import :generation;
 export import :light;
 export import :storage;
 export import :residency.shells;

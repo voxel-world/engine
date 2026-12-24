@@ -12,7 +12,7 @@ auto streaming_probe::collect(
     const gfx::renderer& renderer,
     ecs::world& world,
     const gfx::camera& camera,
-    const game::perlin_terrain_generator& terrain,
+    const game::relief_noise& terrain,
     uint32 view_distance,
     bool waiting,
     bool measuring
@@ -85,7 +85,7 @@ auto streaming_probe::look_(
     const ecs::world_grid& grid,
     const ecs::residency_planner& planner,
     const gfx::camera& camera,
-    const game::perlin_terrain_generator& terrain,
+    const game::relief_noise& terrain,
     uint32 view_distance
 ) -> streaming_holes {
     const gfx::mesh_backlog backlog = renderer.get_mesh_backlog();

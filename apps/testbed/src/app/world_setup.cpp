@@ -14,7 +14,7 @@ auto testbed_app::setup_world_grid() -> void {
     auto& world = get_engine().get_world();
 
     install_terrain_(
-        game::perlin_terrain_generator::params{
+        game::terrain_params{
             .island = islands_,
         }
     );
@@ -66,35 +66,35 @@ auto testbed_app::apply_quality_(
 }
 
 auto testbed_app::rebuild_terrain(
-    game::perlin_terrain_generator::params params
+    game::terrain_params params
 ) -> void {
     install_terrain_(std::move(params));
 }
 
 auto testbed_app::install_terrain_(
-    game::perlin_terrain_generator::params params
+    game::terrain_params params
 ) -> void {
     auto& world = get_engine().get_world();
 
     generator_params_  = std::move(params);
-    reference_terrain_ = std::make_unique<game::perlin_terrain_generator>(generator_params_);
-    generator_         = reference_terrain_.get();
+    const auto relief  = std::make_shared<const game::relief_noise>(generator_params_);
+    reference_terrain_ = std::make_unique<const game::overworld_tile_builder>(relief);
     const int32 units  = generator_params_.world_units_per_voxel;
 
     auto& gs = world.system<ecs::world_grid_system>();
     gs.set_grid(nullptr);
     store_ = open_store_();
 
-    std::unique_ptr<ecs::terrain_generator> generator;
+    ecs::generation_levels levels;
     if (!no_generator_) {
-        generator = std::make_unique<game::perlin_terrain_generator>(generator_params_);
+        levels = game::overworld_levels(relief);
+        if (landmarks_) {
+            add_testbed_landmarks(levels, relief);
+        }
     }
     store_->set_cache_tiles(gfx::preset_of(quality_).store_cache_tiles);
     auto tiles =
-        std::make_unique<ecs::tile_generator>(store_, std::move(generator), *executor_, units);
-    if (landmarks_) {
-        tiles->set_decorator(make_testbed_landmarks(units));
-    }
+        std::make_unique<ecs::generation_queue>(store_, std::move(levels), *executor_, units);
     auto grid   = std::make_unique<ecs::world_grid>(world, units);
     world_grid_ = grid.get();
     gs.set_grid(std::move(grid));

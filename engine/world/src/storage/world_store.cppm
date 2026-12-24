@@ -6,6 +6,7 @@ import vw.core;
 import :storage.format;
 import :storage.tile_index;
 import :storage.tile_file;
+import :generation.plan;
 
 export namespace vw::content {
 
@@ -28,6 +29,7 @@ private:
 
 inline constexpr std::string_view world_manifest_file = "world.json";
 inline constexpr std::string_view world_tiles_folder  = "tiles";
+inline constexpr std::string_view world_plans_folder  = "regions";
 
 struct world_manifest {
     tile_format_version format = tile_format_current;
@@ -42,6 +44,7 @@ struct world_manifest {
     -> std::expected<world_manifest, store_error>;
 
 [[nodiscard]] auto tile_file_name(tile_coord tile) -> std::string;
+[[nodiscard]] auto plan_file_name(region_id region) -> std::string;
 
 struct world_store_stats {
     uint64 tiles_read    = 0;
@@ -81,6 +84,10 @@ public:
     [[nodiscard]] auto load_column(vec2i column) -> std::expected<column_ptr, store_error>;
     [[nodiscard]] auto update_tile(tile_coord tile, const tile_change& change)
         -> std::expected<index_ptr, store_error>;
+
+    [[nodiscard]] auto load_plan(region_id region)
+        -> std::expected<std::optional<region_plan>, store_error>;
+    [[nodiscard]] auto save_plan(const region_plan& plan) -> std::expected<void, store_error>;
 
     auto hold_writes(tile_coord tile) -> void;
     auto release_writes(tile_coord tile) -> void;

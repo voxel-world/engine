@@ -894,7 +894,7 @@ auto arena_app::place_chest_() -> void {
         static_cast<void>(gs.remove_fixture(chest_));
     }
     const auto spot =
-        std::ranges::find(arena_decorator::spots(), chest_fixture, &arena_fixture_spot::kind);
+        std::ranges::find(arena_fixture_spots(), chest_fixture, &arena_fixture_spot::kind);
     const vec2i column{spot->offset.x, spot->offset.y};
     const auto surface = gs.grid()->get_surface_voxel_y(column.x, column.y);
     if (!surface) {

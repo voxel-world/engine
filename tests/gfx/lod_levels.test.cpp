@@ -364,8 +364,8 @@ namespace {
 
 constexpr int32 view_distance = 2;
 
-auto shallow_params() -> perlin_terrain_generator::params {
-    perlin_terrain_generator::params p{};
+auto shallow_params() -> terrain_params {
+    terrain_params p{};
     p.world_bottom_y = -192;
     p.island         = false;
     hills_biome hills{};
@@ -392,15 +392,15 @@ public:
     }
 
     auto install(
-        const perlin_terrain_generator::params& params
+        const terrain_params& params
     ) -> void {
         auto& gs = world_->system<world_grid_system>();
 
         gs.set_grid(std::make_unique<world_grid>(*world_, 8));
         gs.set_generator(
-            std::make_unique<tile_generator>(
+            std::make_unique<generation_queue>(
                 vw::content::world_store::in_memory({}, {}),
-                std::make_unique<perlin_terrain_generator>(params),
+                std::make_unique<overworld_tile_builder>(params),
                 *executor_,
                 8
             )
@@ -520,7 +520,8 @@ TEST_CASE(
         }
         bool surrounded = true;
         for (const spatial::cube::face face : spatial::cube::faces) {
-            surrounded = surrounded && grid.has_chunk(coord + spatial::cube::normal_offset(face));
+            const vec3i beside = spatial::cube::normal_offset(face);
+            surrounded         = surrounded && (beside.y != 0 || grid.has_chunk(coord + beside));
         }
         if (surrounded) {
             picked = coord;
@@ -532,6 +533,14 @@ TEST_CASE(
 
     auto& volume = *grid.get_chunk(picked)->get_volume();
 
+    const auto held_slices = [&] {
+        return std::ranges::count_if(spatial::cube::faces, [&](spatial::cube::face face) {
+            return volume.has_boundary_slice(face);
+        });
+    };
+    const auto before = held_slices();
+    REQUIRE(before >= 4);
+
     volume.release_boundary();
     for (const spatial::cube::face face : spatial::cube::faces) {
         REQUIRE_FALSE(volume.has_boundary_slice(face));
@@ -542,12 +551,7 @@ TEST_CASE(
 
     REQUIRE(w.get<lod_level_component>(owner).level > 0);
 
-    std::size_t back = 0;
-    for (const spatial::cube::face face : spatial::cube::faces) {
-        back += volume.has_boundary_slice(face) ? 1U : 0U;
-    }
-
-    REQUIRE(back == spatial::cube::faces.size());
+    REQUIRE(held_slices() == before);
 }
 
 TEST_CASE(

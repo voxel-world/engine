@@ -5,7 +5,7 @@ import :grid.chunk;
 import :grid.chunk_storage;
 import :grid.cell;
 import :grid.placement;
-import :terrain.generator;
+import :generation.tile_builder;
 
 import std;
 

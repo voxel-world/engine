@@ -489,7 +489,7 @@ auto engine::write_bench_report_(
         "\nterrain: {} tiles generated, {} tiles read, {} columns; last tile {:.1f} ms, max {:.1f} "
         "ms\n"
         "  chunks read: {}, read failures: {}, tile failures: {}\n"
-        "  worker ms: probe {:.0f}, column {:.0f}, decorate {:.0f}, encode {:.0f}, "
+        "  worker ms: probe {:.0f}, regions {:.0f}, columns {:.0f}, encode {:.0f}, "
         "seal {:.0f}; "
         "generator {:.0f} for {} chunks\n",
         tiles.tiles_generated,
@@ -660,7 +660,8 @@ auto engine::write_bench_report_(
     std::format_to(
         std::back_inserter(report_text),
         "light map: {} of {} chunks lit, {} of {} pages, {} chunks uploaded, {} pages overflowed\n"
-        "  {} chunks queued for sky, {} lit without a neighbour; {} built, {:.3f} ms mean, {:.2f} ms "
+        "  {} chunks queued for sky, {} lit without a neighbour; {} built, {:.3f} ms mean, {:.2f} "
+        "ms "
         "max\n",
         lit.lit_chunks,
         lit.chunks,

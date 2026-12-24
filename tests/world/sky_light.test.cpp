@@ -17,10 +17,10 @@ namespace {
 using vw::content::light_field;
 using vw::content::top_map;
 
-constexpr int32 side        = chunk::size;
-constexpr int32 grid_units  = 8;
-constexpr uint8 full        = light_field::max_level;
-constexpr uint8 solid_mark  = 0xFF;
+constexpr int32 side       = chunk::size;
+constexpr int32 grid_units = 8;
+constexpr uint8 full       = light_field::max_level;
+constexpr uint8 solid_mark = 0xFF;
 constexpr voxel brick{color_ids::gray[8]};
 
 struct chunk_box {
@@ -134,9 +134,10 @@ public:
                     const uint8 got  = field.level_at(x, y, z);
                     if (want != got && wrong++ == 0) {
                         UNSCOPED_INFO(
-                            "chunk " << chunk_coord.x << " " << chunk_coord.y << " "
-                                     << chunk_coord.z << " at " << x << " " << y << " " << z
-                                     << ": got " << int32{got} << ", want " << int32{want}
+                            "chunk "
+                            << chunk_coord.x << " " << chunk_coord.y << " " << chunk_coord.z
+                            << " at " << x << " " << y << " " << z << ": got " << int32{got}
+                            << ", want " << int32{want}
                         );
                     }
                 }
@@ -215,10 +216,10 @@ public:
         sky_light_input input{.chunk = coord};
         for (int32 dz = -1; dz <= 1; ++dz) {
             for (int32 dx = -1; dx <= 1; ++dx) {
-                const vec3i at = coord + vec3i{dx, 0, dz};
-                input.tops[sky_light_input::column_index({dx, dz})] =
-                    inside_(at) ? tops_[static_cast<std::size_t>((at.z * chunks_.x) + at.x)] :
-                                  shut_tops();
+                const vec3i at                                      = coord + vec3i{dx, 0, dz};
+                input.tops[sky_light_input::column_index({dx, dz})] = inside_(at) ?
+                    tops_[static_cast<std::size_t>((at.z * chunks_.x) + at.x)] :
+                    shut_tops();
                 for (int32 dy = -1; dy <= 1; ++dy) {
                     const vec3i near = coord + vec3i{dx, dy, dz};
                     auto& source     = input.around[sky_light_input::chunk_index({dx, dy, dz})];
@@ -243,9 +244,7 @@ private:
     [[nodiscard]] auto view_(
         vec3i at
     ) const -> content::model_view {
-        return drafts_[static_cast<std::size_t>(
-                           (((at.y * chunks_.z) + at.z) * chunks_.x) + at.x
-                       )]
+        return drafts_[static_cast<std::size_t>((((at.y * chunks_.z) + at.z) * chunks_.x) + at.x)]
             .read();
     }
 
@@ -282,15 +281,15 @@ auto random_buildings(
     }
 }
 
-class flat_decks final : public terrain_generator {
+class flat_decks final : public tile_builder {
 public:
     static constexpr int32 floor_level = -6;
 
-    auto generate(
+    auto build_column(
         terrain_context& ctx
-    ) -> void override {
+    ) const -> void override {
         for (int32 level = floor_level; level <= 0; ++level) {
-            auto draft = content::model_draft::create(vec3i{side}).value();
+            auto draft     = content::model_draft::create(vec3i{side}).value();
             const auto put = [&](vec3i low, vec3i high) {
                 for (int32 y = low.y; y <= high.y; ++y) {
                     for (int32 z = low.z; z <= high.z; ++z) {
@@ -316,7 +315,7 @@ class lit_world {
 public:
     lit_world(
         std::shared_ptr<content::world_store> store,
-        std::unique_ptr<terrain_generator> generator,
+        std::unique_ptr<tile_builder> generator,
         task_executor& jobs,
         int32 level
     )
@@ -324,7 +323,7 @@ public:
         auto& gs = world_.system<world_grid_system>();
         gs.set_grid(std::make_unique<world_grid>(world_, grid_units));
         gs.set_generator(
-            std::make_unique<tile_generator>(store_, std::move(generator), jobs, grid_units)
+            std::make_unique<generation_queue>(store_, std::move(generator), jobs, grid_units)
         );
         gs.set_saver(std::make_unique<chunk_saver>(store_, jobs));
         viewer_ =
@@ -452,11 +451,11 @@ private:
     int32 level_ = 0;
 };
 
-auto rolling_ground() -> std::unique_ptr<terrain_generator> {
-    perlin_terrain_generator::params params{};
+auto rolling_ground() -> std::unique_ptr<tile_builder> {
+    terrain_params params{};
     params.world_bottom_y = -192;
     params.island         = false;
-    return std::make_unique<perlin_terrain_generator>(params);
+    return std::make_unique<overworld_tile_builder>(params);
 }
 
 }  // namespace
@@ -587,8 +586,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "edits made while chunks stream in still end at the reference light",
-    "[sky_light][world][grid]"
+    "edits made while chunks stream in still end at the reference light", "[sky_light][world][grid]"
 ) {
     task_executor jobs;
     const auto store = content::world_store::in_memory({}, {});
@@ -618,7 +616,8 @@ TEST_CASE(
                 }
                 if (frame % 3 == 0) {
                     const vec3i cell{
-                        within(-50, 50), within(0, 1) == 0 ? lid : within(surface - 9, surface),
+                        within(-50, 50),
+                        within(0, 1) == 0 ? lid : within(surface - 9, surface),
                         within(-50, 50)
                     };
                     const bool solid = !grid.get_color(cell * grid_units).is_empty();
@@ -738,23 +737,19 @@ TEST_CASE(
     "sky light cost on real terrain", "[.light_measure]"
 ) {
     task_executor jobs;
-    lit_world live{
-        content::world_store::in_memory({}, {}), rolling_ground(), jobs, 0
-    };
+    lit_world live{content::world_store::in_memory({}, {}), rolling_ground(), jobs, 0};
     const int32 mixed = live.require_reference("measured", -3, 4);
     auto& grid        = live.grid();
     const int32 lid   = *grid.get_surface_voxel_y(20, 20) + 8;
     REQUIRE(grid.fill_voxels({2, lid, 2}, {60, lid, 60}, brick) > 0);
     live.settle();
-    float32 worst  = 0.0F;
-    float64 spent  = 0.0;
-    uint64 relit   = 0;
-    int32 ticks    = 0;
+    float32 worst     = 0.0F;
+    float64 spent     = 0.0;
+    uint64 relit      = 0;
+    int32 ticks       = 0;
     const int32 edits = 40;
     for (int32 edit = 0; edit < edits; ++edit) {
-        grid.set_voxel(
-            vec3i{30, lid, 30} * grid_units, edit % 2 == 0 ? voxel{} : brick
-        );
+        grid.set_voxel(vec3i{30, lid, 30} * grid_units, edit % 2 == 0 ? voxel{} : brick);
         do {
             relit += live.step(live.settings().voxels_per_tick);
             worst = std::max(worst, live.light_ms());
@@ -762,12 +757,13 @@ TEST_CASE(
             ++ticks;
         } while (!live.light_settled());
     }
-    const auto stats  = live.light_stats();
+    const auto stats = live.light_stats();
     WARN(
-        stats.built << " chunks built, " << mixed << " mixed in view, "
-                    << (stats.work_ms / static_cast<float64>(std::max<uint64>(stats.built, 1)))
-                    << " ms mean, " << stats.max_ms << " ms max; one lid voxel: "
-                    << (relit / edits) << " voxels, " << (static_cast<float64>(ticks) / edits)
-                    << " ticks, " << (spent / edits) << " ms, worst tick " << worst << " ms"
+        stats.built
+        << " chunks built, " << mixed << " mixed in view, "
+        << (stats.work_ms / static_cast<float64>(std::max<uint64>(stats.built, 1))) << " ms mean, "
+        << stats.max_ms << " ms max; one lid voxel: " << (relit / edits) << " voxels, "
+        << (static_cast<float64>(ticks) / edits) << " ticks, " << (spent / edits)
+        << " ms, worst tick " << worst << " ms"
     );
 }

@@ -58,7 +58,7 @@ private:
 export namespace vw::arena {
 
 struct world_setup_result {
-    game::perlin_terrain_generator::params generator_params;
+    game::terrain_params generator_params;
 };
 
 inline constexpr std::string_view torch_fixture = "arena.torch";
@@ -70,25 +70,11 @@ struct arena_fixture_spot final {
     vec2i offset{};
 };
 
-// см. docs/architecture/world.md#хранилище-мира
-class arena_decorator final : public ecs::tile_decorator {
-public:
-    arena_decorator(game::perlin_terrain_generator::params params, vec2i centre);
+[[nodiscard]] auto arena_fixture_spots() -> std::span<const arena_fixture_spot>;
 
-    auto decorate(::vw::content::tile_coord tile, std::span<ecs::terrain_column_draft> columns)
-        -> void override;
-
-    [[nodiscard]] static auto spots() -> std::span<const arena_fixture_spot>;
-
-private:
-    [[nodiscard]] auto floor_y_() -> std::optional<int32>;
-
-    game::perlin_terrain_generator generator_;
-    vec2i centre_;
-    int32 units_ = ecs::default_world_units_per_voxel;
-    std::once_flag floor_once_;
-    std::optional<int32> floor_;
-};
+auto add_arena_fixtures(
+    ecs::generation_levels& levels, std::shared_ptr<const game::relief_noise> relief, vec2i centre
+) -> void;
 
 auto setup_world_grid(ecs::world& world, task_executor& executor) -> world_setup_result;
 
@@ -180,7 +166,7 @@ private:
     std::vector<ecs::entity> skeletons_;
     std::vector<ecs::entity> allies_;
 
-    game::perlin_terrain_generator::params generator_params_;
+    game::terrain_params generator_params_;
     bool skeletons_think_ = false;
     bool ground_staffed_  = false;
     int32 staffing_wait_  = 0;

@@ -1,4 +1,4 @@
-export module vw.world:terrain.generator;
+export module vw.world:generation.tile_builder;
 
 import std;
 
@@ -58,18 +58,14 @@ struct terrain_context {
     int32 voxels_per_cell = 1;
     std::vector<terrain_chunk_draft> chunks;
     std::vector<solid_level> solid{};
+    std::span<const std::shared_ptr<const ::vw::content::region_plan>> plans{};
 };
 
-class terrain_generator {
+class tile_builder {
 public:
-    virtual ~terrain_generator()                        = default;
-    virtual auto generate(terrain_context& ctx) -> void = 0;
+    virtual ~tile_builder() = default;
 
-    [[nodiscard]] virtual auto regions_of(
-        ::vw::content::tile_coord
-    ) const -> std::optional<::vw::content::region_raster> {
-        return std::nullopt;
-    }
+    virtual auto build_column(terrain_context& ctx) const -> void = 0;
 };
 
 }  // namespace vw::ecs

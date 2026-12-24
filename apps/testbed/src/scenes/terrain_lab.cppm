@@ -31,10 +31,10 @@ private:
     auto ramp_ui_(const char* label, game::tone_ramp& ramp) -> bool;
     auto focus_ui_() -> bool;
     auto rebuild_() -> void;
-    [[nodiscard]] auto shown_() const -> game::perlin_terrain_generator::params;
+    [[nodiscard]] auto shown_() const -> game::terrain_params;
 
     std::filesystem::path file_;
-    game::perlin_terrain_generator::params params_;
+    game::terrain_params params_;
     std::string status_;
     float32 since_edit_            = -1.0F;
     float32 rebuild_after_seconds_ = 0.4F;

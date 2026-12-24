@@ -226,7 +226,7 @@ vw_use_std_module(ecs_tests)
 catch_discover_tests(ecs_tests)
 
 add_executable(world_tests
-    world/storage/tile_generator.test.cpp
+    world/generation_queue.test.cpp
     world/storage/world_persistence.test.cpp
     world/storage/stored_fixtures.test.cpp
     world/coord_map.test.cpp
@@ -378,7 +378,7 @@ if(VW_BUILD_GFX)
     endif()
 
     add_executable(particle_bench gfx/particle_bench.cpp)
-    target_link_libraries(particle_bench PRIVATE vw_gfx vw_game_worldgen)
+    target_link_libraries(particle_bench PRIVATE vw_gfx vw_game_worldgen vw_testing)
     target_compile_features(particle_bench PRIVATE cxx_std_23)
     vw_use_std_module(particle_bench)
 
@@ -453,13 +453,13 @@ target_compile_features(view_bench PRIVATE cxx_std_23)
 vw_use_std_module(view_bench)
 
 add_executable(physics_bench world/physics_bench.cpp)
-target_link_libraries(physics_bench PRIVATE vw_core vw_world_content vw_world vw_game_worldgen)
+target_link_libraries(physics_bench PRIVATE vw_core vw_world_content vw_world vw_game_worldgen vw_testing)
 target_compile_features(physics_bench PRIVATE cxx_std_23)
 vw_use_std_module(physics_bench)
 
 if(TARGET vw_gfx)
     add_executable(mesh_bench gfx/mesh_bench.cpp)
-    target_link_libraries(mesh_bench PRIVATE vw_core vw_world_content vw_world vw_game_worldgen vw_gfx)
+    target_link_libraries(mesh_bench PRIVATE vw_core vw_world_content vw_world vw_game_worldgen vw_gfx vw_testing)
     target_compile_features(mesh_bench PRIVATE cxx_std_23)
     vw_use_std_module(mesh_bench)
 endif()

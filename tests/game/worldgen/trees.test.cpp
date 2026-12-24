@@ -45,8 +45,8 @@ auto same_voxels(
 
 constexpr int32 side = 64;
 
-auto forest_params() -> perlin_terrain_generator::params {
-    perlin_terrain_generator::params p{};
+auto forest_params() -> terrain_params {
+    terrain_params p{};
     p.caves  = false;
     p.island = false;
 
@@ -61,7 +61,7 @@ auto forest_params() -> perlin_terrain_generator::params {
 class grown_columns {
 public:
     explicit grown_columns(
-        const perlin_terrain_generator::params& params
+        const terrain_params& params
     )
         : gen_{params} {}
 
@@ -72,7 +72,7 @@ public:
             .cx = cx,
             .cz = cz,
         };
-        gen_.generate(ctx);
+        gen_.build_column(ctx);
         for (auto& data : ctx.chunks) {
             const int32 cy = data.coord.y;
             chunks_.insert_or_assign(vec3i{cx, cy, cz}, std::move(data));
@@ -144,7 +144,7 @@ public:
     }
 
 private:
-    perlin_terrain_generator gen_;
+    overworld_tile_builder gen_;
     std::map<vec3i, terrain_chunk_draft, decltype([](vec3i a, vec3i b) {
                  return std::tie(a.x, a.y, a.z) < std::tie(b.x, b.y, b.z);
              })>

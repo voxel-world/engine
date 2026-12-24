@@ -61,14 +61,14 @@ private:
 class generated_column {
 public:
     generated_column(
-        const perlin_terrain_generator::params& params, int32 cx, int32 cz
+        const terrain_params& params, int32 cx, int32 cz
     )
         : gen_{params} {
         terrain_context ctx{
             .cx = cx,
             .cz = cz,
         };
-        gen_.generate(ctx);
+        gen_.build_column(ctx);
         for (auto& data : ctx.chunks) {
             const int32 cy = data.coord.y;
             chunks_.emplace(cy, std::move(data));
@@ -103,14 +103,14 @@ public:
     }
 
 private:
-    perlin_terrain_generator gen_;
+    overworld_tile_builder gen_;
     std::map<int32, terrain_chunk_draft> chunks_;
 };
 
 auto flat_params(
     float32 density
-) -> perlin_terrain_generator::params {
-    perlin_terrain_generator::params p{};
+) -> terrain_params {
+    terrain_params p{};
     p.caves  = false;
     p.plants = false;
     p.island = false;
@@ -479,7 +479,7 @@ TEST_CASE(
 TEST_CASE(
     "no grass grows on the stone of steep hills", "[world][cover]"
 ) {
-    perlin_terrain_generator::params p{};
+    terrain_params p{};
     p.caves  = false;
     p.plants = false;
     p.island = false;

@@ -46,6 +46,7 @@ testbed_app::testbed_app(
         yaw_ = args.real("--yaw", 0.0f);
     }
     lift_                  = args.real("--lift", 0.0f);
+    aside_                 = {args.real("--aside-x", 0.0f), args.real("--aside-z", 0.0f)};
     islands_               = args.flag("--islands");
     landmarks_             = args.flag("--landmarks");
     shells_                = gfx::preset_of(quality_).shells;
@@ -321,7 +322,7 @@ auto testbed_app::render(
         get_engine().get_renderer(),
         get_engine().get_world(),
         get_engine().get_camera(),
-        *generator_,
+        reference_terrain_->relief(),
         view_distance_,
         world_waiting(),
         !benching_ || bench_ready_
@@ -354,6 +355,8 @@ auto testbed_app::aimed_(
     hint.pitch = pitch_.value_or(hint.pitch);
     hint.yaw   = yaw_.value_or(hint.yaw);
     hint.offset.y += lift_;
+    hint.offset.x += aside_.x;
+    hint.offset.z += aside_.y;
     return hint;
 }
 

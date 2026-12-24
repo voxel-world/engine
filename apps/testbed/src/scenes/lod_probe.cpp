@@ -50,7 +50,7 @@ auto lod_probe_scene::build_step_(
                 .voxels_per_cell = voxels_per_cell,
             };
 
-            stand().terrain().generate(ctx);
+            stand().terrain().build_column(ctx);
 
             for (auto& draft : ctx.chunks) {
                 auto data = std::move(draft).publish(models.store()).value();

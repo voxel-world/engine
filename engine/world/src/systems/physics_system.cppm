@@ -11,7 +11,7 @@ import :components;
 import :grid;
 import :spatial;
 import :light;
-import :terrain;
+import :generation;
 
 export namespace vw::ecs {
 

@@ -175,7 +175,7 @@ auto world_grid_system::set_grid(
 }
 
 auto world_grid_system::set_generator(
-    std::unique_ptr<tile_generator> generator
+    std::unique_ptr<generation_queue> generator
 ) -> void {
     chunks_.reader.reset();
     chunks_.generator = std::move(generator);
@@ -183,7 +183,7 @@ auto world_grid_system::set_generator(
     chunks_.unknown_tiles.clear();
     chunks_.wanted_reads.clear();
     chunks_.wanted_chunks = 0;
-    chunks_.reseeded = true;
+    chunks_.reseeded      = true;
     chunks_.light_builder.reset();
     for (auto& [coord, phase] : std::exchange(chunks_.light_phases, {})) {
         chunks_.light_phases.emplace(coord, light_phase::queued);
@@ -191,9 +191,8 @@ auto world_grid_system::set_generator(
     chunks_.light_queue.assign_range(chunks_.light_phases | std::views::keys);
     chunks_.light_sorted = false;
     if (chunks_.generator) {
-        chunks_.light_builder =
-            std::make_unique<sky_light_builder>(chunks_.generator->executor());
-        chunks_.reader = std::make_unique<column_reader>(
+        chunks_.light_builder = std::make_unique<sky_light_builder>(chunks_.generator->executor());
+        chunks_.reader        = std::make_unique<column_reader>(
             chunks_.generator->store(),
             chunks_.generator->executor(),
             chunks_.generator->world_units_per_voxel()
@@ -209,11 +208,11 @@ auto world_grid_system::grid() const -> const world_grid* {
     return chunks_.grid.get();
 }
 
-auto world_grid_system::generator() -> tile_generator* {
+auto world_grid_system::generator() -> generation_queue* {
     return chunks_.generator.get();
 }
 
-auto world_grid_system::generator() const -> const tile_generator* {
+auto world_grid_system::generator() const -> const generation_queue* {
     return chunks_.generator.get();
 }
 
@@ -229,8 +228,8 @@ auto world_grid_system::has_generator() const -> bool {
     return chunks_.generator != nullptr;
 }
 
-auto world_grid_system::get_generator_stats() const -> tile_generator_stats {
-    return chunks_.generator ? chunks_.generator->stats() : tile_generator_stats{};
+auto world_grid_system::get_generator_stats() const -> generation_stats {
+    return chunks_.generator ? chunks_.generator->stats() : generation_stats{};
 }
 
 auto world_grid_system::get_reader_stats() const -> column_reader_stats {
@@ -449,7 +448,7 @@ auto world_grid_system::accept_tiles_(
         }
         layer.grid->set_tile_directory(arrival->tile, arrival->directory);
         layer.known_tiles.insert(arrival->tile);
-        layer.replan = true;
+        layer.replan         = true;
         constexpr int32 side = ::vw::content::tile_chunks;
         for (int32 index = 0; index < side * side; ++index) {
             layer.touched.insert((arrival->tile * side) + vec2i{index % side, index / side});
@@ -515,9 +514,7 @@ auto world_grid_system::plan_reads_(
     });
     layer.wanted_reads.reserve(columns.size());
     for (const auto& [at, column] : columns) {
-        layer.wanted_reads.push_back(
-            {.column = at, .levels = column.levels, .tops = column.tops}
-        );
+        layer.wanted_reads.push_back({.column = at, .levels = column.levels, .tops = column.tops});
     }
     std::ranges::sort(layer.wanted_reads, [&](const column_request& a, const column_request& b) {
         const auto far  = columns.at(a.column).nearest;
@@ -545,9 +542,7 @@ auto world_grid_system::dispatch_reads_(
         });
         const bool tops = wanted.tops && layer.planner.keeps_column(wanted.column) &&
             layer.grid->tops_of(wanted.column) == nullptr;
-        sent += layer.reader->request(
-            {.column = wanted.column, .levels = levels, .tops = tops}
-        );
+        sent += layer.reader->request({.column = wanted.column, .levels = levels, .tops = tops});
     }
 }
 
@@ -638,9 +633,9 @@ auto world_grid_system::refresh_boundary_(
     for (const spatial::cube::face face : spatial::cube::faces) {
         if (!vol.has_boundary_slice(face) && fill_face_(layer, vol, chunk_coord, face)) {
             filled = true;
-            placed->set_known_neighbors(static_cast<uint8>(
-                placed->known_neighbors() | spatial::cube::face_mask(face)
-            ));
+            placed->set_known_neighbors(
+                static_cast<uint8>(placed->known_neighbors() | spatial::cube::face_mask(face))
+            );
             layer.grid->bare_stone_around(chunk_coord, spatial::cube::face_mask(face));
         }
     }
@@ -774,10 +769,10 @@ auto world_grid_system::unload_far_(
     std::vector<vec3i> leaving;
     const auto holds_a_wall = [&](vec3i coord, const chunk& held) {
         return held.is_bared_stone() && std::ranges::any_of(chunk_sides, [&](vec3i side) {
-            const auto* beside = layer.grid->find_chunk(coord + side);
-            return beside != nullptr && !beside->is_bared_stone() &&
-                layer.planner.is_kept(coord + side);
-        });
+                   const auto* beside = layer.grid->find_chunk(coord + side);
+                   return beside != nullptr && !beside->is_bared_stone() &&
+                       layer.planner.is_kept(coord + side);
+               });
     };
     layer.grid->for_each_chunk([&](vec3i coord, const chunk& held) {
         if (!layer.planner.is_kept(coord) && !holds_a_wall(coord, held)) {
@@ -902,8 +897,8 @@ auto world_grid_system::update_status_(
 }
 
 auto world_grid_system::update_grid_stats_() -> void {
-    stats_.pending_count = chunks_.reader->pending_count() +
-        chunks_.wanted_chunks + chunks_.generator->pending_count();
+    stats_.pending_count = chunks_.reader->pending_count() + chunks_.wanted_chunks +
+        chunks_.generator->pending_count();
     stats_.loaded_count  = chunks_.grid->chunk_count();
     stats_.drawn_count   = chunks_.grid->drawn_chunk_count();
     stats_.staged_count  = static_cast<uint32>(chunks_.staged.size());
@@ -911,7 +906,8 @@ auto world_grid_system::update_grid_stats_() -> void {
     stats_.tiles_known   = static_cast<uint32>(chunks_.known_tiles.size());
     stats_.tiles_pending = chunks_.generator->pending_count();
     stats_.reads_pending = chunks_.reader->pending_count();
-    stats_.light_backlog = static_cast<uint32>(chunks_.light_phases.size()) + chunks_.relight.backlog();
+    stats_.light_backlog =
+        static_cast<uint32>(chunks_.light_phases.size()) + chunks_.relight.backlog();
     stats_.light_waiting = static_cast<uint32>(chunks_.light_blind.size());
 }
 
@@ -990,8 +986,8 @@ auto world_grid_system::get_light_stats() const -> sky_light_stats {
 
 auto world_grid_system::light_settled() const -> bool {
     const auto& layer = chunks_;
-    return layer.light_phases.empty() && layer.relight.backlog() == 0 && layer.touched.empty() && layer.wanted_reads.empty() &&
-        (!layer.reader || layer.reader->pending_count() == 0);
+    return layer.light_phases.empty() && layer.relight.backlog() == 0 && layer.touched.empty() &&
+        layer.wanted_reads.empty() && (!layer.reader || layer.reader->pending_count() == 0);
 }
 
 auto world_grid_system::stage_(
@@ -1197,8 +1193,9 @@ auto world_grid_system::build_light_(
             for (int32 dx = -1; dx <= 1; ++dx) {
                 const vec2i column{coord.x + dx, coord.z + dz};
                 auto& tops = input.tops[sky_light_input::column_index({dx, dz})];
-                tops       = ::vw::content::inside_world_columns(column) ? grid.tops_of(column) :
-                                                                           open_tops();
+                tops       = ::vw::content::inside_world_columns(column) ?
+                          grid.tops_of(column) :
+                          open_tops();
                 if (!tops) {
                     tops  = shut_tops();
                     blind = true;
@@ -1287,8 +1284,7 @@ auto world_grid_system::accept_light_(
     while (auto arrival = layer.light_builder->try_pop()) {
         ++stats_.light_built;
         const auto phase = layer.light_phases.find(arrival->chunk);
-        const bool again =
-            phase != layer.light_phases.end() && phase->second == light_phase::stale;
+        const bool again = phase != layer.light_phases.end() && phase->second == light_phase::stale;
         if (phase != layer.light_phases.end()) {
             layer.light_phases.erase(phase);
         }
@@ -1328,8 +1324,7 @@ auto world_grid_system::apply_light_(
         }
         return;
     }
-    if (layer.planner.is_kept(coord) &&
-        layer.grid->chunk_kind(coord) == world_chunk_kind::air) {
+    if (layer.planner.is_kept(coord) && layer.grid->chunk_kind(coord) == world_chunk_kind::air) {
         const auto* held = layer.grid->sky_of(coord);
         if (held == nullptr || !(*held == field)) {
             layer.grid->set_air_sky(coord, std::move(field));
@@ -1411,9 +1406,7 @@ auto world_grid_system::spread_edit_(
         }
     }
     for (const vec3i coord : opened) {
-        grid.set_air_sky(
-            coord, ::vw::content::light_field{::vw::content::light_field::max_level}
-        );
+        grid.set_air_sky(coord, ::vw::content::light_field{::vw::content::light_field::max_level});
     }
     layer.relight.note_span(low, high);
     return true;
@@ -1561,14 +1554,13 @@ auto world_grid_system::follow_edits_(
         if (!volume.is_lit()) {
             auto sky = layer.grid->take_air_sky(coord);
             volume.set_light(
-                sky ? std::move(*sky) :
-                      ::vw::content::light_field{layer.grid->absent_sky(coord)}
+                sky ? std::move(*sky) : ::vw::content::light_field{layer.grid->absent_sky(coord)}
             );
         }
         const auto before = layer.grid->tops_of({coord.x, coord.z});
         const auto moved  = settle_tops_(layer, coord, cell);
-        vec3i low        = cell ? *cell : coord * chunk::size;
-        vec3i high       = cell ? *cell : low + vec3i{chunk::size - 1};
+        vec3i low         = cell ? *cell : coord * chunk::size;
+        vec3i high        = cell ? *cell : low + vec3i{chunk::size - 1};
         if (moved.any()) {
             low.y  = std::min(low.y, moved.low);
             high.y = std::max(high.y, moved.high);

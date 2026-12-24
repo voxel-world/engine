@@ -6,6 +6,7 @@ import vw.core;
 import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
+import vw.testing;
 
 using namespace vw;
 using namespace vw::ecs;
@@ -18,16 +19,12 @@ constexpr int32 chunk_side = vw::content::voxel_occupancy::side;
 class occupancy_world {
 public:
     occupancy_world(
-        int32 columns, perlin_terrain_generator& gen
+        int32 columns, testing::planned_terrain& gen
     ) {
         vw::content::model_store store;
         for (int32 cx = 0; cx < columns; ++cx) {
             for (int32 cz = 0; cz < columns; ++cz) {
-                terrain_context ctx{
-                    .cx = cx,
-                    .cz = cz,
-                };
-                gen.generate(ctx);
+                auto ctx = gen.column({cx, cz});
 
                 for (auto& data : ctx.chunks) {
                     const int32 cy = data.coord.y;
@@ -260,7 +257,7 @@ auto measure_culling(
 TEST_CASE(
     "cave culling resolution sweep", "[world][culling][.sweep]"
 ) {
-    perlin_terrain_generator gen{perlin_terrain_generator::params{}};
+    testing::planned_terrain gen{terrain_params{}};
     const occupancy_world world{16, gen};
 
     for (const int32 cell_size : {32, 16}) {
@@ -283,7 +280,7 @@ TEST_CASE(
 TEST_CASE(
     "how much of the cave system the sky can reach", "[world][culling][.sweep]"
 ) {
-    perlin_terrain_generator gen{perlin_terrain_generator::params{}};
+    testing::planned_terrain gen{terrain_params{}};
     const occupancy_world world{4, gen};
 
     const vec3i lo = world.lo();
@@ -390,7 +387,7 @@ TEST_CASE(
 TEST_CASE(
     "engine pockets agree with a voxel flood fill", "[world][culling][.sweep]"
 ) {
-    perlin_terrain_generator gen{perlin_terrain_generator::params{}};
+    testing::planned_terrain gen{terrain_params{}};
     const occupancy_world world{2, gen};
 
     constexpr int32 cell_size = vw::content::chunk_links::cell_size;

@@ -1,5 +1,5 @@
 export module vw.game.worldgen:settings;
-import :perlin;
+import :params;
 import :biomes;
 
 import std;
@@ -9,8 +9,6 @@ import vw.world.content;
 import vw.world;
 
 export namespace vw::game {
-
-using terrain_params = perlin_terrain_generator::params;
 
 struct terrain_number_slot {
     std::string_view key;

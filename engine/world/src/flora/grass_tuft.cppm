@@ -1,6 +1,6 @@
 export module vw.world:flora.grass;
 import :grid.cell;
-import :terrain.generator;
+import :generation.tile_builder;
 
 import std;
 

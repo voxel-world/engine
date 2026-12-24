@@ -9,6 +9,7 @@ export import :light.field;
 export import :light.top_map;
 export import :content;
 export import :storage.format;
+export import :generation.plan;
 export import :storage.chunk_codec;
 export import :storage.pages;
 export import :storage.tile_index;

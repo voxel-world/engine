@@ -181,7 +181,7 @@ auto lay_level_plains(
 ) -> void {
     testing::lay_terrain(
         place.world,
-        std::make_unique<game::perlin_terrain_generator>(testing::level_plains()),
+        std::make_unique<game::overworld_tile_builder>(testing::level_plains()),
         {.units_per_voxel = 8}
     );
 }

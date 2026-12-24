@@ -43,10 +43,10 @@ TEST_CASE(
 TEST_CASE(
     "the default ground surface is where level plains put it", "[testing]"
 ) {
-    const game::perlin_terrain_generator plains{testing::level_plains()};
+    const game::overworld_tile_builder plains{testing::level_plains()};
     const testing::flat_ground ground{};
     for (const vec2i at : {vec2i{5, 3}, vec2i{0, 0}, vec2i{-40, 70}}) {
-        CHECK(plains.surface_height_at(at.x, at.y) == ground.surface_y);
+        CHECK(plains.relief().surface_height_at(at.x, at.y) == ground.surface_y);
     }
 }
 
@@ -55,17 +55,21 @@ TEST_CASE(
 ) {
     ecs::world w;
     const auto& grid = testing::lay_terrain(
-        w, std::make_unique<game::perlin_terrain_generator>(testing::level_plains()), {.reach = 1}
+        w, std::make_unique<game::overworld_tile_builder>(testing::level_plains()), {.reach = 1}
     );
 
     constexpr int32 side = ecs::chunk::size;
     CHECK(grid.column_count() == 9);
     CHECK_FALSE(grid.get_surface_voxel_y(2 * side, 0).has_value());
 
-    game::perlin_terrain_generator plains{testing::level_plains()};
+    game::overworld_tile_builder plains{testing::level_plains()};
     for (const vec2i column : {vec2i{0, 0}, vec2i{-1, 1}, vec2i{1, -1}}) {
-        ecs::terrain_context made{.cx = column.x, .cz = column.y};
-        plains.generate(made);
+        auto made = ecs::assemble_column(plains, {}, column, ecs::default_world_units_per_voxel);
+        while (!made.solid.empty()) {
+            static_cast<void>(
+                made.chunk_at(made.solid.front().y, ecs::default_world_units_per_voxel)
+            );
+        }
         std::ranges::sort(made.chunks, std::ranges::greater{}, [](const auto& c) {
             return c.coord.y;
         });
@@ -153,7 +157,7 @@ TEST_CASE(
     {
         ecs::world w;
         testing::lay_terrain(
-            w, std::make_unique<game::perlin_terrain_generator>(testing::level_plains())
+            w, std::make_unique<game::overworld_tile_builder>(testing::level_plains())
         );
     }
     const auto spent =

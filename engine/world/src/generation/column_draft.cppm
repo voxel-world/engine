@@ -1,5 +1,5 @@
-export module vw.world:terrain.column;
-import :terrain.generator;
+export module vw.world:generation.column;
+import :generation.tile_builder;
 
 import std;
 

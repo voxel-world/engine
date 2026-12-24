@@ -19,7 +19,7 @@ using ::vw::content::world_tile_min;
 namespace {
 
 auto map_params() -> region_map::params {
-    const perlin_terrain_generator::params p{};
+    const terrain_params p{};
     return region_map::params{
         .seed           = p.seed,
         .spacing_voxels = p.region_spacing_voxels,
@@ -134,13 +134,19 @@ TEST_CASE(
 TEST_CASE(
     "the generator lays nothing past the edge of the world", "[world][regions]"
 ) {
-    perlin_terrain_generator::params p{};
+    terrain_params p{};
     p.island = false;
-    const perlin_terrain_generator gen{p};
+    const overworld_tile_builder gen{p};
     const int32 edge = (world_tile_max + 1) * tile_side_voxels;
-    REQUIRE(gen.surface_height_at(edge - 300, 0).has_value());
-    REQUIRE_FALSE(gen.surface_height_at(edge + 40, 0).has_value());
-    REQUIRE_FALSE(gen.surface_height_at(0, (world_tile_min * tile_side_voxels) - 40).has_value());
-    REQUIRE(gen.regions_of({0, 0}).has_value());
-    REQUIRE(gen.regions_of({0, 0})->at(region_raster_side / 2, 0) != void_region);
+    REQUIRE(gen.relief().surface_height_at(edge - 300, 0).has_value());
+    REQUIRE_FALSE(gen.relief().surface_height_at(edge + 40, 0).has_value());
+    REQUIRE_FALSE(
+        gen.relief().surface_height_at(0, (world_tile_min * tile_side_voxels) - 40).has_value()
+    );
+    const overworld_layout layout{std::make_shared<const relief_noise>(p)};
+    const auto raster = layout.raster_of({-1, 2});
+    REQUIRE(
+        raster == static_cast<const vw::ecs::world_layout&>(layout).world_layout::raster_of({-1, 2})
+    );
+    REQUIRE(raster.at(region_raster_side / 2, 0) != void_region);
 }

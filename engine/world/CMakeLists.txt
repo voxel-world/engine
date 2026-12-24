@@ -10,6 +10,7 @@ target_sources(vw_world_content
             src/grid/model_lod.cppm
             src/light/light_field.cppm
             src/light/top_map.cppm
+            src/generation/region_plan.cppm
             src/content/serial.cppm
             src/content/version.cppm
             src/content/text_format.cppm
@@ -33,6 +34,7 @@ target_sources(vw_world_content
         src/grid/chunk_links.cpp
         src/light/light_field.cpp
         src/light/top_map.cpp
+        src/generation/region_plan.cpp
         src/content/serial.cpp
         src/content/voxm.cpp
         src/content/voxf.cpp
@@ -94,11 +96,12 @@ target_sources(vw_world
             src/light/light_relight.cppm
             src/spatial/spatial.cppm
             src/spatial/collision_catalog.cppm
-            src/grid/terrain.cppm
-            src/grid/terrain_generator.cppm
-            src/grid/gen_column.cppm
+            src/generation/generation.cppm
+            src/generation/tile_builder.cppm
+            src/generation/column_draft.cppm
+            src/generation/world_levels.cppm
+            src/generation/generation_queue.cppm
             src/storage/column_reader.cppm
-            src/storage/tile_generator.cppm
             src/storage/chunk_saver.cppm
             src/storage/fixtures.cppm
             src/storage/storage.cppm
@@ -130,7 +133,8 @@ target_sources(vw_world
             src/systems/world_grid_system.cppm
     PRIVATE
         src/storage/column_reader.cpp
-        src/storage/tile_generator.cpp
+        src/generation/world_levels.cpp
+        src/generation/generation_queue.cpp
         src/storage/chunk_saver.cpp
         src/storage/fixtures.cpp
         src/world.cpp

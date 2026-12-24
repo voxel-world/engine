@@ -7,6 +7,7 @@ import vw.core;
 import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
+import vw.testing;
 
 using namespace vw;
 using namespace vw::ecs;
@@ -181,17 +182,13 @@ namespace {
 
 struct generated_land final {
     world w;
-    perlin_terrain_generator generator{perlin_terrain_generator::params{}};
-    world_grid grid{w, perlin_terrain_generator::params{}.world_units_per_voxel};
+    testing::planned_terrain generator{terrain_params{}};
+    world_grid grid{w, terrain_params{}.world_units_per_voxel};
 
     generated_land() {
         for (int32 cx = -1; cx <= 0; ++cx) {
             for (int32 cz = -1; cz <= 0; ++cz) {
-                terrain_context made{
-                    .cx = cx,
-                    .cz = cz,
-                };
-                generator.generate(made);
+                auto made = generator.column({cx, cz});
                 std::vector<int32> levels;
                 for (auto& draft : made.chunks) {
                     auto data =

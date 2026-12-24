@@ -100,14 +100,44 @@ auto place_columns(
 
 }  // namespace
 
-auto level_plains() -> game::perlin_terrain_generator::params {
-    game::perlin_terrain_generator::params terrain{};
+auto level_plains() -> game::terrain_params {
+    game::terrain_params terrain{};
     terrain.world_bottom_y = -192;
     terrain.island         = false;
     game::plains_biome level{};
     level.height   = 0.0F;
     terrain.biomes = {level};
     return terrain;
+}
+
+planned_terrain::planned_terrain(
+    game::terrain_params params
+)
+    : relief_{std::make_shared<const game::relief_noise>(std::move(params))}
+    , levels_{game::overworld_levels(relief_)} {}
+
+auto planned_terrain::region(
+    content::region_id id
+) -> std::shared_ptr<const ecs::planned_region> {
+    const std::scoped_lock lock{mutex_};
+    auto& held = regions_[id];
+    if (!held) {
+        held = ecs::prepare_region(levels_.objects, levels_.planner->plan(id));
+    }
+    return held;
+}
+
+auto planned_terrain::column(
+    vec2i coord
+) -> ecs::terrain_column_draft {
+    std::vector<std::shared_ptr<const ecs::planned_region>> regions;
+    const auto raster = levels_.layout->raster_of(content::tile_of_column(coord));
+    for (const auto id : ecs::regions_in(raster)) {
+        regions.push_back(region(id));
+    }
+    return ecs::assemble_column(
+        *levels_.tiles, regions, coord, relief_->params().world_units_per_voxel
+    );
 }
 
 auto lay_ground(
@@ -137,7 +167,7 @@ auto lay_ground(
 }
 
 auto lay_terrain(
-    ecs::world& w, std::unique_ptr<ecs::terrain_generator> generator, const terrain_ground& ground
+    ecs::world& w, std::unique_ptr<ecs::tile_builder> generator, const terrain_ground& ground
 ) -> ecs::world_grid& {
     w.system<ecs::world_grid_system>().set_grid(
         std::make_unique<ecs::world_grid>(w, ground.units_per_voxel)
@@ -147,7 +177,7 @@ auto lay_terrain(
     for (int32 cz = -ground.reach; cz <= ground.reach; ++cz) {
         for (int32 cx = -ground.reach; cx <= ground.reach; ++cx) {
             ecs::terrain_context context{.cx = cx, .cz = cz, .voxels_per_cell = 1, .chunks = {}};
-            generator->generate(context);
+            generator->build_column(context);
             ecs::terrain_column_draft column{
                 .coord  = {cx, cz},
                 .chunks = std::move(context.chunks),

@@ -24,7 +24,7 @@ auto floor_div(
 class stepped_column {
 public:
     stepped_column(
-        perlin_terrain_generator& gen, int32 cx, int32 cz, int32 voxels_per_cell
+        overworld_tile_builder& gen, int32 cx, int32 cz, int32 voxels_per_cell
     )
         : voxels_per_cell_{voxels_per_cell} {
         terrain_context ctx{
@@ -32,7 +32,7 @@ public:
             .cz              = cz,
             .voxels_per_cell = voxels_per_cell,
         };
-        gen.generate(ctx);
+        gen.build_column(ctx);
 
         for (auto& data : ctx.chunks) {
             const int32 cy = data.coord.y;
@@ -40,10 +40,11 @@ public:
             min_cell_ = std::min(min_cell_, cy * cells_per_chunk);
             max_cell_ = std::max(max_cell_, (cy * cells_per_chunk) + cells_per_chunk - 1);
         }
+        solid_ = ctx.solid.size();
     }
 
     [[nodiscard]] auto chunk_count() const -> std::size_t {
-        return models_.size();
+        return models_.size() + solid_;
     }
 
     [[nodiscard]] auto voxels_per_cell() const -> int32 {
@@ -82,6 +83,7 @@ private:
     int32 min_cell_        = std::numeric_limits<int32>::max();
     int32 max_cell_        = std::numeric_limits<int32>::lowest();
     std::map<int32, vw::content::model_draft> models_;
+    std::size_t solid_ = 0;
 };
 
 }  // namespace
@@ -89,9 +91,9 @@ private:
 TEST_CASE(
     "a coarser step keeps the surface within the soil it can shift", "[terrain][lod]"
 ) {
-    perlin_terrain_generator::params params{};
+    terrain_params params{};
     params.plants = false;
-    perlin_terrain_generator gen{params};
+    overworld_tile_builder gen{params};
 
     const stepped_column fine{gen, 0, 0, 1};
 
@@ -123,8 +125,8 @@ TEST_CASE(
 TEST_CASE(
     "a coarser step carries its scale into the models", "[terrain][lod]"
 ) {
-    const perlin_terrain_generator::params params{};
-    perlin_terrain_generator gen{params};
+    const terrain_params params{};
+    overworld_tile_builder gen{params};
 
     for (const int32 step : {1, 2, 4}) {
         const stepped_column column{gen, 0, 0, step};
@@ -136,7 +138,7 @@ TEST_CASE(
 TEST_CASE(
     "a coarser step spends fewer chunks on the same world", "[terrain][lod]"
 ) {
-    perlin_terrain_generator gen{perlin_terrain_generator::params{}};
+    overworld_tile_builder gen{terrain_params{}};
 
     const stepped_column fine{gen, 0, 0, 1};
     const stepped_column coarse{gen, 0, 0, 2};
