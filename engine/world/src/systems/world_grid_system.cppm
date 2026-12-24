@@ -109,7 +109,7 @@ public:
     [[nodiscard]] auto grid() const -> const world_grid*;
     [[nodiscard]] auto generator() -> tile_generator*;
     [[nodiscard]] auto generator() const -> const tile_generator*;
-    [[nodiscard]] auto reader() const -> const chunk_reader*;
+    [[nodiscard]] auto reader() const -> const column_reader*;
     [[nodiscard]] auto has_grid() const -> bool;
     [[nodiscard]] auto has_generator() const -> bool;
     [[nodiscard]] auto planner() const -> const residency_planner& {
@@ -142,7 +142,7 @@ public:
 
     [[nodiscard]] auto get_stats() const -> const world_grid_system_stats&;
     [[nodiscard]] auto get_generator_stats() const -> tile_generator_stats;
-    [[nodiscard]] auto get_reader_stats() const -> chunk_reader_stats;
+    [[nodiscard]] auto get_reader_stats() const -> column_reader_stats;
     [[nodiscard]] auto get_light_settings() -> light_settings& {
         return light_settings_;
     }
@@ -168,13 +168,14 @@ private:
 
         std::unique_ptr<world_grid> grid;
         std::unique_ptr<tile_generator> generator;
-        std::unique_ptr<chunk_reader> reader;
+        std::unique_ptr<column_reader> reader;
         residency_planner planner;
 
         std::vector<planned_tile> tile_plan;
         std::unordered_set<::vw::content::tile_coord> known_tiles;
         std::unordered_set<::vw::content::tile_coord> unknown_tiles;
-        std::vector<vec3i> wanted_reads;
+        std::vector<column_request> wanted_reads;
+        uint32 wanted_chunks = 0;
         std::unordered_map<vec3i, chunk_data> staged;
         std::vector<vec3i> ready;
         bool ready_sorted = true;

@@ -53,14 +53,14 @@ auto load_now(
     while (tiles.try_pop()) {}
     auto column   = std::make_unique<terrain_column_draft>();
     column->coord = coord;
-    auto image    = tiles.store()->load_tile(tile);
-    REQUIRE(image);
-    if (!*image) {
+    auto stored   = tiles.store()->load_column(coord);
+    REQUIRE(stored);
+    if (!*stored) {
         return column;
     }
     for (int32 y = content::world_chunk_min_y; y <= content::world_chunk_max_y; ++y) {
         auto decoded =
-            decode_stored_chunk(**image, {coord.x, y, coord.y}, default_world_units_per_voxel);
+            decode_stored_chunk(**stored, {coord.x, y, coord.y}, default_world_units_per_voxel);
         REQUIRE(decoded);
         if (*decoded) {
             column->chunks.push_back(std::move(**decoded));
@@ -154,13 +154,26 @@ auto baked_sky(
     return {bottom, bake_sky_stacks(stacks, space)};
 }
 
+using stored_slots = std::map<uint16, content::encoded_chunk>;
+
 auto tile_slots(
     content::world_store& store, content::tile_coord tile
-) -> std::vector<content::stored_slot> {
-    auto image = store.load_tile(tile);
-    REQUIRE(image);
-    REQUIRE(*image);
-    return (*image)->chunks;
+) -> stored_slots {
+    stored_slots slots;
+    for (int32 z = 0; z < content::tile_chunks; ++z) {
+        for (int32 x = 0; x < content::tile_chunks; ++x) {
+            const vec2i coord = (tile * content::tile_chunks) + vec2i{x, z};
+            const auto column = store.load_column(coord);
+            REQUIRE(column);
+            REQUIRE(*column);
+            (*column)->layout().levels().for_each([&](int32 level) {
+                slots.emplace(
+                    *content::chunk_slot({coord.x, level, coord.y}), *(*column)->find(level)
+                );
+            });
+        }
+    }
+    return slots;
 }
 
 class floating_slab final : public tile_decorator {
@@ -194,7 +207,7 @@ public:
 
 auto slab_tile(
     int32 workers
-) -> std::vector<content::stored_slot> {
+) -> stored_slots {
     task_executor jobs{workers};
     auto store = content::world_store::in_memory({}, {});
     tile_generator tiles{store, plains(), jobs};
@@ -221,9 +234,15 @@ TEST_CASE(
 TEST_CASE(
     "dark air under an overhang is a dark directory record, not a chunk", "[storage][tiles]"
 ) {
-    content::tile_image image;
-    image.chunks         = slab_tile(8);
-    const auto directory = image.directory();
+    auto file = content::tile_file::open(std::make_unique<content::memory_tile_device>(), {0, 0});
+    REQUIRE(file);
+    content::tile_change change;
+    for (auto& [slot, chunk] : slab_tile(8)) {
+        change.put(slot, chunk);
+    }
+    const auto index = file->commit(change, {});
+    REQUIRE(index);
+    const auto directory = (*index)->directory();
     int32 dark           = 0;
     for (int32 y = 2; y < floating_slab::level; ++y) {
         const vec3i under{2, y, 2};
@@ -376,15 +395,12 @@ TEST_CASE(
 
     int32 data = 0;
     int32 deep = 0;
-    auto image = store->load_tile({0, 0});
-    REQUIRE(image);
-    REQUIRE(*image);
-    for (const auto& slot : (*image)->chunks) {
-        const auto coord = content::chunk_of_slot({0, 0}, slot.slot);
+    for (const auto& [slot, chunk] : tile_slots(*store, {0, 0})) {
+        const auto coord = content::chunk_of_slot({0, 0}, slot);
         if (coord.x != 3 || coord.z != 3) {
             continue;
         }
-        if (slot.chunk.kind == content::stored_chunk_kind::data) {
+        if (chunk.kind == content::stored_chunk_kind::data) {
             ++data;
         } else if (coord.y < -16) {
             ++deep;
@@ -454,19 +470,13 @@ TEST_CASE(
         uint32 flat_chunks = 0;
         std::chrono::steady_clock::duration encoding{};
         for (const auto tile : picked) {
-            std::ifstream file{root / "tiles" / content::tile_file_name(tile), std::ios::binary};
-            const std::vector<uint8> bytes{
-                std::istreambuf_iterator<char>{file}, std::istreambuf_iterator<char>{}
-            };
-            const auto image = content::read_tile_image(bytes);
-            REQUIRE(image);
-            for (const auto& slot : image->chunks) {
-                if (slot.chunk.kind != content::stored_chunk_kind::data) {
+            for (const auto& [slot, chunk] : tile_slots(*tiles.store(), tile)) {
+                if (chunk.kind != content::stored_chunk_kind::data) {
                     ++flat_chunks;
                     continue;
                 }
                 ++data_chunks;
-                const auto decoded = content::decode_chunk(slot.chunk, 16);
+                const auto decoded = content::decode_chunk(chunk, 16);
                 REQUIRE(decoded);
                 const auto view    = decoded->voxels.read();
                 const auto size_of = [&](content::chunk_source source) {

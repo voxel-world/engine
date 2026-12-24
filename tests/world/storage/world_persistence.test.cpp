@@ -370,12 +370,12 @@ TEST_CASE(
     const vec3i chunk{0, floor.y >> 6, 0};
 
     const auto stored = [&]() -> std::optional<content::decoded_chunk> {
-        auto image = store->load_tile(content::tile_of_chunk(chunk));
-        REQUIRE(image);
-        REQUIRE(*image);
-        const auto* slot = (*image)->find(*content::chunk_slot(chunk));
-        REQUIRE(slot != nullptr);
-        auto decoded = content::decode_chunk(slot->chunk, units);
+        const auto column = store->load_column({chunk.x, chunk.z});
+        REQUIRE(column);
+        REQUIRE(*column);
+        const auto held = (*column)->find(chunk.y);
+        REQUIRE(held);
+        auto decoded = content::decode_chunk(*held, units);
         REQUIRE(decoded);
         return std::move(*decoded);
     };
@@ -422,9 +422,11 @@ TEST_CASE(
     }
     REQUIRE(found);
 
-    chunk_reader reader{store, jobs, units};
+    column_reader reader{store, jobs, units};
     store->hold_writes(tile);
-    REQUIRE(reader.request(stored));
+    content::level_set level;
+    level.set(stored.y);
+    REQUIRE(reader.request({stored.x, stored.z}, level) == 1);
     reader.wait_idle();
     REQUIRE_FALSE(reader.try_pop());
     REQUIRE(reader.stats().deferred == 1);

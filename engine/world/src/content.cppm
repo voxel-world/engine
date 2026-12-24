@@ -9,5 +9,7 @@ export import :light.field;
 export import :content;
 export import :storage.format;
 export import :storage.chunk_codec;
+export import :storage.pages;
+export import :storage.tile_index;
 export import :storage.tile_file;
 export import :storage.store;

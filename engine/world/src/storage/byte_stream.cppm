@@ -6,6 +6,16 @@ import vw.core;
 
 namespace vw::content::detail {
 
+[[nodiscard]] constexpr auto checksum_of(
+    std::span<const uint8> bytes
+) -> uint64 {
+    uint64 held = 0xCBF2'9CE4'8422'2325ULL;
+    for (const uint8 byte : bytes) {
+        held = (held ^ byte) * 0x0000'0100'0000'01B3ULL;
+    }
+    return held;
+}
+
 class byte_writer {
 public:
     auto put_u8(
@@ -24,6 +34,13 @@ public:
         uint32 value
     ) -> void {
         put_le_(value, 4);
+    }
+
+    auto put_u64(
+        uint64 value
+    ) -> void {
+        put_u32(static_cast<uint32>(value));
+        put_u32(static_cast<uint32>(value >> 32U));
     }
 
     auto put_i32(
@@ -110,6 +127,11 @@ public:
 
     [[nodiscard]] auto u32() -> uint32 {
         return le_(4);
+    }
+
+    [[nodiscard]] auto u64() -> uint64 {
+        const uint64 low = u32();
+        return low | (static_cast<uint64>(u32()) << 32U);
     }
 
     [[nodiscard]] auto i32() -> int32 {

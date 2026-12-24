@@ -28,6 +28,14 @@ auto stone_chunk() -> encoded_chunk {
     };
 }
 
+auto put_stone(
+    uint16 slot
+) -> tile_change {
+    tile_change change;
+    change.put(slot, stone_chunk());
+    return change;
+}
+
 }  // namespace
 
 TEST_CASE(
@@ -58,9 +66,9 @@ TEST_CASE(
             root, sample_manifest(), catalog_versions::engine_defaults()
         );
         REQUIRE(store);
-        REQUIRE((*store)->load_tile({2, -1}).value() == nullptr);
+        REQUIRE((*store)->load_index({2, -1}).value() == nullptr);
         const auto written =
-            (*store)->update_tile({2, -1}, [](tile_image& image) { image.put(17, stone_chunk()); });
+            (*store)->update_tile({2, -1}, put_stone(17));
         REQUIRE(written);
         REQUIRE((*written)->catalogs.size() == 2);
     }
@@ -70,11 +78,15 @@ TEST_CASE(
     auto reopened = world_store::open_on_disk(root, catalog_versions::engine_defaults());
     REQUIRE(reopened);
     REQUIRE((*reopened)->manifest() == sample_manifest());
-    const auto tile = (*reopened)->load_tile({2, -1});
+    const auto tile = (*reopened)->load_index({2, -1});
     REQUIRE(tile);
     REQUIRE(*tile != nullptr);
-    REQUIRE((*tile)->find(17) != nullptr);
-    REQUIRE((*tile)->find(17)->chunk == stone_chunk());
+    REQUIRE((*tile)->holds(17));
+    const auto stored = chunk_of_slot({2, -1}, 17);
+    const auto column = (*reopened)->load_column({stored.x, stored.z});
+    REQUIRE(column);
+    REQUIRE(*column != nullptr);
+    REQUIRE((*column)->find(stored.y) == stone_chunk());
     REQUIRE((*reopened)->stats().tiles_read == 1);
 }
 
@@ -100,14 +112,12 @@ TEST_CASE(
     {
         auto store = world_store::create_on_disk(root, sample_manifest(), newer);
         REQUIRE(store);
-        REQUIRE((*store)->update_tile({0, 0}, [](tile_image& image) {
-            image.put(1, stone_chunk());
-        }));
+        REQUIRE((*store)->update_tile({0, 0}, put_stone(1)));
     }
     {
         auto current = world_store::open_on_disk(root, catalog_versions::engine_defaults());
         REQUIRE(current);
-        REQUIRE((*current)->load_tile({0, 0}).error() == store_error::incompatible_catalog);
+        REQUIRE((*current)->load_index({0, 0}).error() == store_error::incompatible_catalog);
     }
 
     auto compatible = catalog_versions::engine_defaults();
@@ -115,7 +125,7 @@ TEST_CASE(
     auto store = world_store::open_on_disk(root, compatible);
     REQUIRE(store);
     const auto rewritten =
-        (*store)->update_tile({0, 0}, [](tile_image& image) { image.put(2, stone_chunk()); });
+        (*store)->update_tile({0, 0}, put_stone(2));
     REQUIRE(rewritten);
     const auto& catalogs = (*rewritten)->catalogs;
     const auto items     = std::ranges::find(catalogs, "items", &catalog_entry::name);
@@ -128,11 +138,11 @@ TEST_CASE(
 ) {
     auto store = world_store::in_memory(sample_manifest(), catalog_versions::engine_defaults());
     REQUIRE_FALSE(store->on_disk());
-    REQUIRE(store->load_tile({5, 5}).value() == nullptr);
-    REQUIRE(store->update_tile({5, 5}, [](tile_image& image) { image.put(3, stone_chunk()); }));
-    const auto tile = store->load_tile({5, 5});
+    REQUIRE(store->load_index({5, 5}).value() == nullptr);
+    REQUIRE(store->update_tile({5, 5}, put_stone(3)));
+    const auto tile = store->load_index({5, 5});
     REQUIRE(tile);
-    REQUIRE((*tile)->find(3) != nullptr);
+    REQUIRE((*tile)->holds(3));
 }
 
 TEST_CASE(
@@ -149,9 +159,7 @@ TEST_CASE(
         workers.emplace_back([&, worker] {
             for (int32 i = 0; i < 8; ++i) {
                 const auto slot = static_cast<uint16>((worker * 8) + i);
-                if (!(*store)->update_tile({0, 0}, [&](tile_image& image) {
-                        image.put(slot, stone_chunk());
-                    })) {
+                if (!(*store)->update_tile({0, 0}, put_stone(slot))) {
                     failures.fetch_add(1);
                 }
             }
@@ -159,7 +167,40 @@ TEST_CASE(
     }
     workers.clear();
     REQUIRE(failures.load() == 0);
-    const auto tile = (*store)->load_tile({0, 0});
+    const auto tile = (*store)->load_index({0, 0});
     REQUIRE(tile);
-    REQUIRE((*tile)->chunks.size() == 32);
+    REQUIRE((*tile)->chunk_count() == 32);
+}
+
+TEST_CASE(
+    "closing idle tile files loses nothing while tiles are read and written", "[storage][world]"
+) {
+    const testing::scratch_directory scratch{"world-store-evict"};
+    auto store = world_store::create_on_disk(
+        scratch.path() / "world", sample_manifest(), catalog_versions::engine_defaults()
+    );
+    REQUIRE(store);
+    (*store)->set_cache_tiles(2);
+    std::atomic<int32> failures{0};
+    {
+        std::vector<std::jthread> workers;
+        for (int32 worker = 0; worker < 4; ++worker) {
+            workers.emplace_back([&, worker] {
+                for (int32 i = 0; i < 48; ++i) {
+                    const tile_coord tile{i % 6, 0};
+                    const auto slot = static_cast<uint16>((worker * 64) + (i / 6));
+                    const auto done = (*store)->update_tile(tile, put_stone(slot));
+                    const auto read = (*store)->load_index({(i + 3) % 6, 0});
+                    failures += done && (*done)->holds(slot) && read ? 0 : 1;
+                }
+            });
+        }
+    }
+    REQUIRE(failures.load() == 0);
+    REQUIRE((*store)->stats().cached <= 2);
+    for (int32 tile = 0; tile < 6; ++tile) {
+        const auto index = (*store)->load_index({tile, 0});
+        REQUIRE(index);
+        REQUIRE((*index)->chunk_count() == 32);
+    }
 }

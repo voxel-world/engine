@@ -21,7 +21,7 @@ struct tile_format_version {
     auto operator==(const tile_format_version&) const -> bool = default;
 };
 
-inline constexpr tile_format_version tile_format_current{1, 1};
+inline constexpr tile_format_version tile_format_current{2, 0};
 
 inline constexpr int32 stored_chunk_side = 64;
 inline constexpr int32 tile_side_voxels  = tile_chunks * stored_chunk_side;
@@ -167,6 +167,18 @@ public:
         return std::nullopt;
     }
 
+    template <typename Visit>
+    constexpr auto for_each(
+        Visit&& visit
+    ) const -> void {
+        for (int32 half = 0; half < 2; ++half) {
+            for (uint64 left = words_[static_cast<std::size_t>(half)]; left != 0U;
+                 left &= left - 1U) {
+                visit(world_chunk_min_y + (half * 64) + std::countr_zero(left));
+            }
+        }
+    }
+
     [[nodiscard]] constexpr auto raised() const -> level_set {
         return level_set{words_[0] << 1U, (words_[1] << 1U) | (words_[0] >> 63U)};
     }
@@ -304,7 +316,7 @@ private:
 
 enum class tile_section : uint32 {
     catalogs = section_tag("CATS"),
-    chunks   = section_tag("CHNK"),
+    columns  = section_tag("COLS"),
     summary  = section_tag("SUMM"),
     regions  = section_tag("REGN"),
 };

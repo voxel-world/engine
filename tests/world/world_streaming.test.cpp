@@ -362,13 +362,11 @@ TEST_CASE(
     REQUIRE(grid.chunk_kind(coord) == world_chunk_kind::unknown);
     const auto slot  = *vw::content::chunk_slot(coord);
     const auto store = gs.generator()->store();
-    REQUIRE(store->update_tile(vw::content::tile_of_chunk(coord), [&](auto& image) {
-        std::erase_if(image.chunks, [&](const auto& held) { return held.slot == slot; });
-    }));
-    const auto image = store->load_tile(vw::content::tile_of_chunk(coord));
-    REQUIRE(image);
-    REQUIRE(*image);
-    REQUIRE((*image)->find(slot) == nullptr);
+    vw::content::tile_change change;
+    change.erase(slot);
+    const auto index = store->update_tile(vw::content::tile_of_chunk(coord), change);
+    REQUIRE(index);
+    REQUIRE_FALSE((*index)->holds(slot));
 
     streamed.move_to({0, 0, 0});
     CHECK(grid.chunk_kind(coord) != world_chunk_kind::unknown);

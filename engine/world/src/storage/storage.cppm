@@ -1,6 +1,6 @@
 export module vw.world:storage;
 
-export import :storage.chunk_reader;
+export import :storage.column_reader;
 export import :storage.column_cache;
 export import :storage.tile_generator;
 export import :storage.chunk_saver;

@@ -22,6 +22,8 @@ target_sources(vw_world_content
             src/storage/tile_format.cppm
             src/storage/byte_stream.cppm
             src/storage/chunk_codec.cppm
+            src/storage/page_allocator.cppm
+            src/storage/tile_index.cppm
             src/storage/tile_file.cppm
             src/storage/world_store.cppm
     PRIVATE
@@ -35,6 +37,8 @@ target_sources(vw_world_content
         src/content/asset_ref.cpp
         src/content/model_library.cpp
         src/storage/chunk_codec.cpp
+        src/storage/page_allocator.cpp
+        src/storage/tile_index.cpp
         src/storage/tile_file.cpp
         src/storage/tile_format.cpp
         src/storage/world_store.cpp
@@ -92,7 +96,7 @@ target_sources(vw_world
             src/grid/terrain_generator.cppm
             src/grid/gen_column.cppm
             src/storage/column_cache.cppm
-            src/storage/chunk_reader.cppm
+            src/storage/column_reader.cppm
             src/storage/tile_generator.cppm
             src/storage/chunk_saver.cppm
             src/storage/fixtures.cppm
@@ -125,7 +129,7 @@ target_sources(vw_world
             src/systems/world_grid_system.cppm
     PRIVATE
         src/storage/column_cache.cpp
-        src/storage/chunk_reader.cpp
+        src/storage/column_reader.cpp
         src/storage/tile_generator.cpp
         src/storage/chunk_saver.cpp
         src/storage/fixtures.cpp

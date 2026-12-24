@@ -194,9 +194,10 @@ auto world_grid_system::set_generator(
     chunks_.tile_plan.clear();
     chunks_.unknown_tiles.clear();
     chunks_.wanted_reads.clear();
+    chunks_.wanted_chunks = 0;
     chunks_.reseeded = true;
     if (chunks_.generator) {
-        chunks_.reader = std::make_unique<chunk_reader>(
+        chunks_.reader = std::make_unique<column_reader>(
             chunks_.generator->store(),
             chunks_.generator->executor(),
             chunks_.generator->world_units_per_voxel()
@@ -221,7 +222,7 @@ auto world_grid_system::generator() const -> const tile_generator* {
     return chunks_.generator.get();
 }
 
-auto world_grid_system::reader() const -> const chunk_reader* {
+auto world_grid_system::reader() const -> const column_reader* {
     return chunks_.reader.get();
 }
 
@@ -237,8 +238,8 @@ auto world_grid_system::get_generator_stats() const -> tile_generator_stats {
     return chunks_.generator ? chunks_.generator->stats() : tile_generator_stats{};
 }
 
-auto world_grid_system::get_reader_stats() const -> chunk_reader_stats {
-    return chunks_.reader ? chunks_.reader->stats() : chunk_reader_stats{};
+auto world_grid_system::get_reader_stats() const -> column_reader_stats {
+    return chunks_.reader ? chunks_.reader->stats() : column_reader_stats{};
 }
 
 auto world_grid_system::get_stats() const -> const world_grid_system_stats& {
@@ -467,7 +468,13 @@ auto world_grid_system::plan_reads_(
     chunk_layer& layer
 ) -> void {
     layer.wanted_reads.clear();
-    const auto& grid = *layer.grid;
+    layer.wanted_chunks = 0;
+    const auto& grid    = *layer.grid;
+    struct wanted_column {
+        ::vw::content::level_set levels;
+        int64 nearest = std::numeric_limits<int64>::max();
+    };
+    std::unordered_map<vec2i, wanted_column> columns;
     layer.planner.for_each_wanted([&](vec3i coord) {
         if (!::vw::content::inside_world(coord) || !grid.has_column({coord.x, coord.z})) {
             return;
@@ -478,10 +485,19 @@ auto world_grid_system::plan_reads_(
         if (layer.staged.contains(coord) || layer.reader->is_pending(coord)) {
             return;
         }
-        layer.wanted_reads.push_back(coord);
+        auto& column = columns[{coord.x, coord.z}];
+        column.levels.set(coord.y);
+        column.nearest = std::min(column.nearest, layer.planner.distance_sq(coord));
+        ++layer.wanted_chunks;
     });
-    std::ranges::sort(layer.wanted_reads, [&](vec3i a, vec3i b) {
-        return layer.planner.distance_sq(a) > layer.planner.distance_sq(b);
+    layer.wanted_reads.reserve(columns.size());
+    for (const auto& [at, column] : columns) {
+        layer.wanted_reads.push_back({.column = at, .levels = column.levels});
+    }
+    std::ranges::sort(layer.wanted_reads, [&](const column_request& a, const column_request& b) {
+        const auto far  = columns.at(a.column).nearest;
+        const auto near = columns.at(b.column).nearest;
+        return std::tie(far, a.column.x, a.column.y) > std::tie(near, b.column.x, b.column.y);
     });
 }
 
@@ -491,15 +507,18 @@ auto world_grid_system::dispatch_reads_(
     uint32 sent = 0;
     while (!layer.wanted_reads.empty() && sent < reads_per_frame &&
            layer.reader->pending_count() < reads_in_flight) {
-        const vec3i coord = layer.wanted_reads.back();
+        const auto wanted = layer.wanted_reads.back();
         layer.wanted_reads.pop_back();
-        if (!layer.planner.is_wanted(coord) || layer.grid->has_chunk(coord) ||
-            layer.staged.contains(coord)) {
-            continue;
-        }
-        if (layer.reader->request(coord)) {
-            ++sent;
-        }
+        layer.wanted_chunks -= static_cast<uint32>(wanted.levels.count());
+        ::vw::content::level_set levels;
+        wanted.levels.for_each([&](int32 level) {
+            const vec3i coord{wanted.column.x, level, wanted.column.y};
+            if (layer.planner.is_wanted(coord) && !layer.grid->has_chunk(coord) &&
+                !layer.staged.contains(coord)) {
+                levels.set(level);
+            }
+        });
+        sent += layer.reader->request(wanted.column, levels);
     }
 }
 
@@ -895,7 +914,7 @@ auto world_grid_system::update_status_(
 
 auto world_grid_system::update_grid_stats_() -> void {
     stats_.pending_count = chunks_.reader->pending_count() +
-        static_cast<uint32>(chunks_.wanted_reads.size()) + chunks_.generator->pending_count();
+        chunks_.wanted_chunks + chunks_.generator->pending_count();
     stats_.loaded_count  = chunks_.grid->chunk_count();
     stats_.drawn_count   = chunks_.grid->drawn_chunk_count();
     stats_.staged_count  = static_cast<uint32>(chunks_.staged.size());
@@ -949,6 +968,7 @@ auto world_grid_system::clear_transient_state_(
     layer.known_tiles.clear();
     layer.unknown_tiles.clear();
     layer.wanted_reads.clear();
+    layer.wanted_chunks = 0;
     layer.staged.clear();
     layer.ready.clear();
     layer.queued.clear();

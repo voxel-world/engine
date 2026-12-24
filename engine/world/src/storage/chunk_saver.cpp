@@ -10,7 +10,6 @@ using ::vw::content::chunk_of_slot;
 using ::vw::content::chunk_slot;
 using ::vw::content::encode_chunk;
 using ::vw::content::light_field;
-using ::vw::content::tile_image;
 using ::vw::content::tile_of_chunk;
 
 namespace {
@@ -339,17 +338,17 @@ auto chunk_saver::write_(
 
     uint64 saved_count  = 0;
     uint64 erased_count = 0;
-    const auto written  = store_->update_tile(job.tile, [&](tile_image& image) {
-        for (auto& [slot, chunk] : encoded) {
-            if (chunk) {
-                image.put(slot, std::move(*chunk));
-                ++saved_count;
-            } else {
-                image.erase(slot);
-                ++erased_count;
-            }
+    ::vw::content::tile_change change;
+    for (auto& [slot, chunk] : encoded) {
+        if (chunk) {
+            change.put(slot, std::move(*chunk));
+            ++saved_count;
+        } else {
+            change.erase(slot);
+            ++erased_count;
         }
-    });
+    }
+    const auto written = store_->update_tile(job.tile, change);
     if (!written) {
         log::error(
             lc_saver,

@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import :storage.format;
+import :storage.tile_index;
 import :storage.tile_file;
 
 export namespace vw::content {
@@ -54,7 +55,8 @@ struct world_store_stats {
 
 class world_store {
 public:
-    using tile_ptr = std::shared_ptr<const tile_image>;
+    using index_ptr  = std::shared_ptr<const tile_index>;
+    using column_ptr = std::shared_ptr<const column_data>;
 
     static constexpr std::size_t default_cache_tiles = 48;
 
@@ -75,9 +77,10 @@ public:
     [[nodiscard]] auto root() const -> const std::filesystem::path&;
     [[nodiscard]] auto catalogs() const -> const catalog_versions&;
 
-    [[nodiscard]] auto load_tile(tile_coord tile) -> std::expected<tile_ptr, store_error>;
-    [[nodiscard]] auto update_tile(tile_coord tile, const std::function<void(tile_image&)>& change)
-        -> std::expected<tile_ptr, store_error>;
+    [[nodiscard]] auto load_index(tile_coord tile) -> std::expected<index_ptr, store_error>;
+    [[nodiscard]] auto load_column(vec2i column) -> std::expected<column_ptr, store_error>;
+    [[nodiscard]] auto update_tile(tile_coord tile, const tile_change& change)
+        -> std::expected<index_ptr, store_error>;
 
     auto hold_writes(tile_coord tile) -> void;
     auto release_writes(tile_coord tile) -> void;

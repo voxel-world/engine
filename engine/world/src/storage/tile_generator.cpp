@@ -15,10 +15,9 @@ using ::vw::content::inside_world_height;
 using ::vw::content::inside_world_tiles;
 using ::vw::content::light_field;
 using ::vw::content::model_view;
-using ::vw::content::stored_slot;
 using ::vw::content::tile_chunks;
 using ::vw::content::tile_coord;
-using ::vw::content::tile_image;
+using ::vw::content::tile_change;
 using ::vw::content::tile_of_column;
 
 namespace {
@@ -159,6 +158,11 @@ auto generation_limit(
 }
 
 }  // namespace
+
+struct stored_slot {
+    uint16 slot = 0;
+    ::vw::content::encoded_chunk chunk{};
+};
 
 struct tile_generator::tile_build {
     tile_coord tile{};
@@ -324,7 +328,7 @@ auto tile_generator::probe_(
         finish_({.tile = tile, .known = true, .generated = false, .directory = {}});
         return;
     }
-    auto stored = store_->load_tile(tile);
+    auto stored = store_->load_index(tile);
     if (!stored) {
         log::error(
             lc_tiles,
@@ -594,19 +598,17 @@ auto tile_generator::seal_(
         fail_(tile, static_cast<::vw::content::store_error>(build.error.load()));
         return;
     }
-    std::vector<stored_slot> slots;
+    tile_change change;
     for (auto& column : build.encoded) {
-        std::ranges::move(column, std::back_inserter(slots));
+        for (auto& stored : column) {
+            change.put(stored.slot, std::move(stored.chunk));
+        }
     }
-    std::ranges::sort(slots, {}, &stored_slot::slot);
+    change.set_regions(generator_->regions_of(tile));
     build.grid.clear();
     build.encoded.clear();
 
-    auto regions = generator_->regions_of(tile);
-    auto written = store_->update_tile(tile, [&](tile_image& image) {
-        image.chunks  = std::move(slots);
-        image.regions = regions;
-    });
+    auto written = store_->update_tile(tile, change);
     if (!written) {
         fail_(tile, written.error());
         return;
@@ -702,24 +704,20 @@ auto tile_generator::remember_column_(
 auto tile_generator::ring_column_(
     vec2i coord
 ) -> terrain_column_draft {
-    const tile_coord owner = tile_of_column(coord);
-    if (auto stored = store_->load_tile(owner); stored && *stored) {
+    if (auto stored = store_->load_column(coord); stored && *stored) {
         count_(&tile_generator_stats::ring_from_files);
         terrain_column_draft column{.coord = coord, .chunks = {}, .solid = {}};
-        for (const auto& held : (*stored)->chunks) {
-            const vec3i chunk = chunk_of_slot(owner, held.slot);
-            if (chunk.x != coord.x || chunk.z != coord.y) {
-                continue;
+        (*stored)->layout().levels().for_each([&](int32 level) {
+            const auto held = (*stored)->find(level);
+            if (const auto rock = solid_of(*held)) {
+                column.solid.push_back({.y = level, .value = *rock});
+                return;
             }
-            if (const auto rock = solid_of(held.chunk)) {
-                column.solid.push_back({.y = chunk.y, .value = *rock});
-                continue;
-            }
-            auto decoded = decode_stored_chunk(**stored, chunk, units_);
+            auto decoded = decode_stored_chunk(**stored, {coord.x, level, coord.y}, units_);
             if (decoded && *decoded) {
                 column.chunks.push_back(std::move(**decoded));
             }
-        }
+        });
         sort_by_height(column.chunks);
         std::ranges::sort(column.solid, {}, &solid_level::y);
         return column;

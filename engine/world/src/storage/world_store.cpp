@@ -7,8 +7,6 @@ namespace vw::content {
 
 namespace {
 
-constexpr uint64 tile_read_limit = 512ULL * 1024ULL * 1024ULL;
-
 auto version_text(
     uint16 major, uint16 minor
 ) -> std::string {
@@ -139,9 +137,20 @@ auto tile_file_name(
 }
 
 struct world_store::state {
-    struct cached_tile {
-        tile_ptr image;
-        uint64 used = 0;
+    struct open_tile {
+        std::shared_mutex mutex;
+        std::optional<tile_file> file;
+    };
+
+    struct held_tile {
+        std::shared_ptr<open_tile> tile;
+        uint64 used  = 0;
+        uint64 bytes = 0;
+    };
+
+    struct held_writes {
+        uint32 count = 0;
+        std::vector<std::function<void()>> waiting;
     };
 
     world_manifest manifest;
@@ -151,12 +160,7 @@ struct world_store::state {
     std::size_t cache_tiles = world_store::default_cache_tiles;
 
     mutable std::mutex mutex;
-    std::unordered_map<tile_coord, cached_tile> cache;
-    std::unordered_map<tile_coord, std::shared_ptr<std::mutex>> writers;
-    struct held_writes {
-        uint32 count = 0;
-        std::vector<std::function<void()>> waiting;
-    };
+    std::unordered_map<tile_coord, held_tile> tiles;
     std::unordered_map<tile_coord, held_writes> write_holds;
     uint64 clock = 0;
     world_store_stats stats;
@@ -167,91 +171,108 @@ struct world_store::state {
         return root / std::filesystem::path{world_tiles_folder} / tile_file_name(tile);
     }
 
-    auto remember(
-        tile_coord tile, tile_ptr image
-    ) -> void {
-        cache[tile] = {.image = std::move(image), .used = ++clock};
-        trim(tile);
-    }
-
-    auto trim(
-        std::optional<tile_coord> keep
-    ) -> void {
-        while (disk && cache.size() > cache_tiles) {
-            auto oldest = cache.end();
-            for (auto it = cache.begin(); it != cache.end(); ++it) {
-                if ((!keep || it->first != *keep) &&
-                    (oldest == cache.end() || it->second.used < oldest->second.used)) {
+    auto trim() -> void {
+        while (disk && tiles.size() > cache_tiles) {
+            auto oldest = tiles.end();
+            for (auto it = tiles.begin(); it != tiles.end(); ++it) {
+                if (it->second.tile.use_count() == 1 &&
+                    (oldest == tiles.end() || it->second.used < oldest->second.used)) {
                     oldest = it;
                 }
             }
-            if (oldest == cache.end()) {
+            if (oldest == tiles.end()) {
                 return;
             }
-            cache.erase(oldest);
+            tiles.erase(oldest);
         }
     }
 
-    [[nodiscard]] auto writer(
+    [[nodiscard]] auto hold(
         tile_coord tile
-    ) -> std::shared_ptr<std::mutex> {
+    ) -> std::shared_ptr<open_tile> {
         const std::scoped_lock lock{mutex};
-        auto& held = writers[tile];
-        if (!held) {
-            held = std::make_shared<std::mutex>();
+        auto& held = tiles[tile];
+        if (!held.tile) {
+            held.tile = std::make_shared<open_tile>();
         }
-        return held;
+        held.used   = ++clock;
+        auto shared = held.tile;
+        trim();
+        return shared;
     }
 
-    [[nodiscard]] auto read_from_disk(
-        tile_coord tile
-    ) -> std::expected<tile_ptr, store_error> {
-        const auto path   = tile_path(tile);
-        const auto exists = fs::exists(path);
-        if (!exists) {
-            return std::unexpected(store_error::io);
+    auto note_bytes(
+        tile_coord tile, const tile_file& file
+    ) -> void {
+        const uint64 bytes = disk ? sizeof(tile_index) : file.file_bytes();
+        const std::scoped_lock lock{mutex};
+        if (const auto found = tiles.find(tile); found != tiles.end()) {
+            found->second.bytes = bytes;
         }
-        if (!*exists) {
-            return tile_ptr{};
-        }
-        auto bytes = fs::read_bytes(path, tile_read_limit);
-        if (!bytes) {
-            return std::unexpected(store_error::io);
-        }
-        auto image = read_tile_image(*bytes);
-        if (!image) {
-            return std::unexpected(image.error());
-        }
-        if (image->coord != tile) {
-            return std::unexpected(store_error::malformed);
-        }
-        if (auto checked = catalogs.check(image->catalogs); !checked) {
-            return std::unexpected(checked.error());
-        }
-        return std::make_shared<const tile_image>(std::move(*image));
     }
 
-    [[nodiscard]] auto load_held(
-        tile_coord tile
-    ) -> std::expected<tile_ptr, store_error> {
-        {
-            const std::scoped_lock lock{mutex};
-            const auto found = cache.find(tile);
-            if (found != cache.end()) {
-                found->second.used = ++clock;
-                return found->second.image;
-            }
-            if (!disk) {
-                return tile_ptr{};
-            }
+    [[nodiscard]] auto open_file(
+        tile_coord tile, open_tile& held, bool create
+    ) -> std::expected<void, store_error> {
+        if (held.file && (held.file->index() || !create)) {
+            return {};
         }
-        auto read = read_from_disk(tile);
-        if (read && *read) {
+        std::unique_ptr<tile_device> device;
+        if (!disk) {
+            if (held.file) {
+                return {};
+            }
+            device = std::make_unique<memory_tile_device>();
+        } else {
+            const auto path   = tile_path(tile);
+            const auto exists = fs::exists(path);
+            if (!exists) {
+                return std::unexpected(store_error::io);
+            }
+            if (!*exists && !create) {
+                return {};
+            }
+            if (held.file) {
+                return {};
+            }
+            auto file = fs::random_file::open(path);
+            if (!file) {
+                return std::unexpected(store_error::io);
+            }
+            device = std::make_unique<disk_tile_device>(std::move(*file));
+        }
+        auto opened = tile_file::open(std::move(device), tile);
+        if (!opened) {
+            return std::unexpected(opened.error());
+        }
+        if (opened->index()) {
+            if (auto checked = catalogs.check(opened->index()->catalogs); !checked) {
+                return std::unexpected(checked.error());
+            }
             const std::scoped_lock lock{mutex};
             ++stats.tiles_read;
-            remember(tile, *read);
         }
-        return read;
+        held.file.emplace(std::move(*opened));
+        note_bytes(tile, *held.file);
+        return {};
+    }
+
+    template <typename Read>
+    [[nodiscard]] auto read(
+        tile_coord tile, Read&& use
+    ) -> std::expected<void, store_error> {
+        const auto held = hold(tile);
+        {
+            const std::shared_lock lock{held->mutex};
+            if (held->file) {
+                return use(*held->file);
+            }
+        }
+        const std::scoped_lock lock{held->mutex};
+        if (auto opened = open_file(tile, *held, false); !opened) {
+            return std::unexpected(opened.error());
+        }
+        return held->file ? use(*held->file) : std::expected<void, store_error>{};
     }
 };
 
@@ -345,58 +366,75 @@ auto world_store::catalogs() const -> const catalog_versions& {
     return state_->catalogs;
 }
 
-auto world_store::load_tile(
+auto world_store::load_index(
     tile_coord tile
-) -> std::expected<tile_ptr, store_error> {
-    {
-        const std::scoped_lock lock{state_->mutex};
-        const auto found = state_->cache.find(tile);
-        if (found != state_->cache.end()) {
-            found->second.used = ++state_->clock;
-            return found->second.image;
-        }
-        if (!state_->disk) {
-            return tile_ptr{};
-        }
+) -> std::expected<index_ptr, store_error> {
+    index_ptr found;
+    auto read = state_->read(tile, [&](const tile_file& file) -> std::expected<void, store_error> {
+        found = file.index();
+        return {};
+    });
+    if (!read) {
+        return std::unexpected(read.error());
     }
-    const auto writer = state_->writer(tile);
-    const std::scoped_lock write_lock{*writer};
-    return state_->load_held(tile);
+    return found;
+}
+
+auto world_store::load_column(
+    vec2i column
+) -> std::expected<column_ptr, store_error> {
+    const auto tile = tile_of_column(column);
+    column_ptr found;
+    auto read = state_->read(tile, [&](const tile_file& file) -> std::expected<void, store_error> {
+        if (!file.index()) {
+            return {};
+        }
+        auto data = file.read_column(
+            column.x - (tile.x * tile_chunks), column.y - (tile.y * tile_chunks)
+        );
+        if (!data) {
+            return std::unexpected(data.error());
+        }
+        found = std::make_shared<const column_data>(std::move(*data));
+        return {};
+    });
+    if (!read) {
+        return std::unexpected(read.error());
+    }
+    return found;
 }
 
 auto world_store::update_tile(
-    tile_coord tile, const std::function<void(tile_image&)>& change
-) -> std::expected<tile_ptr, store_error> {
-    const auto writer = state_->writer(tile);
-    const std::scoped_lock write_lock{*writer};
-    auto current = state_->load_held(tile);
-    if (!current) {
-        return std::unexpected(current.error());
+    tile_coord tile, const tile_change& change
+) -> std::expected<index_ptr, store_error> {
+    const auto held = state_->hold(tile);
+    const std::scoped_lock tile_lock{held->mutex};
+    if (auto opened = state_->open_file(tile, *held, true); !opened) {
+        return std::unexpected(opened.error());
     }
-    tile_image next = *current ? **current : tile_image{.coord = tile};
-    change(next);
-    next.coord    = tile;
-    next.version  = tile_format_current;
-    next.catalogs = state_->catalogs.for_write(next.catalogs);
-    auto shared   = std::make_shared<const tile_image>(std::move(next));
-    uint64 bytes  = 0;
-    if (state_->disk) {
-        const auto encoded = write_tile_image(*shared);
-        bytes              = encoded.size();
-        if (!fs::write_bytes(state_->tile_path(tile), encoded, fs::write_mode::replace)) {
-            const std::scoped_lock lock{state_->mutex};
-            ++state_->stats.failed_writes;
-            return std::unexpected(store_error::io);
+    auto& file          = *held->file;
+    const uint64 before = file.written_bytes();
+    auto written        = file.commit(
+        change,
+        state_->catalogs.for_write(
+            file.index() ? std::span<const catalog_entry>{file.index()->catalogs} :
+                           std::span<const catalog_entry>{}
+        )
+    );
+    if (!written) {
+        if (state_->disk) {
+            held->file.reset();
         }
-    } else {
-        bytes = shared->stored_bytes();
+        const std::scoped_lock lock{state_->mutex};
+        ++state_->stats.failed_writes;
+        return std::unexpected(written.error());
     }
+    state_->note_bytes(tile, file);
     const std::scoped_lock lock{state_->mutex};
     ++state_->stats.tiles_written;
-    state_->stats.bytes_written += bytes;
-    state_->stats.largest_tile = std::max(state_->stats.largest_tile, bytes);
-    state_->remember(tile, shared);
-    return shared;
+    state_->stats.bytes_written += file.written_bytes() - before;
+    state_->stats.largest_tile = std::max(state_->stats.largest_tile, file.file_bytes());
+    return *written;
 }
 
 auto world_store::hold_writes(
@@ -451,15 +489,15 @@ auto world_store::set_cache_tiles(
 ) -> void {
     const std::scoped_lock lock{state_->mutex};
     state_->cache_tiles = std::max<std::size_t>(tiles, 1);
-    state_->trim(std::nullopt);
+    state_->trim();
 }
 
 auto world_store::stats() const -> world_store_stats {
     const std::scoped_lock lock{state_->mutex};
     auto copy   = state_->stats;
-    copy.cached = state_->cache.size();
-    for (const auto& [tile, held] : state_->cache) {
-        copy.cached_bytes += held.image ? held.image->stored_bytes() : 0;
+    copy.cached = state_->tiles.size();
+    for (const auto& [tile, held] : state_->tiles) {
+        copy.cached_bytes += held.bytes;
     }
     return copy;
 }
