@@ -37,4 +37,7 @@ inline constexpr std::array prepared_terrains{
     std::span<const content::tile_coord> fresh_tiles = {}
 ) -> std::expected<std::shared_ptr<content::world_store>, std::string>;
 
+[[nodiscard]] auto prepared_world(prepared_terrain terrain)
+    -> std::expected<std::shared_ptr<content::world_store>, std::string>;
+
 }  // namespace vw::testing

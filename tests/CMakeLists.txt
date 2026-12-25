@@ -58,7 +58,7 @@ target_sources(vw_testing
 )
 set(VW_PREPARED_WORLDS_DIR "${CMAKE_CURRENT_BINARY_DIR}/prepared")
 target_compile_definitions(vw_testing PRIVATE VW_PREPARED_WORLDS_DIR="${VW_PREPARED_WORLDS_DIR}")
-target_link_libraries(vw_testing PUBLIC vw_core vw_world_content vw_world vw_game_worldgen)
+target_link_libraries(vw_testing PUBLIC vw_core vw_world_content vw_world vw_game_worldgen vw_testing_scratch)
 target_compile_features(vw_testing PUBLIC cxx_std_23)
 vw_use_std_module(vw_testing)
 vw_set_warnings(vw_testing)

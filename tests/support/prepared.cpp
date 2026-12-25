@@ -6,6 +6,7 @@ import vw.core;
 import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
+import vw.testing.scratch;
 
 namespace vw::testing {
 
@@ -159,6 +160,15 @@ auto open_prepared_world(
         return std::unexpected{std::format("cannot open the prepared {} world", spec.name)};
     }
     return *store;
+}
+
+auto prepared_world(
+    prepared_terrain terrain
+) -> std::expected<std::shared_ptr<content::world_store>, std::string> {
+    static const scratch_directory copies{"prepared-worlds"};
+    static std::atomic<uint32> taken{0};
+    const auto into = copies.path() / std::format("{}-{}", prepared_name(terrain), taken++);
+    return open_prepared_world(terrain, into);
 }
 
 }  // namespace vw::testing

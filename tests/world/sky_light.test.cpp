@@ -324,7 +324,8 @@ public:
         std::shared_ptr<content::world_store> store,
         std::unique_ptr<tile_builder> generator,
         task_executor& jobs,
-        int32 level
+        int32 level,
+        int32 far_tiles = 1
     )
         : store_{std::move(store)} {
         auto& gs = world_.system<world_grid_system>();
@@ -338,7 +339,7 @@ public:
         world_.edit<world_view_component>(viewer_).shells = {
             .near      = {.radius = 1, .half_height = 1},
             .visible   = {.radius = 1, .half_height = 1},
-            .far_tiles = 1,
+            .far_tiles = far_tiles,
         };
         look_from(level);
     }
@@ -745,7 +746,7 @@ TEST_CASE(
     const auto store    = content::world_store::in_memory({}, {});
     const int32 lowest  = flat_decks::floor_level - 1;
     constexpr int32 top = 2;
-    lit_world live{store, std::make_unique<flat_decks>(), jobs, 0};
+    lit_world live{store, std::make_unique<flat_decks>(), jobs, 0, 0};
     REQUIRE(live.grid().fill_voxels({-6, 0, -4}, {5, 3, 8}, voxel{}) > 0);
     live.require_reference("opened", lowest, top);
     const auto tops = live.grid().tops_of({0, 0});
