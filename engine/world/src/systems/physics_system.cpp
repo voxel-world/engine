@@ -86,6 +86,7 @@ auto physics_system::update(
         return;
     }
 
+
     stats_           = {};
     detailed_active_ = std::exchange(detailed_requested_, false);
     release_undriven_();
