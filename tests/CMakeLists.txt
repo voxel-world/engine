@@ -69,7 +69,7 @@ target_compile_features(prepare_worlds PRIVATE cxx_std_23)
 vw_use_std_module(prepare_worlds)
 vw_set_warnings(prepare_worlds)
 add_test(NAME prepare_worlds COMMAND prepare_worlds "${VW_PREPARED_WORLDS_DIR}")
-set_tests_properties(prepare_worlds PROPERTIES FIXTURES_SETUP prepared_worlds)
+set_tests_properties(prepare_worlds PROPERTIES FIXTURES_SETUP prepared_worlds LABELS world)
 
 add_library(vw_testing_scratch STATIC)
 target_sources(vw_testing_scratch
@@ -323,7 +323,7 @@ target_compile_definitions(world_tests PRIVATE
 target_compile_features(world_tests PRIVATE cxx_std_23)
 vw_use_std_module(world_tests)
 
-catch_discover_tests(world_tests PROPERTIES FIXTURES_REQUIRED prepared_worlds)
+catch_discover_tests(world_tests PROPERTIES FIXTURES_REQUIRED prepared_worlds LABELS world)
 
 add_executable(worldgen_tests
     game/worldgen/caves.test.cpp

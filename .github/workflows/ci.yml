@@ -23,11 +23,22 @@ env:
 
 jobs:
   build:
+    name: build (${{ matrix.config }}${{ matrix.tests && format(', {0}', matrix.part) || '' }})
     runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
-        config: [Debug, Release]
+        include:
+          - config: Debug
+            part: world
+            tests: -L world
+            save: true
+          - config: Debug
+            part: rest
+            tests: -LE world
+            save: false
+          - config: Release
+            save: true
 
     steps:
       - uses: actions/checkout@v6
@@ -85,18 +96,18 @@ jobs:
         run: cmake --build build
 
       - name: Stamp build directory
-        if: env.VW_SAVE_BUILD == 'true'
+        if: env.VW_SAVE_BUILD == 'true' && matrix.save
         run: python scripts/ci_source_times.py stamp --build-dir build --repo vcpkg
 
       - name: Save build directory
-        if: env.VW_SAVE_BUILD == 'true'
+        if: env.VW_SAVE_BUILD == 'true' && matrix.save
         uses: actions/cache/save@v4
         with:
           path: build
           key: ${{ steps.build-cache.outputs.key }}
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure --parallel
+        run: ctest --test-dir build --output-on-failure --parallel ${{ matrix.tests }}
 
   headless:
     runs-on: windows-2022
@@ -267,18 +278,18 @@ jobs:
         run: cmake --build build
 
       - name: Stamp build directory
-        if: env.VW_SAVE_BUILD == 'true'
+        if: env.VW_SAVE_BUILD == 'true' && matrix.save
         run: python scripts/ci_source_times.py stamp --build-dir build --repo vcpkg
 
       - name: Save build directory
-        if: env.VW_SAVE_BUILD == 'true'
+        if: env.VW_SAVE_BUILD == 'true' && matrix.save
         uses: actions/cache/save@v4
         with:
           path: build
           key: ${{ steps.build-cache.outputs.key }}
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure --parallel
+        run: ctest --test-dir build --output-on-failure --parallel ${{ matrix.tests }}
 
   lint:
     runs-on: ubuntu-24.04
