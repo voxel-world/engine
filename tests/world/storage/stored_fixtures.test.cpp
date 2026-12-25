@@ -4,11 +4,13 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 import vw.testing;
 import vw.testing.scratch;
 
 using namespace vw;
 using namespace vw::ecs;
+using namespace vw::game;
 
 namespace {
 
@@ -18,11 +20,11 @@ struct counter_component {
     int32 value = 0;
 };
 
-auto shallow() -> std::unique_ptr<terrain_generator> {
-    perlin_terrain_generator::params params{};
+auto shallow() -> std::unique_ptr<tile_builder> {
+    terrain_params params{};
     params.world_bottom_y = -128;
     params.island         = false;
-    return std::make_unique<perlin_terrain_generator>(params);
+    return std::make_unique<overworld_tile_builder>(params);
 }
 
 auto register_counter(
@@ -58,53 +60,61 @@ auto register_counter(
     );
 }
 
-class corner_decorator final : public tile_decorator {
+class corner_fixtures final : public tile_builder {
 public:
-    auto decorate(
-        content::tile_coord tile, std::span<terrain_column_draft> columns
-    ) -> void override {
-        for (auto& column : columns) {
-            if (column.coord != vec2i{1, 1} || column.chunks.empty()) {
-                continue;
-            }
-            auto& top = column.chunks.back();
-            top.fixtures.push_back({
-                .kind     = "test.counter",
-                .cell     = {3, 63, 3},
-                .rotation = 1,
-                .variant  = 2,
-                .blocks   = {{.tag = "counter", .version = 1, .bytes = {42, 0, 0, 0}}},
-            });
-            decorated = tile;
+    explicit corner_fixtures(
+        std::unique_ptr<tile_builder> ground
+    )
+        : ground_{std::move(ground)} {}
+
+    auto build_column(
+        terrain_context& ctx
+    ) const -> void override {
+        ground_->build_column(ctx);
+        if (vec2i{ctx.cx, ctx.cz} != vec2i{1, 1} || ctx.chunks.empty()) {
+            return;
         }
+        auto& top = *std::ranges::max_element(ctx.chunks, {}, [](const auto& chunk) {
+            return chunk.coord.y;
+        });
+        top.fixtures.push_back({
+            .kind     = "test.counter",
+            .cell     = {3, 63, 3},
+            .rotation = 1,
+            .variant  = 2,
+            .blocks   = {{.tag = "counter", .version = 1, .bytes = {42, 0, 0, 0}}},
+        });
     }
 
-    content::tile_coord decorated{-99, -99};
+private:
+    std::unique_ptr<tile_builder> ground_;
 };
 
 class fixture_world {
 public:
     fixture_world(
         std::shared_ptr<content::world_store> store,
-        std::unique_ptr<terrain_generator> generator,
+        std::unique_ptr<tile_builder> generator,
         task_executor& jobs,
-        bool registered                       = true,
-        std::shared_ptr<tile_decorator> decor = nullptr
+        bool registered = true
     ) {
         auto& gs = world_.system<world_grid_system>();
         if (registered) {
             register_counter(gs);
         }
         gs.set_grid(std::make_unique<world_grid>(world_, units));
-        auto tiles = std::make_unique<tile_generator>(store, std::move(generator));
-        tiles->set_decorator(std::move(decor));
-        gs.set_loader(std::make_unique<chunk_loader>(std::move(tiles), jobs));
-        auto saver = std::make_unique<chunk_saver>(store, jobs);
-        saver->set_quiet_seconds(0.25F);
+        auto tiles = std::make_unique<generation_queue>(store, std::move(generator), jobs, units);
+        gs.set_generator(std::move(tiles));
+        auto saver = std::make_unique<checkpoint_writer>(store, jobs);
+        saver->set_interval(0.25F);
         gs.set_saver(std::move(saver));
         viewer_ =
             world_.create().with<transform_component>().with<world_view_component>().get_entity();
-        world_.edit<world_view_component>(viewer_).view_distance = 1;
+        world_.edit<world_view_component>(viewer_).shells = {
+            .near      = {.radius = 1, .half_height = 1},
+            .visible   = {.radius = 1, .half_height = 50},
+            .far_tiles = 1,
+        };
         settle();
     }
 
@@ -121,12 +131,10 @@ public:
         int32 calm          = 0;
         while (calm < 12 && std::chrono::steady_clock::now() < deadline) {
             world_.update(0.016F);
-            const auto& stats = gs.get_stats();
-            const bool waiting =
-                stats.pending_count > 0 || stats.ready_count > 0 || stats.light_unlit > 0;
-            calm = waiting ? 0 : calm + 1;
-            if (stats.pending_count > 0 && stats.ready_count == 0) {
-                gs.loader()->wait_idle();
+            const bool waiting = !gs.streaming_settled() || !gs.light_settled();
+            calm               = waiting ? 0 : calm + 1;
+            if (waiting && gs.status().tiles_pending > 0) {
+                gs.generator()->wait_idle();
             }
         }
         REQUIRE(calm >= 12);
@@ -272,18 +280,14 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a tile decorator writes fixtures that appear when the tile loads", "[storage][fixtures]"
+    "fixtures written by the generator appear when the tile loads", "[storage][fixtures]"
 ) {
     task_executor jobs;
-    auto decor = std::make_shared<corner_decorator>();
     fixture_world session{
         content::world_store::in_memory({}, content::catalog_versions::engine_defaults()),
-        shallow(),
-        jobs,
-        true,
-        decor
+        std::make_unique<corner_fixtures>(shallow()),
+        jobs
     };
-    REQUIRE(decor->decorated == content::tile_coord{0, 0});
     const auto found = session.counters();
     REQUIRE(found.size() == 1);
     REQUIRE(found.front().second == 42);

@@ -60,26 +60,12 @@ auto require_same_voxels(
     }
 }
 
-auto sky_over_ground() -> light_field {
-    light_field sky{light_field::max_level};
-    for (int32 z = 0; z < 64; ++z) {
-        for (int32 x = 0; x < 64; ++x) {
-            for (int32 y = 0; y < 30; ++y) {
-                sky.set(x, y, z, static_cast<uint8>(std::max(0, y - 18)));
-            }
-        }
-    }
-    sky.settle();
-    return sky;
-}
-
 }  // namespace
 
 TEST_CASE(
-    "a stored chunk round-trips voxels, states, sky, cover and fixtures", "[storage][chunk]"
+    "a stored chunk round-trips voxels, states, cover and fixtures", "[storage][chunk]"
 ) {
     const auto voxels = ground_chunk();
-    const auto sky    = sky_over_ground();
     const std::array<cover_layer::entry, 2> cover_entries{
         cover_layer::entry{.support = {4, 25, 9}, .form = 3},
         cover_layer::entry{.support = {60, 22, 1}, .form = 1},
@@ -99,7 +85,6 @@ TEST_CASE(
 
     const auto encoded = encode_chunk({
         .voxels   = voxels.read(),
-        .sky      = &sky,
         .cover    = &cover,
         .fixtures = fixtures,
     });
@@ -109,10 +94,6 @@ TEST_CASE(
     const auto decoded = decode_chunk(*encoded, units);
     REQUIRE(decoded);
     require_same_voxels(voxels.read(), decoded->voxels.read());
-    REQUIRE(decoded->sky.has_value());
-    for (int32 y = 0; y < 64; ++y) {
-        REQUIRE(decoded->sky->level_at(5, y, 7) == sky.level_at(5, y, 7));
-    }
     REQUIRE(decoded->cover.form_at({4, 25, 9}) == 3);
     REQUIRE(decoded->cover.form_at({60, 22, 1}) == 1);
     REQUIRE(decoded->cover.size() == 2);
@@ -129,7 +110,6 @@ TEST_CASE(
     REQUIRE(decoded);
     const auto page = decoded->voxels.read().page_at({0, 2, 0});
     REQUIRE(page.colors.coded != nullptr);
-    REQUIRE_FALSE(decoded->sky.has_value());
 }
 
 TEST_CASE(
@@ -145,25 +125,20 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a chunk of one voxel and one sky level is stored without a frame", "[storage][chunk]"
+    "a chunk of one voxel is stored without a frame", "[storage][chunk]"
 ) {
     auto stone = model_draft::create(vec3i{64}, units);
     REQUIRE(stone);
     REQUIRE(stone->fill(voxel{color_id{70}, material_id{2}}));
-    const light_field dark{0};
-    const auto encoded = encode_chunk({.voxels = stone->read(), .sky = &dark});
+    const auto encoded = encode_chunk({.voxels = stone->read()});
     REQUIRE(encoded);
     REQUIRE(encoded->kind == stored_chunk_kind::uniform);
     REQUIRE(encoded->frame.empty());
     REQUIRE(encoded->uniform.value == voxel{color_id{70}, material_id{2}});
-    REQUIRE(encoded->uniform.sky == uint8{0});
 
     const auto decoded = decode_chunk(*encoded, units);
     REQUIRE(decoded);
     REQUIRE(decoded->voxels.read().voxel_at({63, 0, 31}) == voxel{color_id{70}, material_id{2}});
-    REQUIRE(decoded->sky.has_value());
-    REQUIRE(decoded->sky->is_uniform());
-    REQUIRE(decoded->sky->uniform_level() == 0);
 }
 
 TEST_CASE(

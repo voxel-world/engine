@@ -66,7 +66,14 @@ public:
 
     [[nodiscard]] auto get_stats() const -> const engine_stats&;
 
+    [[nodiscard]] auto is_world_loading() const -> bool {
+        return world_loading_;
+    }
+
 private:
+    [[nodiscard]] auto loading_budget_ms_() -> float32;
+    [[nodiscard]] auto near_meshes_pending_() -> bool;
+
     engine(ecs::world& world, std::unique_ptr<task_executor> executor, engine_config settings);
     auto initialize_(engine_config settings) -> void;
     [[nodiscard]] auto render_(app& application, float32 delta_time) -> bool;
@@ -120,9 +127,13 @@ private:
     uint64 frame_index_       = 0;
     uint64 bench_start_frame_ = 0;
 
-    float32 ready_ms_    = 0.0f;
-    uint64 ready_frames_ = 0;
-    bool ready_recorded_ = false;
+    float32 ready_ms_       = 0.0f;
+    uint64 ready_frames_    = 0;
+    bool ready_recorded_    = false;
+    bool world_loading_     = true;
+    float32 streaming_pace_ = 1.0F;
+    std::optional<std::chrono::steady_clock::time_point> visible_since_;
+    std::vector<entity> unmeshed_near_;
 
     static constexpr float32 memory_update_interval_sec_ = 1.0f;
 

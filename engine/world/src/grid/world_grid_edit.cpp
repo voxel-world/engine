@@ -287,11 +287,20 @@ struct world_edit_storage {
         if (const auto existing = index_of(coord); existing != no_edit) {
             return existing;
         }
-        if (!::vw::content::inside_world_height(coord.y)) {
+        if (!::vw::content::inside_world(coord)) {
             static_cast<void>(fail(world_edit_error::outside_world));
             return std::unexpected(*error_);
         }
         auto* target = grid_->get_chunk(coord);
+        if (target == nullptr && grid_->chunk_kind(coord) == world_chunk_kind::stone) {
+            target = grid_->bare_stone(coord);
+            if (target == nullptr) {
+                static_cast<void>(fail(world_edit_error::model_failure));
+                return std::unexpected(*error_);
+            }
+            topology_  = grid_->topology_revision();
+            occupancy_ = grid_->occupancy_serial();
+        }
         auto& models = grid_->world_->system<model_system>();
         if (target == nullptr) {
             auto draft =
@@ -336,13 +345,14 @@ struct world_edit_storage {
         vec3i coord, bool needs_terrain
     ) -> std::expected<bool, world_edit_error> {
         if (skip_absent_) {
-            return context_.find_chunk(coord) != nullptr;
+            const auto kind = context_.kind_of(coord);
+            return kind == world_chunk_kind::data || kind == world_chunk_kind::stone;
         }
-        if (!context_.has_column({coord.x, coord.z})) {
+        if (!context_.chunk_known(coord)) {
             static_cast<void>(fail(world_edit_error::unknown_column));
             return std::unexpected(*error_);
         }
-        if (context_.find_chunk(coord) == nullptr) {
+        if (context_.kind_of(coord) == world_chunk_kind::air) {
             return needs_terrain || index_of(coord) != no_edit;
         }
         return true;
@@ -468,10 +478,12 @@ struct world_edit_storage {
     auto validate_fixture(
         const fixture_entry& entry, bool retained = false
     ) -> std::expected<void, world_edit_error> {
-        for (int32 z = entry.cells.low.z >> 6; z <= (entry.cells.high.z >> 6); ++z) {
-            for (int32 x = entry.cells.low.x >> 6; x <= (entry.cells.high.x >> 6); ++x) {
-                if (!retained && !context_.has_column({x, z})) {
-                    return fail(world_edit_error::unknown_column);
+        for (int32 y = entry.cells.low.y >> 6; y <= (entry.cells.high.y >> 6); ++y) {
+            for (int32 z = entry.cells.low.z >> 6; z <= (entry.cells.high.z >> 6); ++z) {
+                for (int32 x = entry.cells.low.x >> 6; x <= (entry.cells.high.x >> 6); ++x) {
+                    if (!retained && !context_.chunk_known({x, y, z})) {
+                        return fail(world_edit_error::unknown_column);
+                    }
                 }
             }
         }
@@ -481,7 +493,8 @@ struct world_edit_storage {
                     const vec3i cell{
                         static_cast<int32>(x), static_cast<int32>(y), static_cast<int32>(z)
                     };
-                    if (retained && !context_.has_column({cell.x >> 6, cell.z >> 6})) {
+                    if (retained &&
+                        !context_.chunk_known({cell.x >> 6, cell.y >> 6, cell.z >> 6})) {
                         continue;
                     }
                     const auto owner = fixture_owner(cell);
@@ -625,7 +638,7 @@ struct world_edit_storage {
             return view.valid() ? view.voxel_at(local_of(cell)) : voxel{};
         }
         const auto view = source(coord);
-        return view ? view->voxel_at(local_of(cell)) : voxel{};
+        return view ? view->voxel_at(local_of(cell)) : grid_->absent_voxel(coord);
     }
 
     auto read_matter(
@@ -634,7 +647,7 @@ struct world_edit_storage {
         if (const auto status = ready(); !status) {
             return std::unexpected(status.error());
         }
-        if (!context_.has_column({cell.x >> 6, cell.z >> 6})) {
+        if (!context_.chunk_known({cell.x >> 6, cell.y >> 6, cell.z >> 6})) {
             static_cast<void>(fail(world_edit_error::unknown_column));
             return std::unexpected(*error_);
         }
@@ -759,7 +772,7 @@ struct world_edit_storage {
         const auto before = source(coord);
         if (error_)
             return std::unexpected(*error_);
-        if ((before ? before->voxel_at(local) : voxel{}) == value) {
+        if ((before ? before->voxel_at(local) : grid_->absent_voxel(coord)) == value) {
             return {};
         }
         const auto index = ensure(coord);
@@ -792,7 +805,9 @@ struct world_edit_storage {
         const auto before = source(coord);
         if (error_)
             return std::unexpected(*error_);
-        if (!before || before->voxel_at(local).is_empty() || before->state_at(local) == state) {
+        const voxel here     = before ? before->voxel_at(local) : grid_->absent_voxel(coord);
+        const voxel_state is = before ? before->state_at(local) : voxel_state{};
+        if (here.is_empty() || is == state) {
             return {};
         }
         const auto index = ensure(coord);
@@ -853,12 +868,13 @@ struct world_edit_storage {
                     auto view = source(coord);
                     if (error_)
                         return std::unexpected(*error_);
-                    uint32 index = index_of(coord);
+                    const voxel absent = view ? voxel{} : grid_->absent_voxel(coord);
+                    uint32 index       = index_of(coord);
                     for (int32 y = from.y; y <= to.y; ++y) {
                         for (int32 z = from.z; z <= to.z; ++z) {
                             for (int32 x = from.x; x <= to.x; ++x) {
                                 const vec3i local{x, y, z};
-                                const voxel before = view ? view->voxel_at(local) : voxel{};
+                                const voxel before = view ? view->voxel_at(local) : absent;
                                 const vec3i cell   = base + local;
                                 const bool fixture = !value.is_empty() && occupied(cell);
                                 if (fixture && !only_empty) {
@@ -940,8 +956,10 @@ struct world_edit_storage {
             bool unknown   = false;
             for (int64 z = entry->under_low.z; z <= entry->under_high.z && !supported; ++z) {
                 for (int64 x = entry->under_low.x; x <= entry->under_high.x; ++x) {
-                    if (!context_.has_column(
-                            {static_cast<int32>(x >> 6), static_cast<int32>(z >> 6)}
+                    if (!context_.chunk_known(
+                            {static_cast<int32>(x >> 6),
+                             entry->under_low.y >> 6,
+                             static_cast<int32>(z >> 6)}
                         )) {
                         unknown = true;
                         continue;
@@ -1297,10 +1315,13 @@ struct world_edit_storage {
             if (!grid_->chunks_.insert(edit.coord, std::move(edit.prepared)).second) {
                 std::terminate();
             }
-            auto* levels        = grid_->column_chunks_.find({edit.coord.x, edit.coord.z});
-            const auto position = std::ranges::lower_bound(*levels, edit.coord.y);
-            if (position == levels->end() || *position != edit.coord.y) {
-                levels->insert(position, edit.coord.y);
+            auto& levels = *grid_->column_chunks_.try_emplace({edit.coord.x, edit.coord.z}).first;
+            const auto position = std::ranges::lower_bound(levels, edit.coord.y);
+            if (position == levels.end() || *position != edit.coord.y) {
+                levels.insert(position, edit.coord.y);
+            }
+            if (auto* known = grid_->known_columns_.find({edit.coord.x, edit.coord.z})) {
+                known->set_data(edit.coord.y);
             }
         }
         if (materialized) {
@@ -1348,11 +1369,14 @@ struct world_edit_storage {
                             neighbor->get_volume()->read_voxels(),
                             grid_->world_->catalog().materials.swaying()
                         );
-                    } else if (grid_->has_column(
-                                   {edit.coord.x + spatial::cube::normal_offset(face).x,
-                                    edit.coord.z + spatial::cube::normal_offset(face).z}
-                               )) {
-                        volume.set_boundary_air(face);
+                    } else {
+                        const auto kind =
+                            grid_->chunk_kind(edit.coord + spatial::cube::normal_offset(face));
+                        if (kind == world_chunk_kind::air) {
+                            volume.set_boundary_air(face);
+                        } else if (kind == world_chunk_kind::stone) {
+                            volume.set_boundary_stone(face);
+                        }
                     }
                     if (volume.has_boundary_slice(face)) {
                         edit.target->set_known_neighbors(
@@ -1371,6 +1395,23 @@ struct world_edit_storage {
                         neighbor->known_neighbors() | spatial::cube::face_mask(opposite)
                     );
                 }
+            }
+        }
+    }
+
+    auto settle_stone() -> void {
+        for (const auto& edit : chunks_) {
+            if (!edit.geometry && !edit.state) {
+                continue;
+            }
+            edit.target->bared_stone_ = false;
+            if (auto* known = grid_->known_columns_.find({edit.coord.x, edit.coord.z})) {
+                known->set_data(edit.coord.y);
+            }
+            if (edit.geometry) {
+                grid_->bare_stone_around(
+                    edit.coord, edit.materialized ? spatial::cube::all_faces_mask : edit.boundaries
+                );
             }
         }
     }
@@ -1650,6 +1691,7 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
             }
         }
     }
+    storage.settle_stone();
     abort();
     return *result;
 }

@@ -98,6 +98,36 @@ auto chunk_volume::set_boundary_air(
     ++boundary_revision_;
 }
 
+auto chunk_volume::set_boundary_stone(
+    spatial::cube::face face
+) -> void {
+    const bool known = has_boundary_slice(face);
+    if (boundary_ == nullptr) {
+        boundary_ = std::make_shared<model_boundary>();
+    }
+    auto& plane         = boundary_->faces[face];
+    const auto previous = plane.rows;
+    plane.rows.fill(~uint64{0});
+    boundary_->leaf_faces[face].clear();
+    boundary_->valid |= spatial::cube::face_mask(face);
+    if (!known || previous != plane.rows) {
+        ++boundary_revision_;
+    }
+}
+
+auto chunk_volume::closes_face(
+    spatial::cube::face face, const material_set& swaying
+) const -> bool {
+    const auto voxels = read_voxels();
+    if (!voxels.valid() || voxels.size() != vec3i{side}) {
+        return false;
+    }
+    face_occupancy plane;
+    face_occupancy leaves;
+    return extract_face(voxels, face, plane, swaying, leaves) &&
+        std::ranges::all_of(plane.rows, [](uint64 row) { return row == ~uint64{0}; });
+}
+
 auto chunk_volume::set_boundary_slice(
     spatial::cube::face face, model_view neighbor, const material_set& swaying
 ) -> void {

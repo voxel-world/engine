@@ -147,7 +147,8 @@ chunk::chunk(
     , volume_(std::move(other.volume_))
     , fill_(other.fill_)
     , known_neighbors_(other.known_neighbors_)
-    , drawn_(other.drawn_) {
+    , drawn_(other.drawn_)
+    , bared_stone_(other.bared_stone_) {
     other.world_ = nullptr;
     other.ent_   = invalid_entity;
     other.drawn_ = false;
@@ -168,6 +169,7 @@ auto chunk::operator=(
         fill_                  = other.fill_;
         known_neighbors_       = other.known_neighbors_;
         drawn_                 = other.drawn_;
+        bared_stone_           = other.bared_stone_;
         other.world_           = nullptr;
         other.ent_             = invalid_entity;
         other.drawn_           = false;

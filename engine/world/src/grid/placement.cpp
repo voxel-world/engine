@@ -159,6 +159,16 @@ auto placement_index::erase_cover_column(
     cover_columns_.erase(column);
 }
 
+auto placement_index::erase_cover_chunk(
+    vec3i coord
+) -> void {
+    if (cover_chunks_.find(coord) == nullptr) {
+        return;
+    }
+    invalidate_cover_();
+    erase_cover_chunk_(coord);
+}
+
 auto placement_index::reserve(
     const physics::cell_box& cells, entity owner
 ) -> bool {

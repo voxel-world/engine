@@ -8,7 +8,7 @@ import :ecs;
 import :components;
 import :grid;
 import :spatial;
-import :terrain;
+import :generation;
 
 export namespace vw::ecs {
 

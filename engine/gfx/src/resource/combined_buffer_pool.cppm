@@ -127,16 +127,29 @@ public:
 
     [[nodiscard]] auto mesh_write_budget() const -> uint32;
 
+    auto set_loading(
+        bool loading
+    ) -> void {
+        loading_ = loading;
+    }
+
 private:
+    bool loading_ = false;
+
     struct write_candidate {
         bool held       = false;
         float32 dist_sq = 0.0f;
         entity ent;
 
+        [[nodiscard]] auto urgency() const -> float32 {
+            constexpr float32 replacement_waits = 2.25F;
+            return held ? dist_sq * replacement_waits : dist_sq;
+        }
+
         [[nodiscard]] auto operator<(
             const write_candidate& other
         ) const -> bool {
-            return held != other.held ? !held : dist_sq < other.dist_sq;
+            return urgency() < other.urgency();
         }
     };
 
@@ -195,7 +208,6 @@ private:
 
     std::unordered_map<entity, vw::content::chunk_links> chunk_links_;
 
-    std::unordered_map<vec2i, int32> column_top_;
     ecs::chunk_walk_scratch chunk_walk_scratch_;
 
     mutable combined_buffer_pool_stats stats_;

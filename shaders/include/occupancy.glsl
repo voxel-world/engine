@@ -1,14 +1,13 @@
 const int OCCUPANCY_CHUNK_SHIFT  = 6;
 const float OCCUPANCY_CHUNK      = 64.0;
 const ivec3 OCCUPANCY_FINE_MASK  = ivec3(511, 511, 511);
-const int OCCUPANCY_TEXTURE_MASK = 255;
 const int OCCUPANCY_COARSE_MASK  = 127;
 const int OCCUPANCY_STEP_LIMIT   = 192;
 const float OCCUPANCY_NUDGE      = 1.0e-3;
 
 layout(set = OCCUPANCY_SET, binding = 0) uniform OccupancyParams {
     ivec4 origin[3];
-    uvec4 valid[96];
+    uvec4 valid[288];
 } occupancy;
 
 layout(set = OCCUPANCY_SET, binding = 1) uniform usampler3D occupancyBricks[3];
@@ -61,17 +60,28 @@ struct OccupancyHit {
 };
 
 int occupancyFirstValidBit(int level) {
-    return level == 0 ? 0 : (level == 1 ? 4096 : 8192);
+    return level == 0 ? 0 : (level == 1 ? 4096 : 20480);
+}
+
+bool occupancyHolds(ivec3 chunk, int level) {
+    int side    = occupancy.origin[level].w;
+    uvec3 local = uvec3(chunk - occupancy.origin[level].xyz);
+    return all(lessThan(local, uvec3(side, 16, side)));
+}
+
+ivec3 occupancyMask(int level, int bricks) {
+    int side = occupancy.origin[level].w;
+    return (ivec3(side, 16, side) * bricks) - 1;
 }
 
 bool occupancyKnows(ivec3 chunk, int level) {
-    uvec3 local = uvec3(chunk - occupancy.origin[level].xyz);
-    if (any(greaterThanEqual(local, uvec3(16u)))) {
+    if (!occupancyHolds(chunk, level)) {
         return false;
     }
 
-    ivec3 slot = chunk & 15;
-    uint bit   = uint(occupancyFirstValidBit(level) + (slot.x | (slot.y << 4) | (slot.z << 8)));
+    int side   = occupancy.origin[level].w;
+    ivec3 slot = chunk & (ivec3(side, 16, side) - 1);
+    uint bit   = uint(occupancyFirstValidBit(level) + slot.x + (side * (slot.y + (16 * slot.z))));
     uint word  = occupancy.valid[bit >> 7u][(bit >> 5u) & 3u];
     return ((word >> (bit & 31u)) & 1u) != 0u;
 }
@@ -81,9 +91,9 @@ uint occupancyBrickAt(ivec3 voxel, int level) {
         return texelFetch(occupancyBricks[0], (voxel >> 1) & OCCUPANCY_FINE_MASK, 0).r;
     }
     if (level == 1) {
-        return texelFetch(occupancyBricks[1], (voxel >> 2) & OCCUPANCY_TEXTURE_MASK, 0).r;
+        return texelFetch(occupancyBricks[1], (voxel >> 2) & occupancyMask(1, 16), 0).r;
     }
-    return texelFetch(occupancyBricks[2], (voxel >> 3) & OCCUPANCY_COARSE_MASK, 0).r;
+    return texelFetch(occupancyBricks[2], (voxel >> 3) & occupancyMask(2, 8), 0).r;
 }
 
 uint occupancySwayAt(ivec3 voxel) {

@@ -4,6 +4,7 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 import vw.gfx.window;
 import vw.gfx;
 
@@ -13,8 +14,8 @@ auto testbed_app::setup_world_grid() -> void {
     auto& world = get_engine().get_world();
 
     install_terrain_(
-        ecs::perlin_terrain_generator::params{
-            .island = false,
+        game::terrain_params{
+            .island = islands_,
         }
     );
 
@@ -24,39 +25,84 @@ auto testbed_app::setup_world_grid() -> void {
             .with<ecs::world_view_component>()
             .get_entity();
 
-    world.edit<ecs::world_view_component>(viewer_).view_distance = view_distance_;
+    world.edit<ecs::world_view_component>(viewer_).shells = shells_;
+}
+
+auto testbed_app::apply_view_reach_() -> void {
+    auto& renderer           = get_engine().get_renderer();
+    const float32 draw_reach = static_cast<float32>(shells_.visible.radius) *
+        static_cast<float32>(ecs::chunk::size) *
+        static_cast<float32>(generator_params_.world_units_per_voxel);
+    auto& fog         = renderer.get_fog_settings();
+    fog.near_distance = gfx::preset_of(quality_).fog_near_share * draw_reach;
+    fog.far_distance  = gfx::fog_far_share * draw_reach;
+    get_engine().get_camera().set_far(fog.far_distance);
+}
+
+// см. docs/architecture/rendering.md#пресеты-качества
+auto testbed_app::apply_quality_(
+    gfx::quality_tier tier
+) -> void {
+    const auto& preset = gfx::preset_of(tier);
+    quality_           = tier;
+    view_distance_     = preset.view_distance_columns();
+    shells_            = preset.shells;
+    auto& renderer     = get_engine().get_renderer();
+    renderer.set_render_scale(preset.render_scale);
+    renderer.get_grass_settings().radius_columns = preset.grass_radius_columns;
+    renderer.get_bloom_settings().enabled        = preset.bloom;
+    renderer.get_ray_settings().shadow_distance  = preset.shadow_distance;
+    if (store_) {
+        store_->set_cache_tiles(preset.store_cache_tiles);
+    }
+    auto& world = get_engine().get_world();
+    if (world.registry().alive(viewer_)) {
+        world.edit<ecs::world_view_component>(viewer_).shells = shells_;
+    }
+    lod_distance_ = gfx::lod_base_chunks_behind_fog(view_distance_);
+    world.system<gfx::lod_system>().set_default_base_distance(
+        lod_distance_ * static_cast<float32>(ecs::chunk::size * world_units_per_voxel())
+    );
+    apply_view_reach_();
 }
 
 auto testbed_app::rebuild_terrain(
-    ecs::perlin_terrain_generator::params params
+    game::terrain_params params
 ) -> void {
     install_terrain_(std::move(params));
 }
 
 auto testbed_app::install_terrain_(
-    ecs::perlin_terrain_generator::params params
+    game::terrain_params params
 ) -> void {
     auto& world = get_engine().get_world();
 
     generator_params_  = std::move(params);
-    reference_terrain_ = std::make_unique<ecs::perlin_terrain_generator>(generator_params_);
-    generator_         = reference_terrain_.get();
+    const auto relief  = std::make_shared<const game::relief_noise>(generator_params_);
+    reference_terrain_ = std::make_unique<const game::overworld_tile_builder>(relief);
     const int32 units  = generator_params_.world_units_per_voxel;
 
     auto& gs = world.system<ecs::world_grid_system>();
     gs.set_grid(nullptr);
     store_ = open_store_();
 
-    std::unique_ptr<ecs::terrain_generator> generator;
+    ecs::generation_levels levels;
     if (!no_generator_) {
-        generator = std::make_unique<ecs::perlin_terrain_generator>(generator_params_);
+        levels = game::overworld_levels(relief);
+        if (landmarks_) {
+            add_testbed_landmarks(levels, relief);
+        }
     }
-    auto tiles  = std::make_unique<ecs::tile_generator>(store_, std::move(generator), units);
+    store_->set_cache_tiles(gfx::preset_of(quality_).store_cache_tiles);
+    auto tiles =
+        std::make_unique<ecs::generation_queue>(store_, std::move(levels), *executor_, units);
     auto grid   = std::make_unique<ecs::world_grid>(world, units);
     world_grid_ = grid.get();
     gs.set_grid(std::move(grid));
-    gs.set_loader(std::make_unique<ecs::chunk_loader>(std::move(tiles), *executor_));
-    gs.set_saver(std::make_unique<ecs::chunk_saver>(store_, *executor_));
+    gs.set_generator(std::move(tiles));
+    auto writer = std::make_unique<ecs::checkpoint_writer>(store_, *executor_);
+    writer->set_interval(checkpoint_seconds_);
+    gs.set_saver(std::move(writer));
 
     const auto chunk_units =
         static_cast<float32>(ecs::chunk::size * generator_params_.world_units_per_voxel);
@@ -102,7 +148,7 @@ auto testbed_app::try_place_camera() -> void {
     }
 
     for (auto column : {vec2i{0, 0}, vec2i{-1, 0}, vec2i{0, -1}, vec2i{-1, -1}}) {
-        if (!world_grid_->has_column(column)) {
+        if (world_grid_->tops_of(column) == nullptr) {
             return;
         }
     }
@@ -123,6 +169,7 @@ auto testbed_app::try_place_camera() -> void {
     if (!highest) {
         return;
     }
+    highest = ground_.value_or(*highest);
 
     auto scale    = static_cast<float32>(generator_params_.world_units_per_voxel);
     float32 cam_y = static_cast<float32>(*highest + eye_height) * scale;
@@ -138,12 +185,15 @@ auto testbed_app::try_place_camera() -> void {
     );
 }
 
+auto testbed_app::world_waiting() const -> bool {
+    return get_engine().is_world_loading();
+}
+
 [[nodiscard]] auto testbed_app::streaming_settled() const -> bool {
-    const auto& stats    = get_engine().get_world().system<ecs::world_grid_system>().get_stats();
+    const auto& system   = get_engine().get_world().system<ecs::world_grid_system>();
     const auto& renderer = get_engine().get_renderer();
     const auto backlog   = renderer.get_mesh_backlog();
-    return stats.pending_count == 0 && stats.ready_count == 0 &&
-        get_engine().get_world().system<ecs::world_grid_system>().light_settled() &&
+    return system.streaming_settled() && system.light_settled() &&
         renderer.get_mesh_pool().get_pending_count() == 0 && backlog.waiting.empty() &&
         backlog.meshing.empty() && backlog.writing.empty();
 }

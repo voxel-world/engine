@@ -9,6 +9,8 @@ target_sources(vw_world_content
             src/grid/chunk_links.cppm
             src/grid/model_lod.cppm
             src/light/light_field.cppm
+            src/light/top_map.cppm
+            src/generation/region_plan.cppm
             src/content/serial.cppm
             src/content/version.cppm
             src/content/text_format.cppm
@@ -22,6 +24,8 @@ target_sources(vw_world_content
             src/storage/tile_format.cppm
             src/storage/byte_stream.cppm
             src/storage/chunk_codec.cppm
+            src/storage/page_allocator.cppm
+            src/storage/tile_index.cppm
             src/storage/tile_file.cppm
             src/storage/world_store.cppm
     PRIVATE
@@ -29,13 +33,18 @@ target_sources(vw_world_content
         src/grid/cover_layer.cpp
         src/grid/chunk_links.cpp
         src/light/light_field.cpp
+        src/light/top_map.cpp
+        src/generation/region_plan.cpp
         src/content/serial.cpp
         src/content/voxm.cpp
         src/content/voxf.cpp
         src/content/asset_ref.cpp
         src/content/model_library.cpp
         src/storage/chunk_codec.cpp
+        src/storage/page_allocator.cpp
+        src/storage/tile_index.cpp
         src/storage/tile_file.cpp
+        src/storage/tile_format.cpp
         src/storage/world_store.cpp
 )
 
@@ -80,28 +89,23 @@ target_sources(vw_world
             src/components/animation_components.cppm
             src/components/variant_component.cppm
             src/components/structure_components.cppm
+            src/residency/shells.cppm
+            src/residency/column_streamer.cppm
             src/components/world_view_component.cppm
             src/light/light.cppm
-            src/light/light_column.cppm
-            src/light/light_bake.cppm
+            src/light/sky_light.cppm
+            src/light/light_relight.cppm
             src/spatial/spatial.cppm
             src/spatial/collision_catalog.cppm
-            src/grid/terrain.cppm
-            src/grid/terrain_generator.cppm
-            src/grid/gen_column.cppm
-            src/grid/chunk_loader.cppm
-            src/storage/column_source.cppm
-            src/storage/column_cache.cppm
-            src/storage/tile_generator.cppm
-            src/storage/chunk_saver.cppm
+            src/generation/generation.cppm
+            src/generation/tile_builder.cppm
+            src/generation/column_draft.cppm
+            src/generation/world_levels.cppm
+            src/generation/generation_queue.cppm
+            src/storage/column_reader.cppm
+            src/storage/checkpoint_writer.cppm
             src/storage/fixtures.cppm
             src/storage/storage.cppm
-            src/grid/terrain_palette.cppm
-            src/grid/perlin_noise.cppm
-            src/grid/terrain_biomes.cppm
-            src/grid/region_map.cppm
-            src/grid/perlin_terrain_generator.cppm
-            src/grid/terrain_settings.cppm
             src/grid/grid.cppm
             src/grid/coord_map.cppm
             src/grid/chunk_storage.cppm
@@ -109,7 +113,6 @@ target_sources(vw_world
             src/grid/cell.cppm
             src/grid/placement.cppm
             src/flora/grass_tuft.cppm
-            src/flora/trees.cppm
             src/grid/chunk.cppm
             src/grid/world_grid.cppm
             src/grid/grid_voxels.cppm
@@ -130,9 +133,10 @@ target_sources(vw_world
             src/systems/structure_system.cppm
             src/systems/world_grid_system.cppm
     PRIVATE
-        src/storage/column_cache.cpp
-        src/storage/tile_generator.cpp
-        src/storage/chunk_saver.cpp
+        src/storage/column_reader.cpp
+        src/generation/world_levels.cpp
+        src/generation/generation_queue.cpp
+        src/storage/checkpoint_writer.cpp
         src/storage/fixtures.cpp
         src/world.cpp
         src/ecs/entity.cpp
@@ -155,15 +159,8 @@ target_sources(vw_world
         src/tick_events/tick_events.cpp
         src/scene/scene_codecs.cpp
         src/scene/scene_serial.cpp
-        src/light/light_column.cpp
-        src/light/light_bake.cpp
-        src/grid/terrain.cpp
-        src/grid/plants_gen.cpp
-        src/grid/region_map.cpp
-        src/grid/terrain_biomes.cpp
-        src/grid/biome_plains.cpp
-        src/grid/biome_hills.cpp
-        src/grid/terrain_settings.cpp
+        src/light/sky_light.cpp
+        src/light/light_relight.cpp
         src/grid/chunk.cpp
         src/grid/world_grid.cpp
         src/grid/world_grid_edit.cpp
@@ -171,8 +168,9 @@ target_sources(vw_world
         src/grid/placement.cpp
         src/grid/grid_voxels.cpp
         src/flora/grass_tuft.cpp
-        src/flora/trees.cpp
         src/systems/animation_fsm_system.cpp
+        src/residency/shells.cpp
+        src/residency/column_streamer.cpp
         src/residency/dormancy.cpp
         src/residency/physics.cpp
         src/systems/variant_system.cpp

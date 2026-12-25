@@ -214,6 +214,13 @@ public:
         return combined_buffer_pool_->holds_mesh(ent);
     }
 
+    auto set_loading(
+        bool loading
+    ) -> void {
+        loading_ = loading;
+        combined_buffer_pool_->set_loading(loading);
+    }
+
     auto set_chunk_cull_enabled(
         bool enabled
     ) -> void {
@@ -227,6 +234,7 @@ public:
     auto draw_colliders(world_type& w, color col = colors::green_8) -> void;
 
 private:
+    bool loading_ = false;
     auto create_swapchain() -> void;
     auto create_image_views() -> void;
     auto create_color_resources() -> void;

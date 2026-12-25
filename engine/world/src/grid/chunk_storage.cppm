@@ -59,9 +59,15 @@ public:
     auto erase(
         vec3i coord
     ) -> bool {
+        return take(coord) != nullptr;
+    }
+
+    auto take(
+        vec3i coord
+    ) -> std::unique_ptr<chunk> {
         const auto* found = index_.find(coord);
         if (found == nullptr) {
-            return false;
+            return nullptr;
         }
         const uint32 index = *found;
         auto removed       = std::move(entries_[index].held);
@@ -71,7 +77,7 @@ public:
             *index_.find(entries_[index].coord) = index;
         }
         entries_.pop_back();
-        return true;
+        return removed;
     }
 
     [[nodiscard]] auto size() const -> uint32 {

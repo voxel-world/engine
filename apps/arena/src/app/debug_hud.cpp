@@ -813,6 +813,33 @@ auto render_fighter_state(
     }
 }
 
+// см. docs/architecture/world.md#резидентность
+auto render_loading(
+    const gfx::engine& engine
+) -> void {
+    const auto& status = engine.get_world().system<ecs::world_grid_system>().status();
+    if (!status.has_viewers || !engine.is_world_loading()) {
+        return;
+    }
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(
+        ImVec2(
+            viewport->WorkPos.x + (viewport->WorkSize.x * 0.5f),
+            viewport->WorkPos.y + (viewport->WorkSize.y * 0.5f)
+        ),
+        ImGuiCond_Always,
+        ImVec2(0.5f, 0.5f)
+    );
+    ImGui::SetNextWindowBgAlpha(0.7f);
+    constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    ImGui::Begin("loading", nullptr, flags);
+    ImGui::TextUnformatted("Loading the world around you");
+    ImGui::ProgressBar(status.progress(), ImVec2(240.0f, 0.0f));
+    ImGui::End();
+}
+
 }  // namespace
 
 auto register_debug_panels(
@@ -935,8 +962,8 @@ auto render_debug_hud(
         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
         ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing;
 
+    render_loading(engine);
     ImGui::Begin("Arena", nullptr, window_flags);
-    static_cast<void>(engine);
     ImGui::TextDisabled("Esc   menu");
     ImGui::TextDisabled("Tab   gear");
     ImGui::TextDisabled("Shift sprint");

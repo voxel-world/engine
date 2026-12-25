@@ -912,3 +912,32 @@ TEST_CASE(
     CHECK_FALSE(*missing_exists);
     CHECK(entries_in(workspace.path()) == 2);
 }
+
+TEST_CASE(
+    "a random access file reads and writes at offsets and resizes", "[core][fs]"
+) {
+    const vw::testing::scratch_directory scratch{"random-file"};
+    const auto path = scratch.path() / "pages.bin";
+    const std::vector<vw::uint8> bytes{1, 2, 3, 4};
+    {
+        auto file = vw::fs::random_file::open(path);
+        REQUIRE(file);
+        REQUIRE(file->size() == 0U);
+        REQUIRE(file->write_at(10, bytes));
+        REQUIRE(file->flush());
+        REQUIRE(file->size() == 14U);
+        std::vector<vw::uint8> found(6, 9);
+        REQUIRE(file->read_at(9, found) == 5U);
+        REQUIRE(found == std::vector<vw::uint8>{0, 1, 2, 3, 4, 9});
+        REQUIRE(file->read_at(40, found) == 0U);
+    }
+    auto file = vw::fs::random_file::open(path);
+    REQUIRE(file);
+    REQUIRE(file->size() == 14U);
+    REQUIRE(file->resize(12));
+    std::vector<vw::uint8> tail(2);
+    REQUIRE(file->read_at(10, tail) == 2U);
+    REQUIRE(tail == std::vector<vw::uint8>{1, 2});
+    REQUIRE(file->size() == 12U);
+    REQUIRE_FALSE(vw::fs::random_file::open(scratch.path() / "missing" / "x"));
+}

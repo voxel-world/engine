@@ -492,32 +492,41 @@ auto physics_system::known_bounds_(
     if (grid == nullptr || !finite_bounds(bounds)) {
         return false;
     }
-    const float64 units  = static_cast<float64>(grid->world_units_per_voxel()) * chunk::size;
-    const float64 low_x  = std::floor(static_cast<float64>(bounds.min.x) / units);
-    const float64 low_z  = std::floor(static_cast<float64>(bounds.min.z) / units);
-    const float64 high_x = std::ceil(static_cast<float64>(bounds.max.x) / units) - 1.0;
-    const float64 high_z = std::ceil(static_cast<float64>(bounds.max.z) / units) - 1.0;
-    const std::array<int64, 4> columns{
-        static_cast<int64>(low_x),
-        static_cast<int64>(low_z),
-        static_cast<int64>(high_x),
-        static_cast<int64>(high_z)
+    const float64 units = static_cast<float64>(grid->world_units_per_voxel()) * chunk::size;
+    const auto low      = [&](float32 at) {
+        return static_cast<int64>(std::floor(static_cast<float64>(at) / units));
     };
-    if (cache != nullptr && cache->has_value() && cache->value().columns == columns) {
+    const auto high = [&](float32 at) {
+        return static_cast<int64>(std::ceil(static_cast<float64>(at) / units)) - 1;
+    };
+    const std::array<int64, 6> chunks{
+        low(bounds.min.x),
+        low(bounds.min.y),
+        low(bounds.min.z),
+        high(bounds.max.x),
+        high(bounds.max.y),
+        high(bounds.max.z)
+    };
+    if (cache != nullptr && cache->has_value() && cache->value().chunks == chunks) {
         return cache->value().known;
     }
-    for (int64 x = columns[0]; x <= columns[2]; ++x) {
-        for (int64 z = columns[1]; z <= columns[3]; ++z) {
-            if (!grid->has_column({static_cast<int32>(x), static_cast<int32>(z)})) {
-                if (cache != nullptr) {
-                    *cache = known_range{columns, false};
+    for (int64 y = chunks[1]; y <= chunks[4]; ++y) {
+        for (int64 x = chunks[0]; x <= chunks[3]; ++x) {
+            for (int64 z = chunks[2]; z <= chunks[5]; ++z) {
+                const vec3i coord{
+                    static_cast<int32>(x), static_cast<int32>(y), static_cast<int32>(z)
+                };
+                if (!grid->chunk_known(coord)) {
+                    if (cache != nullptr) {
+                        *cache = known_range{chunks, false};
+                    }
+                    return false;
                 }
-                return false;
             }
         }
     }
     if (cache != nullptr) {
-        *cache = known_range{columns, true};
+        *cache = known_range{chunks, true};
     }
     return true;
 }
@@ -976,15 +985,9 @@ auto physics_system::settle_loose_() -> void {
                 world_->edit<ecs::transform_component>(ent).set_rotation(turned);
             }
 
-            const vec3i chunk = grid->world_to_chunk_coord(
-                {static_cast<int32>(std::floor(now.x)), 0, static_cast<int32>(std::floor(now.z))}
-            );
-            const auto levels = grid->column_levels({chunk.x, chunk.z});
-            if (levels.empty()) {
-                return;
-            }
-            const int32 lowest = *std::ranges::min_element(levels);
-            if (now.y < static_cast<float32>(grid->chunk_to_world_coord({0, lowest, 0}).y)) {
+            const int32 bottom =
+                grid->chunk_to_world_coord({0, ::vw::content::world_chunk_min_y, 0}).y;
+            if (now.y < static_cast<float32>(bottom)) {
                 fallen_.push_back(ent);
             }
         }
@@ -1015,9 +1018,7 @@ auto physics_system::refresh_viewers_() -> void {
             const auto* placed = world_->registry().try_get<viewer_chunk_component>(ent);
             viewers_.push_back(placed != nullptr ? placed->chunk_coord : vec3i{0, 0, 0});
             viewer_reach_.push_back(
-                std::min(
-                    simulation_columns, std::max(static_cast<int32>(view.view_distance) - 1, 0)
-                )
+                std::min(simulation_columns, std::max(view.shells.visible.radius - 1, 0))
             );
         }
     );

@@ -82,15 +82,10 @@ occupancy_clipmap::~occupancy_clipmap() {
     for (const auto set : sets_) {
         static_cast<void>(device.freeDescriptorSets(descriptor_pool_, set));
     }
-    const auto destroy = [&](const image_state& state) {
-        device.destroyImageView(state.view);
-        device.destroyImage(state.image);
-        device.freeMemory(state.memory);
-    };
-    for (const auto& level : levels_) {
-        destroy(level);
+    for (auto& level : levels_) {
+        destroy_image_(level);
     }
-    destroy(sway_);
+    destroy_image_(sway_);
     device.destroyDescriptorSetLayout(set_layout_);
     device.destroySampler(sampler_);
 }
@@ -136,6 +131,70 @@ auto occupancy_clipmap::create_image_(
     view_info.subresourceRange = whole_image();
 
     state.view = vk_must(device.createImageView(view_info), "create occupancy image view");
+}
+
+auto occupancy_clipmap::destroy_image_(
+    image_state& state
+) -> void {
+    const vk::Device device = context_->get_device();
+    device.destroyImageView(state.view);
+    device.destroyImage(state.image);
+    device.freeMemory(state.memory);
+    state.view     = nullptr;
+    state.image    = nullptr;
+    state.memory   = nullptr;
+    state.readable = false;
+}
+
+auto occupancy_clipmap::slot_index_(
+    vec3i chunk, int32 level
+) const -> int32 {
+    return gfx::occupancy_slot_index(gfx::occupancy_slot_of(chunk, level, span_), level, span_);
+}
+
+auto occupancy_clipmap::holds_(
+    vec3i chunk, int32 level
+) const -> bool {
+    return gfx::occupancy_window_holds(
+        chunk, levels_[static_cast<std::size_t>(level)].origin, level, span_
+    );
+}
+
+auto occupancy_clipmap::resize_level_(
+    int32 level, occupancy_span span
+) -> void {
+    auto& state = levels_[static_cast<std::size_t>(level)];
+    for (std::size_t index = 0; index < state.slots.size(); ++index) {
+        mark_(state, level, index, false, false);
+    }
+    stats_.slot_count -= static_cast<uint32>(state.slots.size());
+    state.slots.assign(static_cast<std::size_t>(layout::slot_count(level, span)), slot{});
+    stats_.slot_count += static_cast<uint32>(state.slots.size());
+    state.queue.clear();
+    state.queue_head = 0;
+    state.waiting    = 0;
+    state.stale      = true;
+
+    destroy_image_(state);
+    create_image_(state, layout::texture_extent(level, span));
+}
+
+// см. docs/architecture/rendering.md#ключевой-свет-и-лучи-по-занятости
+auto occupancy_clipmap::set_span(
+    occupancy_span span
+) -> void {
+    if (span == span_) {
+        return;
+    }
+    vk_must(context_->get_device().waitIdle(), "wait to resize the occupancy window");
+
+    for (int32 level = 0; level < layout::level_count; ++level) {
+        if (layout::window_chunks(level, span) != layout::window_chunks(level, span_)) {
+            resize_level_(level, span);
+        }
+    }
+    span_ = span;
+    write_level_images_();
 }
 
 auto occupancy_clipmap::create_images_() -> void {
@@ -204,13 +263,6 @@ auto occupancy_clipmap::create_sets_(
         "allocate occupancy descriptor sets"
     );
 
-    std::array<vk::DescriptorImageInfo, layout::level_count> images{};
-    for (std::size_t level = 0; level < images.size(); ++level) {
-        images[level].sampler     = sampler_;
-        images[level].imageView   = levels_[level].view;
-        images[level].imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
-    }
-
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
         sets_[frame] = sets[frame];
 
@@ -229,12 +281,12 @@ auto occupancy_clipmap::create_sets_(
         sway_info.imageView   = sway_.view;
         sway_info.imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
 
-        std::array<vk::WriteDescriptorSet, 4> writes{};
-        writes[3].dstSet          = sets_[frame];
-        writes[3].dstBinding      = 3;
-        writes[3].descriptorType  = vk::DescriptorType::eCombinedImageSampler;
-        writes[3].descriptorCount = 1;
-        writes[3].pImageInfo      = &sway_info;
+        std::array<vk::WriteDescriptorSet, 3> writes{};
+        writes[1].dstSet          = sets_[frame];
+        writes[1].dstBinding      = 3;
+        writes[1].descriptorType  = vk::DescriptorType::eCombinedImageSampler;
+        writes[1].descriptorCount = 1;
+        writes[1].pImageInfo      = &sway_info;
         writes[2].dstSet          = sets_[frame];
         writes[2].dstBinding      = 2;
         writes[2].descriptorType  = vk::DescriptorType::eStorageBuffer;
@@ -245,14 +297,29 @@ auto occupancy_clipmap::create_sets_(
         writes[0].descriptorType  = vk::DescriptorType::eUniformBuffer;
         writes[0].descriptorCount = 1;
         writes[0].pBufferInfo     = &params_info;
-        writes[1].dstSet          = sets_[frame];
-        writes[1].dstBinding      = 1;
-        writes[1].descriptorType  = vk::DescriptorType::eCombinedImageSampler;
-        writes[1].descriptorCount = static_cast<uint32>(images.size());
-        writes[1].pImageInfo      = images.data();
 
         device.updateDescriptorSets(writes, nullptr);
     }
+    write_level_images_();
+}
+
+auto occupancy_clipmap::write_level_images_() -> void {
+    std::array<vk::DescriptorImageInfo, layout::level_count> images{};
+    for (std::size_t level = 0; level < images.size(); ++level) {
+        images[level].sampler     = sampler_;
+        images[level].imageView   = levels_[level].view;
+        images[level].imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+    }
+
+    std::array<vk::WriteDescriptorSet, frames_in_flight> writes{};
+    for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
+        writes[frame].dstSet          = sets_[frame];
+        writes[frame].dstBinding      = 1;
+        writes[frame].descriptorType  = vk::DescriptorType::eCombinedImageSampler;
+        writes[frame].descriptorCount = static_cast<uint32>(images.size());
+        writes[frame].pImageInfo      = images.data();
+    }
+    context_->get_device().updateDescriptorSets(writes, nullptr);
 }
 
 auto occupancy_clipmap::mark_(
@@ -294,6 +361,7 @@ auto occupancy_clipmap::forget_everything_() -> void {
         }
         level.queue.clear();
         level.queue_head = 0;
+        level.waiting    = 0;
     }
     touched_.clear();
     touched_head_ = 0;
@@ -307,6 +375,7 @@ auto occupancy_clipmap::enqueue_(
         return;
     }
     held.queued = true;
+    ++state.waiting;
     state.queue.push_back(index);
 }
 
@@ -315,17 +384,18 @@ auto occupancy_clipmap::move_window_(
 ) -> void {
     auto& state  = levels_[static_cast<std::size_t>(level)];
     state.origin = origin;
+    state.stale  = false;
 
-    params_.origin[static_cast<std::size_t>(level)] = vec4<int32>{origin.x, origin.y, origin.z, 0};
-    frames_behind_                                  = frames_in_flight;
+    const vec3i side = layout::window_chunks(level, span_);
+    params_.origin[static_cast<std::size_t>(level)] =
+        vec4<int32>{origin.x, origin.y, origin.z, side.x};
+    frames_behind_ = frames_in_flight;
 
-    const vec3i side = layout::window_chunks(level);
     for (int32 z = 0; z < side.z; ++z) {
         for (int32 y = 0; y < side.y; ++y) {
             for (int32 x = 0; x < side.x; ++x) {
                 const vec3i chunk{origin.x + x, origin.y + y, origin.z + z};
-                const int32 index =
-                    gfx::occupancy_slot_index(gfx::occupancy_slot_of(chunk, level), level);
+                const int32 index = slot_index_(chunk, level);
 
                 auto& held = state.slots[static_cast<std::size_t>(index)];
                 if (held.assigned && held.chunk == chunk) {
@@ -348,9 +418,8 @@ auto occupancy_clipmap::coarsest_slot_(
     vec3i chunk
 ) -> slot& {
     constexpr int32 coarsest = layout::level_count - 1;
-    return levels_[static_cast<std::size_t>(coarsest)].slots[static_cast<std::size_t>(
-        gfx::occupancy_slot_index(gfx::occupancy_slot_of(chunk, coarsest), coarsest)
-    )];
+    return levels_[static_cast<std::size_t>(coarsest)]
+        .slots[static_cast<std::size_t>(slot_index_(chunk, coarsest))];
 }
 
 auto occupancy_clipmap::touch_(
@@ -360,7 +429,7 @@ auto occupancy_clipmap::touch_(
 
     const auto& widest = levels_[static_cast<std::size_t>(coarsest)];
     if (change.whole_column) {
-        const vec3i window = layout::window_chunks(coarsest);
+        const vec3i window = layout::window_chunks(coarsest, span_);
         if (change.chunk.x < widest.origin.x || change.chunk.x >= widest.origin.x + window.x ||
             change.chunk.z < widest.origin.z || change.chunk.z >= widest.origin.z + window.z) {
             return;
@@ -370,7 +439,7 @@ auto occupancy_clipmap::touch_(
         }
         return;
     }
-    if (!gfx::occupancy_window_holds(change.chunk, widest.origin, coarsest)) {
+    if (!holds_(change.chunk, coarsest)) {
         return;
     }
 
@@ -421,8 +490,9 @@ auto occupancy_clipmap::update(
     }
 
     for (int32 level = 0; level < layout::level_count; ++level) {
-        const vec3i origin = gfx::occupancy_window_origin(centre_voxel, level);
-        if (starts_over || origin != levels_[static_cast<std::size_t>(level)].origin) {
+        const vec3i origin = gfx::occupancy_window_origin(centre_voxel, level, span_);
+        const auto& state  = levels_[static_cast<std::size_t>(level)];
+        if (starts_over || state.stale || origin != state.origin) {
             move_window_(level, origin);
         }
     }
@@ -445,7 +515,9 @@ auto occupancy_clipmap::read_chunk_(
 
     const ecs::chunk* placed = grid.find_chunk(chunk);
     if (placed == nullptr) {
-        return ::vw::content::model_fill::air;
+        return grid.chunk_kind(chunk) == ecs::world_chunk_kind::stone ?
+            ::vw::content::model_fill::solid :
+            ::vw::content::model_fill::air;
     }
 
     const auto fill = placed->get_fill();
@@ -482,7 +554,7 @@ auto occupancy_clipmap::stage_(
         );
     }
 
-    const vec3i slot_at = gfx::occupancy_slot_of(held.chunk, level);
+    const vec3i slot_at = gfx::occupancy_slot_of(held.chunk, level, span_);
 
     vk::BufferImageCopy region{};
     region.bufferOffset                = staged_;
@@ -501,13 +573,29 @@ auto occupancy_clipmap::stage_(
     mark_(
         levels_[static_cast<std::size_t>(level)],
         level,
-        static_cast<std::size_t>(
-            gfx::occupancy_slot_index(gfx::occupancy_slot_of(held.chunk, level), level)
-        ),
+        static_cast<std::size_t>(slot_index_(held.chunk, level)),
         true,
         fill == ::vw::content::model_fill::air
     );
     ++stats_.packed_frame;
+}
+
+auto occupancy_clipmap::stage_coarser_(
+    frame_state& frame, int32 level, vec3i chunk, ::vw::content::model_fill fill
+) -> void {
+    for (int32 coarser = level + 1; coarser < layout::level_count; ++coarser) {
+        if (!holds_(chunk, coarser) || !has_room_for_(coarser)) {
+            continue;
+        }
+        auto& held =
+            levels_[static_cast<std::size_t>(coarser)]
+                .slots[static_cast<std::size_t>(slot_index_(chunk, coarser))];
+        if (held.queued && held.chunk == chunk) {
+            held.queued = false;
+            --levels_[static_cast<std::size_t>(coarser)].waiting;
+            stage_(frame, coarser, held, fill);
+        }
+    }
 }
 
 auto occupancy_clipmap::stage_sway_(
@@ -560,16 +648,11 @@ auto occupancy_clipmap::pack_queued_(
         const auto fill = read_chunk_(grid, chunk);
         for (int32 level = 0; level < layout::level_count; ++level) {
             auto& state = levels_[static_cast<std::size_t>(level)];
-            if (!gfx::occupancy_window_holds(chunk, state.origin, level)) {
+            if (!holds_(chunk, level)) {
                 continue;
             }
             stage_(
-                frame,
-                level,
-                state.slots[static_cast<std::size_t>(
-                    gfx::occupancy_slot_index(gfx::occupancy_slot_of(chunk, level), level)
-                )],
-                fill
+                frame, level, state.slots[static_cast<std::size_t>(slot_index_(chunk, level))], fill
             );
         }
 
@@ -595,10 +678,15 @@ auto occupancy_clipmap::pack_queued_(
 
             const int32 index = state.queue[state.queue_head++];
             auto& held        = state.slots[static_cast<std::size_t>(index)];
-            held.queued       = false;
+            if (!held.queued) {
+                continue;
+            }
+            held.queued = false;
+            --state.waiting;
 
             const auto fill = read_chunk_(grid, held.chunk);
             stage_(frame, level, held, fill);
+            stage_coarser_(frame, level, held.chunk, fill);
 
             slice.done_one();
             out_of_budget = fill == ::vw::content::model_fill::mixed && slice.exhausted();
@@ -608,7 +696,7 @@ auto occupancy_clipmap::pack_queued_(
             state.queue.clear();
             state.queue_head = 0;
         }
-        queued += static_cast<uint32>(state.queue.size() - state.queue_head);
+        queued += state.waiting;
     }
 
     const std::chrono::duration<float32, std::milli> spent =

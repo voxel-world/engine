@@ -12,13 +12,16 @@ namespace {
 
 using ::vw::content::light_field;
 
-constexpr std::size_t table_bytes =
-    static_cast<std::size_t>(
-        light_map::chunk_pages * light_map::chunk_pages * light_map::chunk_pages
-    ) *
-    sizeof(uint16);
 constexpr std::size_t atlas_page_bytes =
-    static_cast<std::size_t>(light_field::page_voxels) * light_map::atlas_texel_bytes;
+    static_cast<std::size_t>(light_field::page_voxels) * light_window::atlas_texel_bytes;
+
+constexpr uint32 unknown_table = light_window::shared_tables - 1;
+
+constexpr auto shared_table_at(
+    uint32 table
+) -> vk::DeviceSize {
+    return light_window::staged_size + (table * light_window::table_bytes);
+}
 
 constexpr auto to_byte(
     uint8 level
@@ -64,11 +67,22 @@ auto atlas_corner(
     uint16 page
 ) -> vec3i {
     return {
-        static_cast<int32>(page % light_map::atlas_pages_x) * light_map::page,
-        static_cast<int32>((page / light_map::atlas_pages_x) % light_map::atlas_pages_y) *
-            light_map::page,
-        static_cast<int32>(page / (light_map::atlas_pages_x * light_map::atlas_pages_y)) *
-            light_map::page,
+        static_cast<int32>(page % light_window::atlas_pages_x) * light_window::page,
+        static_cast<int32>((page / light_window::atlas_pages_x) % light_window::atlas_pages_y) *
+            light_window::page,
+        static_cast<int32>(page / (light_window::atlas_pages_x * light_window::atlas_pages_y)) *
+            light_window::page,
+    };
+}
+
+auto table_corner(
+    vec3i chunk
+) -> vec3i {
+    constexpr int32 mask = light_window::window_chunks - 1;
+    return {
+        (chunk.x & mask) * light_window::chunk_pages,
+        (chunk.y & mask) * light_window::chunk_pages,
+        (chunk.z & mask) * light_window::chunk_pages,
     };
 }
 
@@ -108,7 +122,13 @@ auto sky_level_around(
         const vec3i chunk{voxel.x >> 6, voxel.y >> 6, voxel.z >> 6};
         const auto* placed = grid->find_chunk(chunk);
         if (placed == nullptr) {
-            return light_field::max_level;
+            if (!grid->absent_voxel(chunk).is_empty()) {
+                return std::nullopt;
+            }
+            const auto* field = grid->sky_of(chunk);
+            return field != nullptr ?
+                field->level_at({voxel.x & 63, voxel.y & 63, voxel.z & 63}) :
+                grid->absent_sky(chunk);
         }
         const auto& volume = placed->get_volume();
         if (volume == nullptr || !volume->is_lit()) {
@@ -124,27 +144,208 @@ auto sky_level_around(
     });
 }
 
+light_window::light_window() {
+    slots_.resize(static_cast<std::size_t>(slot_count));
+    free_pages_.reserve(atlas_pages);
+    for (uint32 left = atlas_pages; left > 0; --left) {
+        free_pages_.push_back(static_cast<uint16>(left - 1));
+    }
+    stats_.page_limit = atlas_pages;
+}
+
+auto light_window::write_shared(
+    std::span<std::byte> target
+) -> void {
+    std::array<uint16, light_field::page_count> table{};
+    static_assert(sizeof(table) == table_bytes);
+    for (uint32 at = 0; at < shared_tables; ++at) {
+        table.fill(at == unknown_table ? unknown_entry : static_cast<uint16>(at));
+        std::memcpy(target.data() + shared_table_at(at), table.data(), table_bytes);
+    }
+}
+
+auto light_window::slot_of(
+    vec3i chunk
+) -> int32 {
+    constexpr int32 mask = window_chunks - 1;
+    return (chunk.x & mask) + ((chunk.y & mask) * window_chunks) +
+        ((chunk.z & mask) * window_chunks * window_chunks);
+}
+
+auto light_window::chunk_at(
+    int32 index, vec3i origin
+) -> vec3i {
+    constexpr int32 mask = window_chunks - 1;
+    const vec3i wrapped{
+        index & mask, (index / window_chunks) & mask, index / (window_chunks * window_chunks)
+    };
+    return {
+        origin.x + ((wrapped.x - origin.x) & mask),
+        origin.y + ((wrapped.y - origin.y) & mask),
+        origin.z + ((wrapped.z - origin.z) & mask),
+    };
+}
+
+auto light_window::stage_(
+    std::size_t bytes
+) -> vk::DeviceSize {
+    const vk::DeviceSize at = staged_used_;
+    staged_used_ += bytes;
+    return at;
+}
+
+auto light_window::release_pages_(
+    slot& held
+) -> void {
+    free_pages_.insert(free_pages_.end(), held.pages.begin(), held.pages.end());
+    held.pages.clear();
+}
+
+auto light_window::share_(
+    slot& held, vec3i chunk, uint16 entry
+) -> void {
+    release_pages_(held);
+    held.chunk = chunk;
+    table_copies_.push_back({
+        .offset = shared_table_at(entry == unknown_entry ? unknown_table : entry),
+        .at     = table_corner(chunk),
+    });
+}
+
+auto light_window::refresh_(
+    const ecs::world_grid* grid, int32 index
+) -> bool {
+    slot& held        = slots_[static_cast<std::size_t>(index)];
+    const vec3i chunk = chunk_at(index, origin_);
+
+    held_kind kind               = held_kind::unknown;
+    std::optional<uint16> shared = unknown_entry;
+    const light_field* field     = nullptr;
+    if (grid != nullptr) {
+        field = grid->sky_of(chunk);
+        if (field != nullptr) {
+            kind = held_kind::field;
+            shared =
+                field->is_uniform() ? std::optional<uint16>{field->uniform_level()} : std::nullopt;
+        } else if (!grid->has_chunk(chunk) && grid->chunk_known(chunk)) {
+            const bool dark = grid->absent_sky(chunk) == 0;
+            kind            = dark ? held_kind::dark : held_kind::open;
+            shared          = dark ? uint16{0} : uint16{light_field::max_level};
+        }
+    }
+
+    const uint64 revision = field != nullptr ? field->revision() : 0;
+    if (held.chunk == chunk && held.kind == kind && held.revision == revision) {
+        return true;
+    }
+
+    if (shared) {
+        share_(held, chunk, *shared);
+    } else {
+        const std::size_t bytes =
+            table_bytes + (static_cast<std::size_t>(field->mixed_pages()) * atlas_page_bytes);
+        if (staged_used_ > 0 && staged_used_ + bytes > upload_budget) {
+            if (held.chunk != chunk) {
+                share_(held, chunk, unknown_entry);
+                held.kind     = held_kind::none;
+                held.revision = 0;
+            }
+            return false;
+        }
+        held.chunk = chunk;
+        upload_(held, *field);
+    }
+    held.kind     = kind;
+    held.revision = revision;
+    ++stats_.uploaded;
+    return true;
+}
+
+auto light_window::upload_(
+    slot& held, const light_field& field
+) -> void {
+    release_pages_(held);
+
+    std::array<uint16, light_field::page_count> table{};
+    const auto table_at = stage_(table_bytes);
+    for (int32 page_index = 0; page_index < light_field::page_count; ++page_index) {
+        const uint16 entry = field.page_entry(page_index);
+        auto& written      = table[static_cast<std::size_t>(page_index)];
+        if (!light_field::is_mixed(entry)) {
+            written = static_cast<uint16>(entry >> 1);
+            continue;
+        }
+        if (free_pages_.empty()) {
+            written = unknown_entry;
+            ++stats_.overflowed;
+            continue;
+        }
+
+        const uint16 atlas_page = free_pages_.back();
+        free_pages_.pop_back();
+        held.pages.push_back(atlas_page);
+        written = static_cast<uint16>(first_page + atlas_page);
+
+        const auto at = stage_(atlas_page_bytes);
+        pack_page(target_.data() + at, field.mixed_page(entry));
+        atlas_copies_.push_back({.offset = at, .at = atlas_corner(atlas_page)});
+    }
+
+    std::memcpy(target_.data() + table_at, table.data(), table_bytes);
+    table_copies_.push_back({.offset = table_at, .at = table_corner(held.chunk)});
+}
+
+auto light_window::update(
+    const ecs::world_grid* grid, vec3i centre_voxel, std::span<std::byte> target
+) -> void {
+    target_      = target;
+    staged_used_ = 0;
+    table_copies_.clear();
+    atlas_copies_.clear();
+    stats_.uploaded = 0;
+
+    const vec3i previous = origin_;
+    origin_              = occupancy_window_origin(centre_voxel, 0);
+    displaced_           = displaced_ || origin_ != previous;
+
+    if (displaced_) {
+        displaced_ = false;
+        for (int32 index = 0; index < slot_count; ++index) {
+            const slot& held = slots_[static_cast<std::size_t>(index)];
+            if (held.kind == held_kind::none || held.chunk != chunk_at(index, origin_)) {
+                displaced_ = !refresh_(grid, index) || displaced_;
+            }
+        }
+    }
+
+    for (uint32 checked = 0; checked < checks_per_frame && refresh_(grid, cursor_); ++checked) {
+        cursor_ = (cursor_ + 1) % slot_count;
+    }
+
+    uint32 lit = 0;
+    for (const slot& held : slots_) {
+        lit += held.kind == held_kind::field ? 1U : 0U;
+    }
+    stats_.chunks     = static_cast<uint32>(slot_count);
+    stats_.lit_chunks = lit;
+    stats_.pages      = atlas_pages - static_cast<uint32>(free_pages_.size());
+    stats_.uploaded_all += stats_.uploaded;
+}
+
 light_map::light_map(
     vulkan_context& context, vk::DescriptorPool descriptor_pool
 )
     : context_{&context}, descriptor_pool_{descriptor_pool} {
-    slots_.resize(static_cast<std::size_t>(slot_count));
-    images_.free_pages.reserve(atlas_pages);
-    for (uint32 left = atlas_pages; left > 0; --left) {
-        images_.free_pages.push_back(static_cast<uint16>(left - 1));
-    }
-
     for (uint32 frame = 0; frame < frames_in_flight; ++frame) {
         staging_[frame] = std::make_unique<buffer>(
             context,
-            staged_size,
+            light_window::buffer_size,
             vk::BufferUsageFlagBits::eTransferSrc,
             vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
         );
         staged_[frame] = static_cast<std::byte*>(staging_[frame]->map());
+        light_window::write_shared({staged_[frame], light_window::buffer_size});
     }
-
-    stats_.page_limit = atlas_pages;
 
     create_images_();
     create_set_();
@@ -212,7 +413,7 @@ auto light_map::create_images_() -> void {
             view = vk_must(device.createImageView(view_info), "create light map view");
         };
 
-    const auto side = static_cast<uint32>(table_side);
+    const auto side = static_cast<uint32>(light_window::table_side);
     make(
         vk::Extent3D{side, side, side},
         vk::Format::eR16Uint,
@@ -222,9 +423,9 @@ auto light_map::create_images_() -> void {
     );
     make(
         vk::Extent3D{
-            atlas_pages_x * static_cast<uint32>(page),
-            atlas_pages_y * static_cast<uint32>(page),
-            atlas_pages_z * static_cast<uint32>(page)
+            light_window::atlas_pages_x * static_cast<uint32>(light_window::page),
+            light_window::atlas_pages_y * static_cast<uint32>(light_window::page),
+            light_window::atlas_pages_z * static_cast<uint32>(light_window::page)
         },
         vk::Format::eR8Unorm,
         images_.atlas,
@@ -291,180 +492,10 @@ auto light_map::create_set_() -> void {
     device.updateDescriptorSets(writes, nullptr);
 }
 
-auto light_map::slot_of(
-    vec3i chunk
-) -> int32 {
-    constexpr int32 mask = window_chunks - 1;
-    return (chunk.x & mask) + ((chunk.y & mask) * window_chunks) +
-        ((chunk.z & mask) * window_chunks * window_chunks);
-}
-
-auto light_map::chunk_at(
-    int32 index, vec3i origin
-) -> vec3i {
-    constexpr int32 mask = window_chunks - 1;
-    const vec3i wrapped{
-        index & mask, (index / window_chunks) & mask, index / (window_chunks * window_chunks)
-    };
-    return {
-        origin.x + ((wrapped.x - origin.x) & mask),
-        origin.y + ((wrapped.y - origin.y) & mask),
-        origin.z + ((wrapped.z - origin.z) & mask),
-    };
-}
-
-auto light_map::stage_(
-    std::size_t bytes
-) -> std::optional<vk::DeviceSize> {
-    if (staged_used_ + bytes > staged_size) {
-        return std::nullopt;
-    }
-    const vk::DeviceSize at = staged_used_;
-    staged_used_ += bytes;
-    return at;
-}
-
-auto light_map::refresh_(
-    const ecs::world_grid* grid, int32 index
-) -> bool {
-    using ::vw::content::light_field;
-
-    slot& held        = slots_[static_cast<std::size_t>(index)];
-    const vec3i chunk = chunk_at(index, origin_);
-
-    held_kind kind           = held_kind::unknown;
-    const light_field* field = nullptr;
-    if (grid != nullptr) {
-        if (const auto* placed = grid->find_chunk(chunk); placed != nullptr) {
-            const auto& volume = placed->get_volume();
-            if (volume != nullptr && volume->is_lit()) {
-                field = volume->light();
-                kind  = held_kind::field;
-            }
-        } else if (const auto levels = grid->column_levels({chunk.x, chunk.z});
-                   !levels.empty() && chunk.y > levels.back()) {
-            kind = held_kind::open;
-        }
-    }
-
-    const uint64 revision = field != nullptr ? field->revision() : 0;
-    if (held.chunk == chunk && held.kind == kind && held.revision == revision) {
-        return true;
-    }
-    const std::size_t mixed = field != nullptr ? static_cast<std::size_t>(field->mixed_pages()) : 0;
-    const std::size_t bytes = table_bytes + (mixed * atlas_page_bytes);
-    if (staged_used_ + bytes > staged_size ||
-        (staged_used_ > 0 && staged_used_ + bytes > upload_budget)) {
-        return false;
-    }
-
-    held.chunk    = chunk;
-    held.kind     = kind;
-    held.revision = revision;
-    upload_(held, field);
-    ++stats_.uploaded;
-    return true;
-}
-
-auto light_map::upload_(
-    slot& held, const ::vw::content::light_field* field
-) -> void {
-    using ::vw::content::light_field;
-
-    images_.free_pages.insert(images_.free_pages.end(), held.pages.begin(), held.pages.end());
-    held.pages.clear();
-
-    const auto table_at = *stage_(table_bytes);
-
-    scratch_.resize(table_bytes);
-    auto* table = reinterpret_cast<uint16*>(scratch_.data());
-
-    const auto uniform = [&](uint16 entry) { std::fill_n(table, light_field::page_count, entry); };
-
-    if (held.kind == held_kind::unknown) {
-        uniform(unknown_entry);
-    } else if (held.kind == held_kind::open) {
-        uniform(light_field::max_level);
-    } else {
-        for (int32 page_index = 0; page_index < light_field::page_count; ++page_index) {
-            const uint16 entry = field->page_entry(page_index);
-            if (!light_field::is_mixed(entry)) {
-                table[page_index] = static_cast<uint16>(entry >> 1);
-                continue;
-            }
-            if (images_.free_pages.empty()) {
-                table[page_index] = unknown_entry;
-                ++stats_.overflowed;
-                continue;
-            }
-
-            const uint16 atlas_page = images_.free_pages.back();
-            images_.free_pages.pop_back();
-            held.pages.push_back(atlas_page);
-            table[page_index] = static_cast<uint16>(first_page + atlas_page);
-
-            const auto at = *stage_(atlas_page_bytes);
-            pack_page(pending_target_ + at, field->mixed_page(entry));
-            images_.atlas_copies.push_back({.offset = at, .at = atlas_corner(atlas_page)});
-        }
-    }
-
-    std::memcpy(pending_target_ + table_at, table, table_bytes);
-    constexpr int32 mask = window_chunks - 1;
-    images_.table_copies.push_back({
-        .offset = table_at,
-        .at     = vec3i{
-            (held.chunk.x & mask) * chunk_pages,
-            (held.chunk.y & mask) * chunk_pages,
-            (held.chunk.z & mask) * chunk_pages
-        },
-    });
-}
-
 auto light_map::update(
     const ecs::world_grid* grid, vec3i centre_voxel, uint32 frame
 ) -> void {
-    staged_used_    = 0;
-    pending_target_ = staged_[frame];
-    images_.table_copies.clear();
-    images_.atlas_copies.clear();
-    stats_.uploaded = 0;
-
-    const vec3i previous = origin_;
-    origin_              = occupancy_window_origin(centre_voxel, 0);
-    displaced_           = displaced_ || (primed_ && origin_ != previous);
-
-    if (displaced_) {
-        displaced_ = false;
-        for (int32 index = 0; index < slot_count; ++index) {
-            if (slots_[static_cast<std::size_t>(index)].chunk != chunk_at(index, origin_) &&
-                !refresh_(grid, index)) {
-                displaced_ = true;
-                break;
-            }
-        }
-    }
-
-    const int32 checks = primed_ ? static_cast<int32>(checks_per_frame) : slot_count;
-    int32 checked      = 0;
-    for (; checked < checks; ++checked) {
-        if (!refresh_(grid, cursor_)) {
-            break;
-        }
-        cursor_ = (cursor_ + 1) % slot_count;
-    }
-    if (checked == slot_count) {
-        primed_ = true;
-    }
-
-    uint32 lit = 0;
-    for (const slot& held : slots_) {
-        lit += held.kind == held_kind::field ? 1U : 0U;
-    }
-    stats_.chunks     = static_cast<uint32>(slot_count);
-    stats_.lit_chunks = lit;
-    stats_.pages      = atlas_pages - static_cast<uint32>(images_.free_pages.size());
-    stats_.uploaded_all += stats_.uploaded;
+    window_.update(grid, centre_voxel, {staged_[frame], light_window::buffer_size});
 }
 
 auto light_map::record_uploads(
@@ -494,7 +525,7 @@ auto light_map::record_uploads(
         return std::array{make(images_.table), make(images_.atlas)};
     };
 
-    const bool any_copies = !images_.table_copies.empty();
+    const bool any_copies = !window_.table_copies().empty();
 
     if (!cleared_) {
         cleared_            = true;
@@ -516,7 +547,7 @@ auto light_map::record_uploads(
             to_clear
         );
         vk::ClearColorValue unknown{};
-        unknown.uint32[0] = unknown_entry;
+        unknown.uint32[0] = light_window::unknown_entry;
         cmd.clearColorImage(
             images_.table, vk::ImageLayout::eTransferDstOptimal, unknown, whole_image()
         );
@@ -554,33 +585,35 @@ auto light_map::record_uploads(
         return;
     }
 
-    const auto region = [](const pending_copy& copy) {
+    const auto region = [](const light_window::copy& copy) {
         vk::BufferImageCopy held{};
         held.bufferOffset                = copy.offset;
         held.imageSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
         held.imageSubresource.layerCount = 1;
         held.imageOffset                 = vk::Offset3D{copy.at.x, copy.at.y, copy.at.z};
         held.imageExtent                 = vk::Extent3D{
-            static_cast<uint32>(page), static_cast<uint32>(page), static_cast<uint32>(page)
+            static_cast<uint32>(light_window::page),
+            static_cast<uint32>(light_window::page),
+            static_cast<uint32>(light_window::page)
         };
         return held;
     };
 
     std::vector<vk::BufferImageCopy> copies;
-    const auto copy_into = [&](vk::Image image, const std::vector<pending_copy>& pending) {
+    const auto copy_into = [&](vk::Image image, std::span<const light_window::copy> pending) {
         if (pending.empty()) {
             return;
         }
         copies.clear();
-        for (const pending_copy& copy : pending) {
+        for (const light_window::copy& copy : pending) {
             copies.push_back(region(copy));
         }
         cmd.copyBufferToImage(
             staging_[frame]->get_buffer(), image, vk::ImageLayout::eTransferDstOptimal, copies
         );
     };
-    copy_into(images_.table, images_.table_copies);
-    copy_into(images_.atlas, images_.atlas_copies);
+    copy_into(images_.table, window_.table_copies());
+    copy_into(images_.atlas, window_.atlas_copies());
 
     const auto to_read = each_image([&](vk::Image image) {
         return barrier(

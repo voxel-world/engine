@@ -4,6 +4,7 @@ import std;
 
 import vw.core;
 import vw.world;
+import vw.game.worldgen;
 import vw.gfx;
 
 export namespace vw::testbed {
@@ -11,6 +12,8 @@ export namespace vw::testbed {
 struct streaming_holes {
     uint32 missing_columns  = 0;
     uint32 unwritten_chunks = 0;
+    uint32 unplaced_chunks  = 0;
+    uint32 near_holes       = 0;
     std::optional<float32> nearest_columns;
 };
 
@@ -40,8 +43,9 @@ public:
         const gfx::renderer& renderer,
         ecs::world& world,
         const gfx::camera& camera,
-        const ecs::perlin_terrain_generator& terrain,
+        const game::relief_noise& terrain,
         uint32 view_distance,
+        bool waiting,
         bool measuring
     ) -> void;
 
@@ -63,8 +67,9 @@ private:
     [[nodiscard]] auto look_(
         const gfx::renderer& renderer,
         const ecs::world_grid& grid,
+        const ecs::residency_planner& planner,
         const gfx::camera& camera,
-        const ecs::perlin_terrain_generator& terrain,
+        const game::relief_noise& terrain,
         uint32 view_distance
     ) -> streaming_holes;
 
@@ -72,10 +77,15 @@ private:
     streaming_holes last_;
     std::vector<ecs::entity> queued_;
 
-    uint64 frames_       = 0;
-    uint64 frames_holed_ = 0;
+    uint64 frames_                   = 0;
+    uint64 frames_holed_             = 0;
+    uint64 frames_waiting_           = 0;
+    uint64 frames_holed_moving_      = 0;
+    uint64 frames_near_holed_moving_ = 0;
+    std::optional<float32> nearest_moving_;
     tally missing_columns_;
     tally unwritten_chunks_;
+    tally unplaced_chunks_;
     std::optional<float32> nearest_columns_;
     float64 nearest_sum_ = 0.0;
 

@@ -12,6 +12,14 @@ const uint LIGHT_ATLAS_Y    = 32u;
 const float LIGHT_LEVELS    = 16.0;
 const float LIGHT_OPEN      = 1.0;
 const float LIGHT_FIELD_SNAP = 0.01;
+const float LIGHT_REACH     = 464.0;
+const float LIGHT_FADE      = 32.0;
+
+float lightFieldZone(vec3 voxels) {
+    vec3 fromEye = abs(voxels - ubo.occupancy_eye.xyz);
+    vec3 inside  = clamp((LIGHT_REACH - fromEye) / LIGHT_FADE, 0.0, 1.0);
+    return inside.x * inside.y * inside.z;
+}
 
 ivec3 lightAtlasCorner(uint entry) {
     uint page = entry - LIGHT_FIRST_PAGE;

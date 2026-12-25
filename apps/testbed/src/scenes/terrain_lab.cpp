@@ -7,6 +7,7 @@ module vw.testbed;
 import std;
 import vw.core;
 import vw.world;
+import vw.game.worldgen;
 import vw.gfx;
 
 namespace vw::testbed {
@@ -24,8 +25,8 @@ auto settings_file(
     return std::filesystem::path{asset_root} / "data" / "world_gen.json";
 }
 
-auto lab_base() -> ecs::perlin_terrain_generator::params {
-    return ecs::perlin_terrain_generator::params{};
+auto lab_base() -> game::terrain_params {
+    return game::terrain_params{};
 }
 
 }  // namespace
@@ -38,7 +39,7 @@ terrain_lab_scene::terrain_lab_scene(
 }
 
 auto terrain_lab_scene::reload_() -> void {
-    auto loaded = ecs::load_terrain_settings(file_, stand().world().catalog(), lab_base());
+    auto loaded = game::load_terrain_settings(file_, stand().world().catalog(), lab_base());
     if (!loaded) {
         status_ = loaded.error();
         params_ = lab_base();
@@ -50,7 +51,7 @@ auto terrain_lab_scene::reload_() -> void {
 }
 
 auto terrain_lab_scene::save_() -> void {
-    const auto saved = ecs::save_terrain_settings(file_, params_, stand().world().catalog());
+    const auto saved = game::save_terrain_settings(file_, params_, stand().world().catalog());
     status_          = saved ? std::format("saved {}", file_.generic_string()) : saved.error();
 }
 
@@ -97,13 +98,13 @@ auto terrain_lab_scene::world_ui_() -> bool {
         changed      = true;
     }
 
-    for (std::size_t at = 0; at < ecs::terrain_flag_count(); ++at) {
-        const std::string label{ecs::terrain_flag_key(at)};
-        changed |= ImGui::Checkbox(label.c_str(), &ecs::terrain_flag(params_, at));
+    for (std::size_t at = 0; at < game::terrain_flag_count(); ++at) {
+        const std::string label{game::terrain_flag_key(at)};
+        changed |= ImGui::Checkbox(label.c_str(), &game::terrain_flag(params_, at));
     }
 
-    for (std::size_t at = 0; at < ecs::terrain_number_count(); ++at) {
-        const auto slot = ecs::terrain_number(params_, at);
+    for (std::size_t at = 0; at < game::terrain_number_count(); ++at) {
+        const auto slot = game::terrain_number(params_, at);
         const std::string label{slot.key};
         if (auto* const* whole = std::get_if<int32*>(&slot.value)) {
             changed |= ImGui::SliderInt(
@@ -119,11 +120,11 @@ auto terrain_lab_scene::world_ui_() -> bool {
 }
 
 auto terrain_lab_scene::biome_ui_(
-    ecs::terrain_biome& biome
+    game::terrain_biome& biome
 ) -> bool {
     bool changed = false;
 
-    ecs::visit_biome_fields(biome, [&](std::string_view key, auto& value, auto... range) {
+    game::visit_biome_fields(biome, [&](std::string_view key, auto& value, auto... range) {
         const std::string label{key};
         using field_type = std::remove_cvref_t<decltype(value)>;
         if constexpr (std::is_same_v<field_type, float32>) {
@@ -143,7 +144,7 @@ auto terrain_lab_scene::biome_ui_(
 
     if (ImGui::Button("back to the code values")) {
         biome = std::visit(
-            [](const auto& tuned) -> ecs::terrain_biome {
+            [](const auto& tuned) -> game::terrain_biome {
                 return std::remove_cvref_t<decltype(tuned)>{};
             },
             biome
@@ -154,7 +155,7 @@ auto terrain_lab_scene::biome_ui_(
 }
 
 auto terrain_lab_scene::ramp_ui_(
-    const char* label, ecs::tone_ramp& ramp
+    const char* label, game::tone_ramp& ramp
 ) -> bool {
     bool changed = false;
     ImGui::PushID(label);
@@ -189,7 +190,7 @@ auto terrain_lab_scene::focus_ui_() -> bool {
 
     std::vector<std::string> names{"every biome"};
     for (const auto& biome : params_.biomes) {
-        names.push_back(std::format("only {}", ecs::biome_name(biome)));
+        names.push_back(std::format("only {}", game::biome_name(biome)));
     }
     const int32 shown = std::clamp(biome_ + 1, 0, static_cast<int32>(names.size()) - 1);
     if (ImGui::BeginCombo("show", names[static_cast<std::size_t>(shown)].c_str())) {
@@ -204,7 +205,7 @@ auto terrain_lab_scene::focus_ui_() -> bool {
     return changed;
 }
 
-auto terrain_lab_scene::shown_() const -> ecs::perlin_terrain_generator::params {
+auto terrain_lab_scene::shown_() const -> game::terrain_params {
     auto shown = params_;
     if (biome_ >= 0 && biome_ < static_cast<int32>(shown.biomes.size())) {
         shown.biomes = {shown.biomes[static_cast<std::size_t>(biome_)]};
@@ -253,8 +254,9 @@ auto terrain_lab_scene::ui() -> void {
     }
 
     for (std::size_t index = 0; index < params_.biomes.size(); ++index) {
-        auto& biome              = params_.biomes[index];
-        const std::string header = std::format("Biome {}###biome{}", ecs::biome_name(biome), index);
+        auto& biome = params_.biomes[index];
+        const std::string header =
+            std::format("Biome {}###biome{}", game::biome_name(biome), index);
         if (ImGui::CollapsingHeader(header.c_str())) {
             ImGui::PushID(static_cast<int>(index));
             changed |= biome_ui_(biome);

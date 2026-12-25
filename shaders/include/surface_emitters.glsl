@@ -116,7 +116,7 @@ float emitterShown(SurfaceEmitter emitter, vec3 point, vec3 normal, vec3 base, f
     }
     vec3 origin = point - base;
     if (terrain) {
-        bool shut     = marchSwayingOccupancy(ubo.occupancy_base.xyz, origin, along, reach, still).found;
+        bool shut     = marchSwayingOccupancy(ubo.occupancy_base.xyz, origin, along, reach, still, false).found;
         emitterSwayed = voxelRaySwayed;
         if (shut) {
             return 0.0;

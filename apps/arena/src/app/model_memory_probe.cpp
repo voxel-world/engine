@@ -123,8 +123,7 @@ auto streaming_idle(
     const auto& stats    = grid.get_stats();
     const auto& renderer = engine.get_renderer();
     const auto backlog   = renderer.get_mesh_backlog();
-    return stats.pending_count == 0 && stats.ready_count == 0 &&
-        grid.get_loader_stats().queue_depth == 0 &&
+    return stats.pending_count == 0 && stats.ready_count == 0 && grid.streaming_settled() &&
         renderer.get_mesh_pool().get_pending_count() == 0 && backlog.waiting.empty() &&
         backlog.meshing.empty() && backlog.writing.empty() && workers_idle(executor);
 }
@@ -185,7 +184,7 @@ struct model_memory_probe_app::state {
             {"grid_pending", grid_stats.pending_count},
             {"grid_ready", grid_stats.ready_count},
             {"grid_staged", grid_stats.staged_count},
-            {"loader_queue", grid_system.get_loader_stats().queue_depth},
+            {"tiles_pending", static_cast<uint64>(grid_stats.tiles_pending)},
             {"mesh_pending", engine.get_renderer().get_mesh_pool().get_pending_count()},
             {"mesh_waiting", static_cast<uint64>(backlog.waiting.size())},
             {"mesh_meshing", static_cast<uint64>(backlog.meshing.size())},

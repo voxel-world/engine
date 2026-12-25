@@ -5,10 +5,12 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 import vw.gfx;
 
 using namespace vw;
 using namespace vw::ecs;
+using namespace vw::game;
 using namespace vw::gfx;
 
 namespace {
@@ -362,8 +364,8 @@ namespace {
 
 constexpr int32 view_distance = 2;
 
-auto shallow_params() -> perlin_terrain_generator::params {
-    perlin_terrain_generator::params p{};
+auto shallow_params() -> terrain_params {
+    terrain_params p{};
     p.world_bottom_y = -192;
     p.island         = false;
     hills_biome hills{};
@@ -380,20 +382,27 @@ public:
         install(shallow_params());
 
         viewer_ = w.create().with<transform_component>().with<world_view_component>().get_entity();
-        w.edit<world_view_component>(viewer_).view_distance = view_distance;
+        w.edit<world_view_component>(viewer_).shells = {
+            .near      = {.radius = 1, .half_height = 1},
+            .visible   = {.radius = view_distance, .half_height = 4},
+            .far_tiles = 1,
+        };
 
         settle();
     }
 
     auto install(
-        const perlin_terrain_generator::params& params
+        const terrain_params& params
     ) -> void {
         auto& gs = world_->system<world_grid_system>();
 
         gs.set_grid(std::make_unique<world_grid>(*world_, 8));
-        gs.set_loader(
-            std::make_unique<chunk_loader>(
-                std::make_unique<perlin_terrain_generator>(params), *executor_
+        gs.set_generator(
+            std::make_unique<generation_queue>(
+                vw::content::world_store::in_memory({}, {}),
+                std::make_unique<overworld_tile_builder>(params),
+                *executor_,
+                8
             )
         );
         first_seen_.clear();
@@ -408,12 +417,11 @@ public:
             world_->update(0.016F);
             observe_();
 
-            const auto& stats  = gs.get_stats();
-            const bool waiting = stats.pending_count > 0 || stats.ready_count > 0;
+            const bool waiting = !gs.streaming_settled();
             quiet              = (waiting || placed_this_frame_ > 0) ? 0 : quiet + 1;
 
-            if (waiting && placed_this_frame_ == 0) {
-                gs.loader()->wait_idle();
+            if (waiting && placed_this_frame_ == 0 && gs.status().tiles_pending > 0) {
+                gs.generator()->wait_idle();
             }
         }
     }
@@ -512,7 +520,8 @@ TEST_CASE(
         }
         bool surrounded = true;
         for (const spatial::cube::face face : spatial::cube::faces) {
-            surrounded = surrounded && grid.has_chunk(coord + spatial::cube::normal_offset(face));
+            const vec3i beside = spatial::cube::normal_offset(face);
+            surrounded         = surrounded && (beside.y != 0 || grid.has_chunk(coord + beside));
         }
         if (surrounded) {
             picked = coord;
@@ -524,6 +533,14 @@ TEST_CASE(
 
     auto& volume = *grid.get_chunk(picked)->get_volume();
 
+    const auto held_slices = [&] {
+        return std::ranges::count_if(spatial::cube::faces, [&](spatial::cube::face face) {
+            return volume.has_boundary_slice(face);
+        });
+    };
+    const auto before = held_slices();
+    REQUIRE(before >= 4);
+
     volume.release_boundary();
     for (const spatial::cube::face face : spatial::cube::faces) {
         REQUIRE_FALSE(volume.has_boundary_slice(face));
@@ -534,12 +551,7 @@ TEST_CASE(
 
     REQUIRE(w.get<lod_level_component>(owner).level > 0);
 
-    std::size_t back = 0;
-    for (const spatial::cube::face face : spatial::cube::faces) {
-        back += volume.has_boundary_slice(face) ? 1U : 0U;
-    }
-
-    REQUIRE(back == spatial::cube::faces.size());
+    REQUIRE(held_slices() == before);
 }
 
 TEST_CASE(
@@ -610,4 +622,39 @@ TEST_CASE(
     REQUIRE_FALSE(rejected);
     CHECK(rejected.error() == world_dormancy_error::unsupported_system);
     CHECK(w.registry().alive(model));
+}
+
+TEST_CASE(
+    "fog hides every column the visible shell leaves out", "[lod][residency]"
+) {
+    for (const auto& preset : quality_presets) {
+        const auto& visible = preset.shells.visible;
+        const float32 fog   = fog_far_share * static_cast<float32>(visible.radius);
+        const int32 beyond  = visible.radius + 2;
+        for (int32 z = -beyond; z <= beyond; ++z) {
+            for (int32 x = -beyond; x <= beyond; ++x) {
+                if (visible.holds_column({x, z})) {
+                    continue;
+                }
+                const auto apart = [](int32 offset) {
+                    return static_cast<float32>(std::max(std::abs(offset) - 1, 0));
+                };
+                CHECK(std::hypot(apart(x), apart(z)) >= fog);
+            }
+        }
+    }
+}
+
+TEST_CASE(
+    "sun shadows of every preset reach the start of its fog", "[lod][residency]"
+) {
+    float32 shorter = 0.0F;
+    for (const auto& preset : quality_presets) {
+        const float32 seen = static_cast<float32>(preset.shells.visible.radius) *
+            static_cast<float32>(ecs::chunk::size);
+        CHECK(preset.shadow_distance - voxel_ray_fade.x + 0.5F >= preset.fog_near_share * seen);
+        CHECK(preset.shadow_distance <= voxel_ray_farthest);
+        CHECK(seen > shorter);
+        shorter = seen;
+    }
 }

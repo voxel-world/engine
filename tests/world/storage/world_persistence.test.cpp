@@ -4,45 +4,49 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 import vw.testing;
 import vw.testing.scratch;
 
 using namespace vw;
 using namespace vw::ecs;
+using namespace vw::game;
 
 namespace {
 
-constexpr int32 units         = default_world_units_per_voxel;
-constexpr int32 view_distance = 1;
+constexpr int32 units = default_world_units_per_voxel;
+constexpr residency_shells tall_view{
+    .near      = {.radius = 1, .half_height = 1},
+    .visible   = {.radius = 1, .half_height = 50},
+    .far_tiles = 1
+};
 constexpr voxel tower{color_ids::red[5], material_id{2}};
 
-auto shallow() -> std::unique_ptr<terrain_generator> {
-    perlin_terrain_generator::params params{};
+auto shallow() -> std::unique_ptr<tile_builder> {
+    terrain_params params{};
     params.world_bottom_y = -128;
     params.island         = false;
-    return std::make_unique<perlin_terrain_generator>(params);
+    return std::make_unique<overworld_tile_builder>(params);
 }
 
 class stored_world {
 public:
     stored_world(
         std::shared_ptr<content::world_store> store,
-        std::unique_ptr<terrain_generator> generator,
+        std::unique_ptr<tile_builder> generator,
         task_executor& jobs
     ) {
         auto& gs = world_.system<world_grid_system>();
         gs.set_grid(std::make_unique<world_grid>(world_, units));
-        gs.set_loader(
-            std::make_unique<chunk_loader>(
-                std::make_unique<tile_generator>(store, std::move(generator)), jobs
-            )
+        gs.set_generator(
+            std::make_unique<generation_queue>(store, std::move(generator), jobs, units)
         );
-        auto saver = std::make_unique<chunk_saver>(store, jobs);
-        saver->set_quiet_seconds(0.5F);
+        auto saver = std::make_unique<checkpoint_writer>(store, jobs);
+        saver->set_interval(0.5F);
         gs.set_saver(std::move(saver));
         viewer_ =
             world_.create().with<transform_component>().with<world_view_component>().get_entity();
-        world_.edit<world_view_component>(viewer_).view_distance = view_distance;
+        world_.edit<world_view_component>(viewer_).shells = tall_view;
         settle();
     }
 
@@ -59,15 +63,29 @@ public:
         int32 calm          = 0;
         while (calm < 12 && std::chrono::steady_clock::now() < deadline) {
             world_.update(0.016F);
-            const auto& stats  = gs.get_stats();
-            const bool waiting = stats.pending_count > 0 || stats.ready_count > 0 ||
-                stats.light_unlit > 0 || stats.light_baking > 0;
-            calm = waiting ? 0 : calm + 1;
-            if (stats.pending_count > 0 && stats.ready_count == 0) {
-                gs.loader()->wait_idle();
+            const bool waiting = !gs.streaming_settled() || !gs.light_settled();
+            calm               = waiting ? 0 : calm + 1;
+            if (waiting && gs.status().tiles_pending > 0) {
+                gs.generator()->wait_idle();
             }
         }
+        const auto& status = gs.status();
+        const auto& stats  = gs.get_stats();
+        INFO(
+            "streaming "
+            << gs.streaming_settled() << " light " << gs.light_settled() << " visible "
+            << status.visible_missing << "/" << status.visible_total << " tiles "
+            << status.tiles_pending << " ready " << stats.ready_count << " staged "
+            << stats.staged_count << " reads " << stats.reads_pending << " backlog "
+            << stats.light_backlog << " waiting " << stats.light_waiting
+        );
         REQUIRE(calm >= 12);
+    }
+
+    auto tick(
+        float32 seconds
+    ) -> void {
+        world_.update(seconds);
     }
 
     auto pass_time(
@@ -102,7 +120,11 @@ public:
         return *world_.system<world_grid_system>().grid();
     }
 
-    [[nodiscard]] auto saver() -> chunk_saver& {
+    [[nodiscard]] auto status() -> const residency_status& {
+        return world_.system<world_grid_system>().status();
+    }
+
+    [[nodiscard]] auto saver() -> checkpoint_writer& {
         return *world_.system<world_grid_system>().saver();
     }
 
@@ -186,7 +208,7 @@ TEST_CASE(
         REQUIRE(session.saver().stats().chunks_saved > 0);
         REQUIRE(session.saver().stats().failures == 0);
 
-        session.move_to_column({30, 30});
+        session.move_to_column({60, 60});
         REQUIRE_FALSE(session.grid().has_column({0, 0}));
         session.move_to_column({0, 0});
         require_edits(session.grid(), pit, "returned");
@@ -285,7 +307,8 @@ TEST_CASE(
     session.pass_time(3.0F);
     const auto saved = session.saver().stats();
     REQUIRE(saved.chunks_saved == 0);
-    REQUIRE(saved.dirty == 0);
+    REQUIRE(saved.checkpoints >= 2);
+    REQUIRE(saved.captured == 0);
 }
 
 namespace {
@@ -341,18 +364,427 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a tile with a queued save is read only after the save is written", "[storage][tiles]"
+    "a chunk of a tile with a queued save is read only after the save is written",
+    "[storage][tiles]"
 ) {
     auto store = content::world_store::in_memory({}, content::catalog_versions::engine_defaults());
-    tile_generator tiles{store, shallow()};
+    task_executor jobs;
+    generation_queue tiles{store, shallow(), jobs};
     const content::tile_coord tile{0, 0};
+    REQUIRE(tiles.request(tile));
+    tiles.wait_idle();
+    const auto arrival = tiles.try_pop();
+    REQUIRE(arrival);
+    REQUIRE(arrival->known);
+
+    vec3i stored{};
+    bool found = false;
+    for (int32 y = content::world_chunk_min_y; y <= content::world_chunk_max_y && !found; ++y) {
+        found  = !arrival->directory.column(1, 1).air().has(y);
+        stored = {1, y, 1};
+    }
+    REQUIRE(found);
+
+    column_reader reader{store, jobs, units};
     store->hold_writes(tile);
-    std::vector<vec2i> resumed;
-    const auto deferred = tiles.load({1, 1}, [&](vec2i again) { resumed.push_back(again); });
-    REQUIRE(deferred.status == column_load_status::deferred);
-    REQUIRE(resumed.empty());
+    content::level_set level;
+    level.set(stored.y);
+    REQUIRE(reader.request({.column = {stored.x, stored.z}, .levels = level}) == 1);
+    reader.wait_idle();
+    REQUIRE_FALSE(reader.try_pop());
+    REQUIRE(reader.stats().deferred == 1);
     store->release_writes(tile);
-    REQUIRE(resumed == std::vector<vec2i>{{1, 1}});
-    const auto loaded = tiles.load({1, 1}, [](vec2i) { FAIL("no hold is left"); });
-    REQUIRE(loaded.status == column_load_status::ready);
+    reader.wait_idle();
+    const auto read = reader.try_pop();
+    REQUIRE(read);
+    REQUIRE(read->coord == stored);
+    REQUIRE_FALSE(read->failed);
+    REQUIRE(read->chunk.has_value());
+}
+
+namespace {
+
+auto checkpoint_now(
+    stored_world& session
+) -> void {
+    const uint64 before = session.saver().stats().checkpoints;
+    for (int32 frame = 0; frame < 4000; ++frame) {
+        session.tick(0.016F);
+        const auto now = session.saver().stats().checkpoints;
+        if (now >= before + 2 && !session.saver().in_checkpoint()) {
+            break;
+        }
+    }
+    session.saver().wait();
+    REQUIRE(session.saver().stats().checkpoints >= before + 2);
+}
+
+struct tile_room {
+    uint64 bytes = 0;
+    uint64 live  = 0;
+};
+
+auto room_of(
+    const std::filesystem::path& file
+) -> tile_room {
+    std::ifstream in{file, std::ios::binary};
+    std::vector<uint8> bytes(std::filesystem::file_size(file));
+    in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    const uint64 size = bytes.size();
+    const auto opened = content::tile_file::open(
+        std::make_unique<content::memory_tile_device>(std::move(bytes)), {0, 0}
+    );
+    REQUIRE(opened);
+    const auto& pages = opened->pages();
+    return {
+        .bytes = size, .live = uint64{pages.end() - pages.free_pages()} * content::tile_page_size
+    };
+}
+
+struct blast {
+    vec3i low{};
+    std::vector<vec3i> cells;
+};
+
+auto ten_chunk_blasts() -> std::vector<blast> {
+    std::vector<blast> blasts;
+    for (int32 at = 0; at < 10; ++at) {
+        const vec3i chunk_low = vec3i{at % 2, 40 + (at / 2), 0} * chunk::size;
+        blast here{.low = chunk_low, .cells = {}};
+        for (int32 cell = 0; cell < 100; ++cell) {
+            here.cells.push_back(chunk_low + vec3i{cell % 10, 5 + (cell % 7), cell / 10});
+        }
+        blasts.push_back(std::move(here));
+    }
+    return blasts;
+}
+
+auto shoot(
+    world_grid& grid, std::span<const blast> blasts, voxel value
+) -> void {
+    auto edit = grid.begin_edit();
+    REQUIRE(edit);
+    for (const auto& here : blasts) {
+        for (const vec3i cell : here.cells) {
+            REQUIRE(edit->set_voxel(cell, value));
+        }
+    }
+    REQUIRE(edit->commit());
+}
+
+}  // namespace
+
+TEST_CASE(
+    "a checkpoint waits for its interval and writes a chunk once however often it was edited",
+    "[storage][checkpoint]"
+) {
+    task_executor jobs;
+    stored_world session{
+        content::world_store::in_memory({}, content::catalog_versions::engine_defaults()),
+        shallow(),
+        jobs
+    };
+    checkpoint_now(session);
+    session.saver().set_interval(60.0F);
+    const auto before = session.saver().stats();
+    const auto store  = session.saver().store()->stats().tiles_written;
+    const auto blasts = ten_chunk_blasts();
+    shoot(session.grid(), blasts, tower);
+    for (int32 second = 0; second < 50; ++second) {
+        session.tick(1.0F);
+    }
+    session.saver().wait();
+    REQUIRE(session.saver().stats().chunks_saved == before.chunks_saved);
+
+    shoot(session.grid(), blasts, voxel{color_ids::gray[8]});
+    for (int32 frame = 0; frame < 200; ++frame) {
+        session.tick(frame < 11 ? 1.0F : 0.016F);
+    }
+    session.saver().wait();
+    const auto after = session.saver().stats();
+    CHECK(after.checkpoints == before.checkpoints + 1);
+    CHECK(after.chunks_saved == before.chunks_saved + 10);
+    CHECK(session.saver().store()->stats().tiles_written == store + 1);
+    CHECK(after.failures == 0);
+}
+
+TEST_CASE(
+    "a chunk captured by a checkpoint and then unloaded is read back with its edits",
+    "[storage][checkpoint]"
+) {
+    task_executor jobs;
+    auto store = content::world_store::in_memory({}, content::catalog_versions::engine_defaults());
+    stored_world session{store, shallow(), jobs};
+    checkpoint_now(session);
+    const auto blasts = ten_chunk_blasts();
+    shoot(session.grid(), blasts, tower);
+    int32 frames = 0;
+    while (!store->is_held({0, 0}) && frames++ < 400) {
+        session.tick(0.016F);
+    }
+    session.move_to_column({60, 60});
+    REQUIRE_FALSE(session.grid().has_column({0, 0}));
+    session.move_to_column({0, 0});
+    for (const auto& here : blasts) {
+        REQUIRE(voxel_at(session.grid(), here.cells.front()) == tower);
+    }
+    session.saver().wait();
+    session.tick(0.016F);
+    REQUIRE_FALSE(store->is_held({0, 0}));
+}
+
+TEST_CASE(
+    "a world abandoned without a final save keeps its last checkpoint", "[storage][checkpoint]"
+) {
+    const testing::scratch_directory scratch{"world-checkpoint-crash"};
+    const auto root = scratch.path() / "world";
+    const auto copy = scratch.path() / "copy";
+    task_executor jobs;
+    {
+        stored_world session{make_store(root), shallow(), jobs};
+        const auto blasts = ten_chunk_blasts();
+        shoot(session.grid(), blasts, tower);
+        checkpoint_now(session);
+        session.saver().set_interval(60.0F);
+        shoot(session.grid(), blasts, voxel{});
+        session.tick(0.016F);
+        std::filesystem::copy(root, copy, std::filesystem::copy_options::recursive);
+    }
+    stored_world after{reopen_store(copy), nullptr, jobs};
+    for (const auto& here : ten_chunk_blasts()) {
+        for (const vec3i cell : here.cells) {
+            REQUIRE(voxel_at(after.grid(), cell) == tower);
+        }
+    }
+}
+
+TEST_CASE(
+    "a hundred checkpoints of explosions keep the world within its working volume and one copy",
+    "[storage][checkpoint]"
+) {
+    const testing::scratch_directory scratch{"world-checkpoint-growth"};
+    const auto root = scratch.path() / "world";
+    task_executor jobs;
+    stored_world session{make_store(root), shallow(), jobs};
+    session.saver().set_interval(0.0F);
+    const auto blasts = ten_chunk_blasts();
+    std::mt19937 random{5};
+    std::deque<std::vector<blast>> standing;
+    const auto written = session.saver().stats().chunks_saved;
+    tile_room peak;
+    uint64 working = 0;
+    uint64 copy    = 0;
+    uint64 early   = 0;
+    uint64 late    = 0;
+    uint64 before  = room_of(root / "tiles" / content::tile_file_name({0, 0})).live;
+    for (int32 round = 0; round < 110; ++round) {
+        auto fresh = blasts;
+        for (auto& here : fresh) {
+            for (vec3i& cell : here.cells) {
+                const auto draw = random();
+                cell            = here.low +
+                    vec3i{
+                        static_cast<int32>(draw % 64),
+                        static_cast<int32>((draw >> 8U) % 64),
+                        static_cast<int32>((draw >> 16U) % 64)
+                    };
+            }
+        }
+        if (standing.size() == 5) {
+            shoot(session.grid(), standing.front(), voxel{});
+            standing.pop_front();
+        }
+        shoot(session.grid(), fresh, tower);
+        standing.push_back(std::move(fresh));
+        const auto put = session.saver().store()->stats().bytes_written;
+        checkpoint_now(session);
+        const auto fresh_bytes = session.saver().store()->stats().bytes_written - put;
+        working                = std::max(working, before + fresh_bytes);
+        copy                   = std::max(copy, fresh_bytes);
+        const auto room        = room_of(root / "tiles" / content::tile_file_name({0, 0}));
+        peak.live              = std::max(peak.live, room.live);
+        peak.bytes             = std::max(peak.bytes, room.bytes);
+        before                 = room.live;
+        auto& half             = round < 55 ? early : late;
+        half                   = std::max(half, room.bytes);
+    }
+    CHECK(session.saver().stats().chunks_saved == written + 1100);
+    INFO("largest file " << peak.bytes << ", most live " << peak.live << ", working " << working);
+    CHECK(peak.bytes <= working + copy + (blasts.size() * content::tile_page_size));
+    REQUIRE(early > 0);
+    REQUIRE(late > 0);
+    CHECK(late <= early + copy);
+    CHECK(session.saver().stats().failures == 0);
+}
+
+namespace {
+
+auto bytes_of(
+    const std::filesystem::path& file
+) -> std::vector<uint8> {
+    std::ifstream in{file, std::ios::binary};
+    std::vector<uint8> bytes(std::filesystem::file_size(file));
+    in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return bytes;
+}
+
+auto damage(
+    const std::filesystem::path& file, std::size_t from, std::size_t count
+) -> void {
+    auto bytes = bytes_of(file);
+    REQUIRE(from + count <= bytes.size());
+    for (std::size_t at = from; at < from + count; ++at) {
+        bytes[at] ^= 0x5AU;
+    }
+    std::fstream out{file, std::ios::binary | std::ios::in | std::ios::out};
+    REQUIRE(out.is_open());
+    out.seekp(static_cast<std::streamoff>(from));
+    out.write(
+        reinterpret_cast<const char*>(bytes.data() + from), static_cast<std::streamsize>(count)
+    );
+    REQUIRE(out.good());
+}
+
+auto column_place(
+    const std::filesystem::path& file, vec2i local
+) -> std::size_t {
+    const auto opened = content::tile_file::open(
+        std::make_unique<content::memory_tile_device>(bytes_of(file)), {0, 0}
+    );
+    REQUIRE(opened);
+    const auto& column =
+        opened->index()
+            ->columns[static_cast<std::size_t>((local.y * content::tile_chunks) + local.x)];
+    REQUIRE(column.bytes > 0);
+    return std::size_t{column.pages.first} * content::tile_page_size;
+}
+
+}  // namespace
+
+TEST_CASE(
+    "a damaged column neither locks the world in loading nor blocks saving its neighbours",
+    "[storage][damage]"
+) {
+    const testing::scratch_directory scratch{"world-damaged-column"};
+    const auto root = scratch.path() / "world";
+    const auto file = root / "tiles" / content::tile_file_name({0, 0});
+    task_executor jobs;
+    { stored_world session{make_store(root), shallow(), jobs}; }
+    damage(file, column_place(file, {1, 1}), 4);
+    const std::array<vec3i, 2> cells{vec3i{20, 3000, 20}, vec3i{84, 3000, 84}};
+    {
+        stored_world session{reopen_store(root), nullptr, jobs};
+        REQUIRE_FALSE(session.status().loading);
+        REQUIRE(session.status().visible_ready);
+        REQUIRE_FALSE(session.status().near_ready);
+        for (const vec2i column : {vec2i{0, 0}, vec2i{1, 0}, vec2i{0, 1}}) {
+            CHECK(session.grid().column_levels(column).size() > 0);
+        }
+        CHECK(session.grid().column_levels({1, 1}).empty());
+
+        auto edit = session.grid().begin_edit();
+        REQUIRE(edit);
+        for (const vec3i cell : cells) {
+            REQUIRE(edit->set_voxel(cell, tower));
+        }
+        REQUIRE(edit->commit());
+        checkpoint_now(session);
+        CHECK(session.saver().stats().failures > 0);
+        CHECK(session.saver().stats().chunks_saved == 1);
+    }
+    stored_world after{reopen_store(root), nullptr, jobs};
+    CHECK(voxel_at(after.grid(), cells[0]) == tower);
+    CHECK(voxel_at(after.grid(), cells[1]) != tower);
+}
+
+TEST_CASE(
+    "a column that was unreadable for a while keeps its sky after an edit in its air",
+    "[storage][damage]"
+) {
+    const testing::scratch_directory scratch{"world-returned-column"};
+    const auto root = scratch.path() / "world";
+    const auto file = root / "tiles" / content::tile_file_name({0, 0});
+    const vec3i cell{84, 3000, 84};
+    task_executor jobs;
+    vec3i open_air{100, 0, 100};
+    std::optional<uint8> expected;
+    {
+        stored_world session{make_store(root), shallow(), jobs};
+        const auto surface = session.grid().get_surface_voxel_y(open_air.x, open_air.z);
+        REQUIRE(surface);
+        open_air.y = *surface + 1;
+        expected   = sky_at(session.grid(), open_air);
+        REQUIRE(expected);
+        REQUIRE(*expected > 0);
+    }
+    const auto place = column_place(file, {1, 1});
+    damage(file, place, 4);
+    {
+        stored_world session{reopen_store(root), nullptr, jobs};
+        CHECK(session.grid().column_levels({1, 1}).empty());
+        damage(file, place, 4);
+        auto edit = session.grid().begin_edit();
+        REQUIRE(edit);
+        REQUIRE(edit->set_voxel(cell, tower));
+        REQUIRE(edit->commit());
+        checkpoint_now(session);
+        REQUIRE(session.saver().stats().failures == 0);
+    }
+    stored_world after{reopen_store(root), nullptr, jobs};
+    CHECK(voxel_at(after.grid(), cell) == tower);
+    CHECK(after.grid().get_surface_voxel_y(open_air.x, open_air.z) == open_air.y - 1);
+    const auto returned = sky_at(after.grid(), open_air);
+    REQUIRE(returned);
+    CHECK(int32{*returned} == int32{*expected});
+}
+
+TEST_CASE(
+    "a tile that cannot be opened does not lock the world in loading", "[storage][damage]"
+) {
+    const testing::scratch_directory scratch{"world-damaged-tile"};
+    const auto root = scratch.path() / "world";
+    const auto file = root / "tiles" / content::tile_file_name({0, 0});
+    task_executor jobs;
+    { stored_world session{make_store(root), shallow(), jobs}; }
+    damage(file, 0, 2 * content::tile_page_size);
+    stored_world session{reopen_store(root), nullptr, jobs};
+    CHECK_FALSE(session.status().loading);
+    CHECK_FALSE(session.status().near_ready);
+    CHECK_FALSE(session.grid().has_column({0, 0}));
+    CHECK(session.grid().column_levels({-1, -1}).size() > 0);
+}
+
+TEST_CASE(
+    "a tile with a queued save gives its directory only after the save is written",
+    "[storage][tiles]"
+) {
+    auto store = content::world_store::in_memory({}, content::catalog_versions::engine_defaults());
+    task_executor jobs;
+    const content::tile_coord tile{0, 0};
+    const vec3i fresh{2, 50, 2};
+    {
+        generation_queue first{store, shallow(), jobs};
+        REQUIRE(first.request(tile));
+        first.wait_idle();
+        REQUIRE(first.try_pop());
+    }
+    generation_queue tiles{store, shallow(), jobs};
+    store->hold_writes(tile);
+    REQUIRE(tiles.request(tile));
+    tiles.wait_idle();
+    REQUIRE_FALSE(tiles.try_pop());
+    REQUIRE(tiles.is_pending(tile));
+
+    content::tile_change change;
+    change.put(
+        *content::chunk_slot(fresh),
+        {.kind = content::stored_chunk_kind::uniform, .uniform = {.value = tower}, .frame = {}}
+    );
+    REQUIRE(store->update_tile(tile, change));
+    store->release_writes(tile);
+    tiles.wait_idle();
+    const auto arrival = tiles.try_pop();
+    REQUIRE(arrival);
+    REQUIRE(arrival->known);
+    CHECK_FALSE(arrival->directory.column(2, 2).air().has(fresh.y));
 }

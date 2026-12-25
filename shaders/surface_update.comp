@@ -43,7 +43,7 @@ float bouncedAt(vec3 point, vec3 normal, vec3 base, bool onScreen, vec2 toward) 
     float radius  = sqrt(height);
     vec3 local    = vec3(cos(turn) * radius, sin(turn) * radius, sqrt(1.0 - height));
     vec3 along    = normalize(voxelRayBasis(normal) * local);
-    OccupancyHit hit = marchSwayingOccupancy(ubo.occupancy_base.xyz, point - base, along, push.tune.z, VOXEL_RAY_STILL);
+    OccupancyHit hit = marchSwayingOccupancy(ubo.occupancy_base.xyz, point - base, along, push.tune.z, VOXEL_RAY_STILL, false);
     if (!hit.found || hit.level != 0 || hit.entryAxis < 0) {
         return 0.0;
     }

@@ -3,6 +3,7 @@ module vw.testbed;
 import std;
 import vw.core;
 import vw.world;
+import vw.game.worldgen;
 import vw.gfx;
 
 namespace vw::testbed {
@@ -11,8 +12,9 @@ auto streaming_probe::collect(
     const gfx::renderer& renderer,
     ecs::world& world,
     const gfx::camera& camera,
-    const ecs::perlin_terrain_generator& terrain,
+    const game::relief_noise& terrain,
     uint32 view_distance,
+    bool waiting,
     bool measuring
 ) -> void {
     if (!wanted_) {
@@ -25,7 +27,7 @@ auto streaming_probe::collect(
         return;
     }
 
-    last_ = look_(renderer, *grid, camera, terrain, view_distance);
+    last_ = look_(renderer, *grid, system.planner(), camera, terrain, view_distance);
     if (!measuring) {
         return;
     }
@@ -45,6 +47,16 @@ auto streaming_probe::collect(
     ++frames_;
     missing_columns_.add(last_.missing_columns);
     unwritten_chunks_.add(last_.unwritten_chunks);
+    unplaced_chunks_.add(last_.unplaced_chunks);
+    frames_waiting_ += waiting ? 1U : 0U;
+    if (last_.near_holes > 0 && !waiting) {
+        ++frames_near_holed_moving_;
+    }
+    if (last_.nearest_columns && !waiting) {
+        ++frames_holed_moving_;
+        nearest_moving_ =
+            std::min(nearest_moving_.value_or(*last_.nearest_columns), *last_.nearest_columns);
+    }
     if (last_.nearest_columns) {
         ++frames_holed_;
         nearest_sum_ += static_cast<float64>(*last_.nearest_columns);
@@ -71,8 +83,9 @@ auto streaming_probe::collect(
 auto streaming_probe::look_(
     const gfx::renderer& renderer,
     const ecs::world_grid& grid,
+    const ecs::residency_planner& planner,
     const gfx::camera& camera,
-    const ecs::perlin_terrain_generator& terrain,
+    const game::relief_noise& terrain,
     uint32 view_distance
 ) -> streaming_holes {
     const gfx::mesh_backlog backlog = renderer.get_mesh_backlog();
@@ -136,6 +149,25 @@ auto streaming_probe::look_(
                 continue;
             }
 
+            const auto eye_level = static_cast<int32>(std::floor(eye.y / column_units));
+            for (int32 level = eye_level - radius; level <= eye_level + radius; ++level) {
+                const vec3i chunk{column.x, level, column.y};
+                if (!planner.is_visible(chunk) ||
+                    grid.chunk_kind(chunk) != ecs::world_chunk_kind::unknown) {
+                    continue;
+                }
+                const float32 low_y = static_cast<float32>(level) * column_units;
+                const spatial::aabb box{
+                    .min = {low_x, low_y, low_z},
+                    .max = {low_x + column_units, low_y + column_units, low_z + column_units},
+                };
+                if (sight.intersects(box)) {
+                    ++holes.unplaced_chunks;
+                    holes.near_holes += planner.is_near(chunk) ? 1U : 0U;
+                    note(apart);
+                }
+            }
+
             for (const int32 level : grid.column_levels(column)) {
                 const auto* held = grid.find_chunk(vec3i{column.x, level, column.y});
                 if (held == nullptr || !held->is_drawn()) {
@@ -153,6 +185,7 @@ auto streaming_probe::look_(
                 };
                 if (sight.intersects(box)) {
                     ++holes.unwritten_chunks;
+                    holes.near_holes += planner.is_near({column.x, level, column.y}) ? 1U : 0U;
                     note(apart);
                 }
             }
@@ -188,10 +221,26 @@ auto streaming_probe::collect_report(
 
     section
         .value("frames_with_holes_percent", 100.0 * static_cast<float64>(frames_holed_) / frames, 1)
+        .value("frames_waiting_percent", 100.0 * static_cast<float64>(frames_waiting_) / frames, 1)
+        .value(
+            "frames_with_holes_moving_percent",
+            100.0 * static_cast<float64>(frames_holed_moving_) / frames,
+            1
+        )
+        .value(
+            "frames_with_near_holes_moving_percent",
+            100.0 * static_cast<float64>(frames_near_holed_moving_) / frames,
+            1
+        )
+        .value(
+            "nearest_hole_moving_columns", static_cast<float64>(nearest_moving_.value_or(0.0f)), 2
+        )
         .value("missing_columns_per_frame", mean(missing_columns_), 2)
         .value("missing_columns_peak", missing_columns_.peak)
         .value("unwritten_chunks_per_frame", mean(unwritten_chunks_), 2)
         .value("unwritten_chunks_peak", unwritten_chunks_.peak)
+        .value("unplaced_chunks_per_frame", mean(unplaced_chunks_), 2)
+        .value("unplaced_chunks_peak", unplaced_chunks_.peak)
         .value("nearest_hole_columns", static_cast<float64>(nearest_columns_.value_or(0.0f)), 2)
         .value(
             "nearest_hole_columns_mean",

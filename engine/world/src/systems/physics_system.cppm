@@ -11,7 +11,7 @@ import :components;
 import :grid;
 import :spatial;
 import :light;
-import :terrain;
+import :generation;
 
 export namespace vw::ecs {
 
@@ -182,7 +182,7 @@ private:
         -> vec3f;
     [[nodiscard]] auto query_skin_(entity ent, const vec3f& velocity, float32 dt) -> float32;
     struct known_range final {
-        std::array<int64, 4> columns;
+        std::array<int64, 6> chunks;
         bool known = false;
     };
     [[nodiscard]] auto known_bounds_(

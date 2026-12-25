@@ -5,6 +5,7 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 import vw.game;
 import vw.gfx.window;
 import vw.gfx;
@@ -30,14 +31,127 @@ auto spot_seed(
     return seed;
 }
 
+constexpr std::string_view training_object = "arena.training_fixtures";
+
+class training_shape final : public ecs::object_shape {
+public:
+    explicit training_shape(
+        vec3i centre
+    ) {
+        for (const arena_fixture_spot& spot : arena_fixture_spots()) {
+            placed_.push_back(
+                {.kind = spot.kind, .cell = centre + vec3i{spot.offset.x, 0, spot.offset.y}}
+            );
+        }
+    }
+
+    [[nodiscard]] auto touches(
+        vec3i chunk
+    ) const -> bool override {
+        return std::ranges::any_of(placed_, [&](const placed_fixture& held) {
+            return chunk_of_(held.cell) == chunk;
+        });
+    }
+
+    auto fill(
+        ecs::terrain_chunk_draft& chunk
+    ) const -> void override {
+        for (const placed_fixture& held : placed_) {
+            if (chunk_of_(held.cell) != chunk.coord) {
+                continue;
+            }
+            ::vw::content::fixture_record record{
+                .kind     = std::string{held.kind},
+                .cell     = held.cell - (chunk.coord * ecs::chunk::size),
+                .rotation = 0,
+                .variant  = 0,
+                .blocks   = {},
+            };
+            if (held.kind == chest_fixture) {
+                game::chest_component sealed;
+                sealed.loot_seed = spot_seed(held.cell);
+                record.blocks.push_back({
+                    .tag     = std::string{game::chest_state_tag},
+                    .version = game::chest_state_version,
+                    .bytes   = game::encode_chest_state(sealed),
+                });
+            }
+            chunk.fixtures.push_back(std::move(record));
+        }
+    }
+
+private:
+    struct placed_fixture {
+        std::string_view kind{};
+        vec3i cell{};
+    };
+
+    [[nodiscard]] static auto chunk_of_(
+        vec3i cell
+    ) -> vec3i {
+        const int32 side = ecs::chunk::size;
+        return {floor_div(cell.x, side), floor_div(cell.y, side), floor_div(cell.z, side)};
+    }
+
+    std::vector<placed_fixture> placed_;
+};
+
+class training_builder final : public ecs::object_builder {
+public:
+    [[nodiscard]] auto shape_of(
+        const ::vw::content::placed_object& object
+    ) const -> std::shared_ptr<const ecs::object_shape> override {
+        if (object.numbers.size() != 3) {
+            return nullptr;
+        }
+        return std::make_shared<const training_shape>(
+            vec3i{object.numbers[0], object.numbers[1], object.numbers[2]}
+        );
+    }
+};
+
+class arena_planner final : public ecs::region_planner {
+public:
+    arena_planner(
+        std::shared_ptr<const ecs::region_planner> base,
+        std::shared_ptr<const game::relief_noise> relief,
+        vec2i centre
+    )
+        : base_{std::move(base)}, relief_{std::move(relief)}, centre_{centre} {}
+
+    [[nodiscard]] auto plan(
+        ::vw::content::region_id region
+    ) const -> ::vw::content::region_plan override {
+        auto made        = base_->plan(region);
+        const auto floor = relief_->surface_height_at(centre_.x, centre_.y);
+        const auto home  = relief_->get_regions().region_at(
+            static_cast<float64>(centre_.x), static_cast<float64>(centre_.y)
+        );
+        if (!floor || region != home) {
+            return made;
+        }
+        int32 reach = 0;
+        for (const arena_fixture_spot& spot : arena_fixture_spots()) {
+            reach = std::max({reach, std::abs(spot.offset.x), std::abs(spot.offset.y)});
+        }
+        const vec3i at{centre_.x, *floor + 1, centre_.y};
+        made.objects.push_back({
+            .kind    = std::string{training_object},
+            .bounds  = {.low = at - vec3i{reach, 0, reach}, .high = at + vec3i{reach, 0, reach}},
+            .numbers = {at.x, at.y, at.z},
+        });
+        return made;
+    }
+
+private:
+    std::shared_ptr<const ecs::region_planner> base_;
+    std::shared_ptr<const game::relief_noise> relief_;
+    vec2i centre_;
+};
+
 }  // namespace
 
-arena_decorator::arena_decorator(
-    ecs::perlin_terrain_generator::params params, vec2i centre
-)
-    : generator_{params}, centre_{centre}, units_{params.world_units_per_voxel} {}
-
-auto arena_decorator::spots() -> std::span<const arena_fixture_spot> {
+auto arena_fixture_spots() -> std::span<const arena_fixture_spot> {
     static const std::vector<arena_fixture_spot> all = [] {
         std::vector<arena_fixture_spot> made{
             {.kind = chest_fixture, .offset = {-2, 3}},
@@ -51,79 +165,12 @@ auto arena_decorator::spots() -> std::span<const arena_fixture_spot> {
     return all;
 }
 
-auto arena_decorator::floor_y_() -> std::optional<int32> {
-    std::call_once(floor_once_, [this] {
-        const int32 side = ecs::chunk::size;
-        ecs::terrain_context context{
-            .cx = floor_div(centre_.x, side), .cz = floor_div(centre_.y, side), .chunks = {}
-        };
-        generator_.generate(context);
-        std::ranges::sort(context.chunks, std::ranges::greater{}, [](const auto& chunk) {
-            return chunk.coord.y;
-        });
-        const vec3i local{centre_.x - (context.cx * side), 0, centre_.y - (context.cz * side)};
-        for (const auto& chunk : context.chunks) {
-            const auto view = chunk.voxels.read();
-            for (int32 y = side - 1; y >= 0; --y) {
-                if (!view.voxel_at({local.x, y, local.z}).color.is_empty()) {
-                    floor_ = (chunk.coord.y * side) + y;
-                    return;
-                }
-            }
-        }
-    });
-    return floor_;
-}
-
-auto arena_decorator::decorate(
-    ::vw::content::tile_coord, std::span<ecs::terrain_column_draft> columns
+auto add_arena_fixtures(
+    ecs::generation_levels& levels, std::shared_ptr<const game::relief_noise> relief, vec2i centre
 ) -> void {
-    const auto floor = floor_y_();
-    if (!floor) {
-        return;
-    }
-    const int32 side = ecs::chunk::size;
-    for (const arena_fixture_spot& spot : spots()) {
-        const vec3i cell{centre_.x + spot.offset.x, *floor + 1, centre_.y + spot.offset.y};
-        const vec3i chunk{
-            floor_div(cell.x, side), floor_div(cell.y, side), floor_div(cell.z, side)
-        };
-        const auto column =
-            std::ranges::find(columns, vec2i{chunk.x, chunk.z}, &ecs::terrain_column_draft::coord);
-        if (column == columns.end()) {
-            continue;
-        }
-        auto held = std::ranges::find(column->chunks, chunk.y, [](const auto& draft) {
-            return draft.coord.y;
-        });
-        if (held == column->chunks.end()) {
-            auto air = ::vw::content::model_draft::create(vec3i{side}, units_);
-            if (!air) {
-                continue;
-            }
-            column->chunks.push_back(
-                {.coord = chunk, .voxels = std::move(*air), .cover = {}, .sky = {}, .fixtures = {}}
-            );
-            held = std::prev(column->chunks.end());
-        }
-        ::vw::content::fixture_record record{
-            .kind     = std::string{spot.kind},
-            .cell     = cell - (chunk * side),
-            .rotation = 0,
-            .variant  = 0,
-            .blocks   = {},
-        };
-        if (spot.kind == chest_fixture) {
-            game::chest_component sealed;
-            sealed.loot_seed = spot_seed(cell);
-            record.blocks.push_back({
-                .tag     = std::string{game::chest_state_tag},
-                .version = game::chest_state_version,
-                .bytes   = game::encode_chest_state(sealed),
-            });
-        }
-        held->fixtures.push_back(std::move(record));
-    }
+    levels.planner =
+        std::make_shared<const arena_planner>(levels.planner, std::move(relief), centre);
+    levels.objects.add(std::string{training_object}, std::make_shared<const training_builder>());
 }
 
 auto setup_world_grid(
@@ -131,9 +178,9 @@ auto setup_world_grid(
 ) -> world_setup_result {
     constexpr log::log_category lc{"arena"};
 
-    ecs::perlin_terrain_generator::params params{};
+    game::terrain_params params{};
     if (auto loaded =
-            ecs::load_terrain_settings("assets/data/world_gen.json", world.catalog(), params)) {
+            game::load_terrain_settings("assets/data/world_gen.json", world.catalog(), params)) {
         params = std::move(*loaded);
     } else {
         log::warn(
@@ -141,21 +188,22 @@ auto setup_world_grid(
         );
     }
 
-    auto generator = std::make_unique<ecs::perlin_terrain_generator>(params);
-    auto store     = ::vw::content::world_store::in_memory(
+    const auto relief = std::make_shared<const game::relief_noise>(params);
+    auto levels       = game::overworld_levels(relief);
+    add_arena_fixtures(levels, relief, vec2i{0, 0});
+    auto store = ::vw::content::world_store::in_memory(
         {.generator = "perlin", .generator_settings = {}},
         ::vw::content::catalog_versions::engine_defaults()
     );
-    auto tiles = std::make_unique<ecs::tile_generator>(
-        store, std::move(generator), params.world_units_per_voxel
+    auto tiles = std::make_unique<ecs::generation_queue>(
+        store, std::move(levels), executor, params.world_units_per_voxel
     );
-    tiles->set_decorator(std::make_shared<arena_decorator>(params, vec2i{0, 0}));
 
     auto& gs = world.system<ecs::world_grid_system>();
     game::register_chest_state(gs.fixture_codecs());
     gs.set_grid(std::make_unique<ecs::world_grid>(world, params.world_units_per_voxel));
-    gs.set_loader(std::make_unique<ecs::chunk_loader>(std::move(tiles), executor));
-    gs.set_saver(std::make_unique<ecs::chunk_saver>(store, executor));
+    gs.set_generator(std::move(tiles));
+    gs.set_saver(std::make_unique<ecs::checkpoint_writer>(store, executor));
 
     const auto chunk_units = static_cast<float32>(ecs::chunk::size * params.world_units_per_voxel);
 

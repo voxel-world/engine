@@ -8,12 +8,13 @@ export import :scene;
 export import :spatial;
 export import :spatial.collision_catalog;
 export import :components;
-export import :terrain;
+export import :generation;
 export import :light;
 export import :storage;
+export import :residency.shells;
+export import :residency.column_streamer;
 export import :grid;
 export import :flora.grass;
-export import :flora.trees;
 export import :systems;
 export import :tick_events;
 

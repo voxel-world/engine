@@ -80,7 +80,7 @@ public:
         vec3i column, uint32 distance = 1
     ) -> entity {
         const entity made = w.create().with<world_view_component>().get_entity();
-        w.edit<world_view_component>(made).view_distance = distance;
+        w.edit<world_view_component>(made).shells.visible.radius = static_cast<int32>(distance);
         w.registry().add(made, viewer_chunk_component{.chunk_coord = column});
         return made;
     }

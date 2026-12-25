@@ -119,6 +119,35 @@ auto open_native(
 #endif
 }
 
+auto open_random_native(
+    const std::filesystem::path& path
+) -> std::expected<int64, std::error_code> {
+#ifdef _WIN32
+    const auto handle = CreateFileW(
+        path.c_str(),
+        GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+    if (handle == INVALID_HANDLE_VALUE) {
+        return std::unexpected{last_error()};
+    }
+    return static_cast<int64>(reinterpret_cast<std::intptr_t>(handle));
+#else
+    int32 handle;
+    do {
+        handle = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+    } while (handle < 0 && errno == EINTR);
+    if (handle < 0) {
+        return std::unexpected{last_error()};
+    }
+    return handle;
+#endif
+}
+
 auto close_native(
     int64 handle
 ) noexcept -> std::error_code {
@@ -200,6 +229,76 @@ auto transfer_write(
     }
 #endif
     return static_cast<uint64>(count);
+}
+
+auto read_native_at(
+    int64 handle, uint64 offset, std::span<uint8> bytes
+) -> std::expected<uint64, std::error_code> {
+    bytes = bytes.first(std::min(bytes.size(), transfer_size));
+#ifdef _WIN32
+    DWORD count{};
+    OVERLAPPED at{};
+    at.Offset     = static_cast<DWORD>(offset);
+    at.OffsetHigh = static_cast<DWORD>(offset >> 32U);
+    if (!ReadFile(native(handle), bytes.data(), static_cast<DWORD>(bytes.size()), &count, &at)) {
+        if (GetLastError() == ERROR_HANDLE_EOF) {
+            return 0;
+        }
+        return std::unexpected{last_error()};
+    }
+#else
+    ssize_t count;
+    do {
+        count = ::pread(native(handle), bytes.data(), bytes.size(), static_cast<off_t>(offset));
+    } while (count < 0 && errno == EINTR);
+    if (count < 0) {
+        return std::unexpected{last_error()};
+    }
+#endif
+    return static_cast<uint64>(count);
+}
+
+auto write_native_at(
+    int64 handle, uint64 offset, std::span<const uint8> bytes
+) -> std::expected<uint64, std::error_code> {
+    bytes = bytes.first(std::min(bytes.size(), transfer_size));
+#ifdef _WIN32
+    DWORD count{};
+    OVERLAPPED at{};
+    at.Offset     = static_cast<DWORD>(offset);
+    at.OffsetHigh = static_cast<DWORD>(offset >> 32U);
+    if (!WriteFile(native(handle), bytes.data(), static_cast<DWORD>(bytes.size()), &count, &at)) {
+        return std::unexpected{last_error()};
+    }
+#else
+    ssize_t count;
+    do {
+        count = ::pwrite(native(handle), bytes.data(), bytes.size(), static_cast<off_t>(offset));
+    } while (count < 0 && errno == EINTR);
+    if (count < 0) {
+        return std::unexpected{last_error()};
+    }
+#endif
+    return static_cast<uint64>(count);
+}
+
+auto resize_native(
+    int64 handle, uint64 size
+) -> std::error_code {
+#ifdef _WIN32
+    FILE_END_OF_FILE_INFO end{};
+    end.EndOfFile.QuadPart = static_cast<LONGLONG>(size);
+    if (!SetFileInformationByHandle(native(handle), FileEndOfFileInfo, &end, sizeof(end))) {
+#else
+    int32 result;
+    do {
+        result = ::ftruncate(native(handle), static_cast<off_t>(size));
+    } while (result < 0 && errno == EINTR);
+    if (result < 0) {
+#endif
+        return last_error();
+    }
+    return {};
 }
 
 auto seek_native(
@@ -311,6 +410,8 @@ auto operation_name(
             return "remove";
         case file_operation::replace:
             return "replace";
+        case file_operation::resize:
+            return "resize";
     }
     std::unreachable();
 }
@@ -651,6 +752,124 @@ auto file_writer::close_() noexcept -> void {
 auto file_writer::close() -> std::expected<void, file_error> {
     close_();
     return result_();
+}
+
+random_file::random_file(
+    std::filesystem::path path, int64 handle
+)
+    : path_(std::move(path)), handle_(handle) {}
+
+random_file::~random_file() {
+    if (handle_ != -1) {
+        static_cast<void>(close_native(handle_));
+    }
+}
+
+random_file::random_file(
+    random_file&& other
+) noexcept
+    : path_(std::move(other.path_)), handle_(std::exchange(other.handle_, -1)) {}
+
+auto random_file::operator=(
+    random_file&& other
+) noexcept -> random_file& {
+    if (this != &other) {
+        if (handle_ != -1) {
+            static_cast<void>(close_native(handle_));
+        }
+        path_   = std::move(other.path_);
+        handle_ = std::exchange(other.handle_, -1);
+    }
+    return *this;
+}
+
+auto random_file::open(
+    const std::filesystem::path& path
+) -> std::expected<random_file, file_error> {
+    if (!valid_path(path)) {
+        return std::unexpected{invalid_path(path, file_operation::open)};
+    }
+    auto stored_path  = path;
+    const auto handle = open_random_native(path);
+    if (!handle) {
+        return std::unexpected{file_error{path, file_operation::open, handle.error()}};
+    }
+    return random_file{std::move(stored_path), *handle};
+}
+
+auto random_file::read_at(
+    uint64 offset, std::span<uint8> destination
+) const -> std::expected<uint64, file_error> {
+    if (handle_ == -1) {
+        return std::unexpected{closed_error(path_, file_operation::read)};
+    }
+    uint64 total = 0;
+    while (!destination.empty()) {
+        const auto count = read_native_at(handle_, offset + total, destination);
+        if (!count) {
+            return std::unexpected{file_error{path_, file_operation::read, count.error()}};
+        }
+        if (*count == 0) {
+            break;
+        }
+        total += *count;
+        destination = destination.subspan(static_cast<std::size_t>(*count));
+    }
+    return total;
+}
+
+auto random_file::write_at(
+    uint64 offset, std::span<const uint8> bytes
+) -> std::expected<void, file_error> {
+    if (handle_ == -1) {
+        return std::unexpected{closed_error(path_, file_operation::write)};
+    }
+    while (!bytes.empty()) {
+        const auto count = write_native_at(handle_, offset, bytes);
+        if (!count || *count == 0) {
+            return std::unexpected{file_error{
+                path_,
+                file_operation::write,
+                count ? std::make_error_code(std::errc::io_error) : count.error()
+            }};
+        }
+        offset += *count;
+        bytes = bytes.subspan(static_cast<std::size_t>(*count));
+    }
+    return {};
+}
+
+auto random_file::flush() -> std::expected<void, file_error> {
+    if (handle_ == -1) {
+        return std::unexpected{closed_error(path_, file_operation::flush)};
+    }
+    if (const auto error = flush_native(handle_)) {
+        return std::unexpected{file_error{path_, file_operation::flush, error}};
+    }
+    return {};
+}
+
+auto random_file::size() const -> std::expected<uint64, file_error> {
+    if (handle_ == -1) {
+        return std::unexpected{closed_error(path_, file_operation::status)};
+    }
+    const auto size = size_native(handle_);
+    if (!size) {
+        return std::unexpected{file_error{path_, file_operation::status, size.error()}};
+    }
+    return *size;
+}
+
+auto random_file::resize(
+    uint64 size
+) -> std::expected<void, file_error> {
+    if (handle_ == -1) {
+        return std::unexpected{closed_error(path_, file_operation::resize)};
+    }
+    if (const auto error = resize_native(handle_, size)) {
+        return std::unexpected{file_error{path_, file_operation::resize, error}};
+    }
+    return {};
 }
 
 auto read_text(

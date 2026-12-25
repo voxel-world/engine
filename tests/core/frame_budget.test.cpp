@@ -6,7 +6,25 @@ import vw.core;
 
 using namespace vw;
 
-TEST_CASE("a budget nobody started never runs out", "[core][budget]") {
+TEST_CASE(
+    "a longer frame gives streaming a proportional share", "[core][budget]"
+) {
+    CHECK(streaming_pace(1.0F) == 1.0F);
+    CHECK(streaming_pace(2.0F * streaming_pace_frame_ms) == 2.0F);
+    CHECK(streaming_pace(1000.0F) == streaming_pace_most);
+
+    frame_budget budget;
+    budget.start(2.0F, 3.0F);
+    CHECK(budget.pace() == 3.0F);
+    CHECK(budget.left() == std::chrono::milliseconds{6});
+    budget.start(2.0F);
+    CHECK(budget.pace() == 1.0F);
+    CHECK(budget.left() == std::chrono::milliseconds{2});
+}
+
+TEST_CASE(
+    "a budget nobody started never runs out", "[core][budget]"
+) {
     frame_budget budget;
     REQUIRE(budget.has_time());
 
@@ -15,7 +33,9 @@ TEST_CASE("a budget nobody started never runs out", "[core][budget]") {
     REQUIRE_FALSE(slice.exhausted());
 }
 
-TEST_CASE("a slice always allows its first unit, even with no time at all", "[core][budget]") {
+TEST_CASE(
+    "a slice always allows its first unit, even with no time at all", "[core][budget]"
+) {
     frame_budget budget;
     budget.start(0.0F);
     REQUIRE_FALSE(budget.has_time());
@@ -29,7 +49,9 @@ TEST_CASE("a slice always allows its first unit, even with no time at all", "[co
     REQUIRE(slice.exhausted());
 }
 
-TEST_CASE("a slice stops when the frame runs out, however much of its own time is left", "[core][budget]") {
+TEST_CASE(
+    "a slice stops when the frame runs out, however much of its own time is left", "[core][budget]"
+) {
     frame_budget budget;
     budget.start(0.0F);
 
@@ -38,7 +60,9 @@ TEST_CASE("a slice stops when the frame runs out, however much of its own time i
     REQUIRE(slice.exhausted());
 }
 
-TEST_CASE("a slice stops when its own time runs out, however much the frame has left", "[core][budget]") {
+TEST_CASE(
+    "a slice stops when its own time runs out, however much the frame has left", "[core][budget]"
+) {
     frame_budget budget;
     budget.start(1000.0F);
     REQUIRE(budget.has_time());
@@ -48,7 +72,9 @@ TEST_CASE("a slice stops when its own time runs out, however much the frame has 
     REQUIRE(slice.exhausted());
 }
 
-TEST_CASE("starting the budget again gives the next frame its time back", "[core][budget]") {
+TEST_CASE(
+    "starting the budget again gives the next frame its time back", "[core][budget]"
+) {
     frame_budget budget;
     budget.start(0.0F);
     REQUIRE_FALSE(budget.has_time());
@@ -57,7 +83,9 @@ TEST_CASE("starting the budget again gives the next frame its time back", "[core
     REQUIRE(budget.has_time());
 }
 
-TEST_CASE("a slice charges the frame for the time it worked", "[core][budget]") {
+TEST_CASE(
+    "a slice charges the frame for the time it worked", "[core][budget]"
+) {
     frame_budget budget;
     budget.start(1000.0F);
     {
@@ -69,7 +97,9 @@ TEST_CASE("a slice charges the frame for the time it worked", "[core][budget]") 
     REQUIRE(budget.has_time());
 }
 
-TEST_CASE("time between slices is not loading work", "[core][budget]") {
+TEST_CASE(
+    "time between slices is not loading work", "[core][budget]"
+) {
     frame_budget budget;
     budget.start(5.0F);
     {
@@ -84,7 +114,9 @@ TEST_CASE("time between slices is not loading work", "[core][budget]") {
     REQUIRE_FALSE(later.exhausted());
 }
 
-TEST_CASE("a later slice only gets what earlier ones left", "[core][budget]") {
+TEST_CASE(
+    "a later slice only gets what earlier ones left", "[core][budget]"
+) {
     frame_budget budget;
     budget.start(2.0F);
     {

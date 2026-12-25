@@ -6,6 +6,7 @@ import vw.core;
 import vw.gfx.window;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
 import vw.gfx;
 
 import :args;
@@ -13,6 +14,7 @@ import :camera;
 import :probes.pipeline;
 import :probes.streaming;
 import :scene;
+import :landmarks;
 
 export namespace vw::testbed {
 
@@ -90,15 +92,15 @@ public:
         return *world_grid_;
     }
 
-    [[nodiscard]] auto terrain() const -> ecs::perlin_terrain_generator& {
-        return *generator_;
+    [[nodiscard]] auto terrain() const -> const game::overworld_tile_builder& {
+        return *reference_terrain_;
     }
 
-    [[nodiscard]] auto terrain_params() const -> const ecs::perlin_terrain_generator::params& {
+    [[nodiscard]] auto terrain_params() const -> const game::terrain_params& {
         return generator_params_;
     }
 
-    auto rebuild_terrain(ecs::perlin_terrain_generator::params params) -> void;
+    auto rebuild_terrain(game::terrain_params params) -> void;
 
     [[nodiscard]] auto world_units_per_voxel() const -> int32 {
         return generator_params_.world_units_per_voxel;
@@ -117,9 +119,14 @@ public:
     }
 
     [[nodiscard]] auto streaming_settled() const -> bool;
+    [[nodiscard]] auto world_waiting() const -> bool;
 
     [[nodiscard]] auto benching() const -> bool {
         return benching_;
+    }
+
+    [[nodiscard]] auto fly_sweep() const -> float32 {
+        return fly_sweep_;
     }
 
     [[nodiscard]] auto fly_speed() const -> float32 {
@@ -138,11 +145,15 @@ public:
 
 private:
     auto setup_world_grid() -> void;
-    auto install_terrain_(ecs::perlin_terrain_generator::params params) -> void;
+    auto install_terrain_(game::terrain_params params) -> void;
     [[nodiscard]] auto open_store_() -> std::shared_ptr<::vw::content::world_store>;
     auto dig_pit_() -> void;
     auto build_tower_() -> void;
     auto storage_ui_() -> void;
+    auto quality_ui_() -> void;
+    auto loading_overlay_() -> void;
+    auto apply_quality_(gfx::quality_tier tier) -> void;
+    auto apply_view_reach_() -> void;
     auto try_place_camera() -> void;
     [[nodiscard]] auto scene_camera_() -> std::unique_ptr<camera_rig>;
 
@@ -166,11 +177,10 @@ private:
 
     task_executor* executor_;
     std::unique_ptr<gfx::free_camera_controller> camera_controller_;
-    ecs::world_grid* world_grid_              = nullptr;
-    ecs::entity viewer_                       = ecs::invalid_entity;
-    ecs::perlin_terrain_generator* generator_ = nullptr;
-    ecs::perlin_terrain_generator::params generator_params_;
-    std::unique_ptr<ecs::perlin_terrain_generator> reference_terrain_;
+    ecs::world_grid* world_grid_ = nullptr;
+    ecs::entity viewer_          = ecs::invalid_entity;
+    game::terrain_params generator_params_;
+    std::unique_ptr<const game::overworld_tile_builder> reference_terrain_;
     std::shared_ptr<::vw::content::world_store> store_;
     std::optional<std::filesystem::path> world_dir_;
     bool no_generator_ = false;
@@ -196,10 +206,14 @@ private:
 
     gfx::quality_tier quality_ = gfx::default_quality;
     uint32 view_distance_      = ecs::default_view_distance;
-    float32 lod_distance_      = gfx::lod_base_chunks_behind_fog(ecs::default_view_distance);
-    int32 lod_level_           = -1;
+    ecs::residency_shells shells_{};
+    bool islands_         = false;
+    bool landmarks_       = false;
+    float32 lod_distance_ = gfx::lod_base_chunks_behind_fog(ecs::default_view_distance);
+    int32 lod_level_      = -1;
 
-    float32 bench_altitude_   = 0.0f;
+    float32 bench_altitude_ = 0.0f;
+    std::optional<int32> ground_;
     mutable bool bench_ready_ = false;
     bool world_ready_         = false;
     bool benching_            = false;
@@ -207,9 +221,13 @@ private:
     bool shows_lights_        = false;
 
     float32 fly_speed_             = 10000.0f;
+    float32 fly_sweep_             = 0.0f;
     float32 ring_radius_chunks_    = 4.0f;
     float32 ring_voxels_per_frame_ = 2.0f;
     float32 quit_after_seconds_    = 0.0f;
+    float32 dig_every_seconds_     = 0.0f;
+    float32 since_dig_             = 0.0f;
+    float32 checkpoint_seconds_    = ecs::checkpoint_writer::default_interval_seconds;
     float32 run_seconds_           = 0.0f;
 
     pipeline_probe pipeline_;
@@ -218,7 +236,8 @@ private:
     std::optional<std::filesystem::path> shot_path_;
     std::optional<float32> pitch_;
     std::optional<float32> yaw_;
-    float32 lift_               = 0.0f;
+    float32 lift_ = 0.0f;
+    vec2f aside_{};
     int32 shot_frames_          = 0;
     int32 shot_frame_           = 0;
     int32 shot_requested_frame_ = 0;

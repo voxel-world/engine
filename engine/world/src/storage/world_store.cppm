@@ -4,7 +4,9 @@ import std;
 
 import vw.core;
 import :storage.format;
+import :storage.tile_index;
 import :storage.tile_file;
+import :generation.plan;
 
 export namespace vw::content {
 
@@ -27,6 +29,7 @@ private:
 
 inline constexpr std::string_view world_manifest_file = "world.json";
 inline constexpr std::string_view world_tiles_folder  = "tiles";
+inline constexpr std::string_view world_plans_folder  = "regions";
 
 struct world_manifest {
     tile_format_version format = tile_format_current;
@@ -41,6 +44,7 @@ struct world_manifest {
     -> std::expected<world_manifest, store_error>;
 
 [[nodiscard]] auto tile_file_name(tile_coord tile) -> std::string;
+[[nodiscard]] auto plan_file_name(region_id region) -> std::string;
 
 struct world_store_stats {
     uint64 tiles_read    = 0;
@@ -49,11 +53,15 @@ struct world_store_stats {
     uint64 largest_tile  = 0;
     uint64 failed_writes = 0;
     std::size_t cached   = 0;
+    uint64 cached_bytes  = 0;
 };
 
 class world_store {
 public:
-    using tile_ptr = std::shared_ptr<const tile_image>;
+    using index_ptr  = std::shared_ptr<const tile_index>;
+    using column_ptr = std::shared_ptr<const column_data>;
+
+    static constexpr std::size_t default_cache_tiles = 48;
 
     [[nodiscard]] static auto in_memory(world_manifest manifest, catalog_versions catalogs)
         -> std::shared_ptr<world_store>;
@@ -72,20 +80,30 @@ public:
     [[nodiscard]] auto root() const -> const std::filesystem::path&;
     [[nodiscard]] auto catalogs() const -> const catalog_versions&;
 
-    [[nodiscard]] auto load_tile(tile_coord tile) -> std::expected<tile_ptr, store_error>;
-    [[nodiscard]] auto update_tile(tile_coord tile, const std::function<void(tile_image&)>& change)
-        -> std::expected<tile_ptr, store_error>;
+    [[nodiscard]] auto load_index(tile_coord tile) -> std::expected<index_ptr, store_error>;
+    [[nodiscard]] auto load_column(vec2i column) -> std::expected<column_ptr, store_error>;
+    [[nodiscard]] auto update_tile(tile_coord tile, const tile_change& change)
+        -> std::expected<index_ptr, store_error>;
+
+    [[nodiscard]] auto load_plan(region_id region)
+        -> std::expected<std::optional<region_plan>, store_error>;
+    [[nodiscard]] auto save_plan(const region_plan& plan) -> std::expected<void, store_error>;
 
     auto hold_writes(tile_coord tile) -> void;
     auto release_writes(tile_coord tile) -> void;
     [[nodiscard]] auto defer_while_held(tile_coord tile, std::function<void()> resume) -> bool;
+    [[nodiscard]] auto is_held(tile_coord tile) const -> bool;
 
+    auto set_cache_tiles(std::size_t tiles) -> void;
     [[nodiscard]] auto stats() const -> world_store_stats;
 
     struct state;
 
 private:
     explicit world_store(std::unique_ptr<state> held);
+
+    [[nodiscard]] auto update_once_(tile_coord tile, const tile_change& change)
+        -> std::expected<index_ptr, store_error>;
 
     std::unique_ptr<state> state_;
 };

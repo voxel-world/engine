@@ -6,6 +6,8 @@ import vw.core;
 
 export namespace vw::gfx {
 
+enum class occupancy_span : uint8 { near, far };
+
 struct occupancy_clipmap_layout {
     static constexpr int32 level_count  = 3;
     static constexpr int32 chunk_voxels = 64;
@@ -15,11 +17,17 @@ struct occupancy_clipmap_layout {
         {16, 16, 16},
         {16, 16, 16},
     }};
+    static constexpr std::array<vec3i, level_count> far_window_chunks_at{{
+        {16, 16, 16},
+        {32, 16, 32},
+        {32, 16, 32},
+    }};
 
     [[nodiscard]] static constexpr auto window_chunks(
-        int32 level
+        int32 level, occupancy_span span = occupancy_span::near
     ) -> vec3i {
-        return window_chunks_at[static_cast<std::size_t>(level)];
+        const auto& sides = span == occupancy_span::far ? far_window_chunks_at : window_chunks_at;
+        return sides[static_cast<std::size_t>(level)];
     }
 
     [[nodiscard]] static constexpr auto bricks_per_chunk(
@@ -29,9 +37,9 @@ struct occupancy_clipmap_layout {
     }
 
     [[nodiscard]] static constexpr auto texture_extent(
-        int32 level
+        int32 level, occupancy_span span = occupancy_span::near
     ) -> vec3i {
-        const vec3i window = window_chunks(level);
+        const vec3i window = window_chunks(level, span);
         const int32 across = bricks_per_chunk(level);
         return {window.x * across, window.y * across, window.z * across};
     }
@@ -43,9 +51,9 @@ struct occupancy_clipmap_layout {
     }
 
     [[nodiscard]] static constexpr auto slot_count(
-        int32 level
+        int32 level, occupancy_span span = occupancy_span::near
     ) -> int32 {
-        const vec3i window = window_chunks(level);
+        const vec3i window = window_chunks(level, span);
         return window.x * window.y * window.z;
     }
 
@@ -54,21 +62,21 @@ struct occupancy_clipmap_layout {
     ) -> int32 {
         int32 bit = 0;
         for (int32 finer = 0; finer < level; ++finer) {
-            bit += slot_count(finer);
+            bit += slot_count(finer, occupancy_span::far);
         }
         return bit;
     }
 
     [[nodiscard]] static constexpr auto fits_a_torus(
-        int32 level
+        int32 level, occupancy_span span = occupancy_span::near
     ) -> bool {
-        const vec3i extent = texture_extent(level);
+        const vec3i extent = texture_extent(level, span);
         return std::has_single_bit(static_cast<uint32>(extent.x)) &&
             std::has_single_bit(static_cast<uint32>(extent.y)) &&
             std::has_single_bit(static_cast<uint32>(extent.z));
     }
 
-    static constexpr int32 valid_bit_count  = 4096 + 4096 + 4096;
+    static constexpr int32 valid_bit_count  = 4096 + 16384 + 16384;
     static constexpr int32 valid_word_count = valid_bit_count / 32;
 };
 
@@ -79,6 +87,8 @@ static_assert(
 static_assert(occupancy_clipmap_layout::fits_a_torus(0));
 static_assert(occupancy_clipmap_layout::fits_a_torus(1));
 static_assert(occupancy_clipmap_layout::fits_a_torus(2));
+static_assert(occupancy_clipmap_layout::fits_a_torus(1, occupancy_span::far));
+static_assert(occupancy_clipmap_layout::fits_a_torus(2, occupancy_span::far));
 
 [[nodiscard]] constexpr auto occupancy_chunk_of(
     vec3i position
@@ -88,10 +98,10 @@ static_assert(occupancy_clipmap_layout::fits_a_torus(2));
 }
 
 [[nodiscard]] constexpr auto occupancy_window_origin(
-    vec3i centre_voxel, int32 level
+    vec3i centre_voxel, int32 level, occupancy_span span = occupancy_span::near
 ) -> vec3i {
     constexpr int32 half_chunk = occupancy_clipmap_layout::chunk_voxels / 2;
-    const vec3i window         = occupancy_clipmap_layout::window_chunks(level);
+    const vec3i window         = occupancy_clipmap_layout::window_chunks(level, span);
 
     const vec3i nearest_corner = occupancy_chunk_of(
         {centre_voxel.x + half_chunk, centre_voxel.y + half_chunk, centre_voxel.z + half_chunk}
@@ -104,24 +114,24 @@ static_assert(occupancy_clipmap_layout::fits_a_torus(2));
 }
 
 [[nodiscard]] constexpr auto occupancy_window_holds(
-    vec3i chunk, vec3i origin, int32 level
+    vec3i chunk, vec3i origin, int32 level, occupancy_span span = occupancy_span::near
 ) -> bool {
-    const vec3i window = occupancy_clipmap_layout::window_chunks(level);
+    const vec3i window = occupancy_clipmap_layout::window_chunks(level, span);
     return chunk.x >= origin.x && chunk.x < origin.x + window.x && chunk.y >= origin.y &&
         chunk.y < origin.y + window.y && chunk.z >= origin.z && chunk.z < origin.z + window.z;
 }
 
 [[nodiscard]] constexpr auto occupancy_slot_of(
-    vec3i chunk, int32 level
+    vec3i chunk, int32 level, occupancy_span span = occupancy_span::near
 ) -> vec3i {
-    const vec3i window = occupancy_clipmap_layout::window_chunks(level);
+    const vec3i window = occupancy_clipmap_layout::window_chunks(level, span);
     return {chunk.x & (window.x - 1), chunk.y & (window.y - 1), chunk.z & (window.z - 1)};
 }
 
 [[nodiscard]] constexpr auto occupancy_slot_index(
-    vec3i slot, int32 level
+    vec3i slot, int32 level, occupancy_span span = occupancy_span::near
 ) -> int32 {
-    const vec3i window = occupancy_clipmap_layout::window_chunks(level);
+    const vec3i window = occupancy_clipmap_layout::window_chunks(level, span);
     return slot.x + (window.x * (slot.y + (window.y * slot.z)));
 }
 
@@ -252,6 +262,13 @@ inline constexpr float32 voxel_ray_axial       = 0.999F;
 inline constexpr float32 voxel_ray_sway_skip   = 1.5F;
 inline constexpr vec3f voxel_ray_reach{416.0F, 480.0F, 416.0F};
 inline constexpr vec3f voxel_ray_fade{32.0F, 16.0F, 32.0F};
+inline constexpr float32 voxel_ray_farthest = 960.0F;
+
+[[nodiscard]] constexpr auto occupancy_span_for(
+    float32 shadow_distance
+) -> occupancy_span {
+    return shadow_distance > voxel_ray_reach.x ? occupancy_span::far : occupancy_span::near;
+}
 
 struct voxel_ray {
     vec3f origin;
@@ -282,12 +299,14 @@ struct voxel_ray {
 }
 
 [[nodiscard]] inline auto voxel_ray_zone(
-    const vec3f& voxels, const vec3f& eye
+    const vec3f& voxels, const vec3f& eye, float32 shadow_distance = voxel_ray_reach.x
 ) -> float32 {
+    const vec3f reach{shadow_distance, voxel_ray_reach.y, shadow_distance};
+
     float32 zone = 1.0F;
     for (std::size_t axis = 0; axis < 3; ++axis) {
         const float32 apart = std::abs(voxels[axis] - eye[axis]);
-        zone *= std::clamp((voxel_ray_reach[axis] - apart) / voxel_ray_fade[axis], 0.0F, 1.0F);
+        zone *= std::clamp((reach[axis] - apart) / voxel_ray_fade[axis], 0.0F, 1.0F);
     }
     return zone;
 }

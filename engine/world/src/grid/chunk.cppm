@@ -72,6 +72,10 @@ public:
 
     auto ensure_entity() -> bool;
 
+    [[nodiscard]] auto is_bared_stone() const -> bool {
+        return bared_stone_;
+    }
+
     [[nodiscard]] static constexpr auto contains(
         int32 x, int32 y, int32 z
     ) -> bool {
@@ -81,6 +85,7 @@ public:
     auto set_known_neighbors(uint8 mask) -> void;
 
 private:
+    friend class world_grid;
     friend struct world_edit_storage;
     chunk(
         world& w,
@@ -100,6 +105,7 @@ private:
     ::vw::content::model_fill fill_ = ::vw::content::model_fill::mixed;
     uint8 known_neighbors_          = 0;
     bool drawn_                     = false;
+    bool bared_stone_               = false;
 };
 
 }  // namespace vw::ecs

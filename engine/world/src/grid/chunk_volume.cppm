@@ -48,6 +48,9 @@ public:
         const material_set& swaying = default_voxel_catalog().materials.swaying()
     ) -> void;
     auto set_boundary_air(spatial::cube::face face) -> void;
+    auto set_boundary_stone(spatial::cube::face face) -> void;
+    [[nodiscard]] auto closes_face(spatial::cube::face face, const material_set& swaying) const
+        -> bool;
 
     [[nodiscard]] auto get_boundary_face(
         spatial::cube::face face

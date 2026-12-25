@@ -18,6 +18,42 @@ auto eye(
         vec3f{hint.offset.x, stand.altitude() + hint.offset.y, hint.offset.z};
 }
 
+struct fly_pose {
+    vec2f offset{};
+    vec2f heading{1.0f, 0.0f};
+    float32 yaw = 90.0f;
+};
+
+constexpr float64 sweep_row_step = 30000.0;
+
+auto fly_pose_at(
+    float64 travelled, float64 span
+) -> fly_pose {
+    if (span <= 0.0) {
+        return {.offset = {static_cast<float32>(travelled), 0.0f}};
+    }
+    const float64 along  = travelled + span;
+    const float64 period = (2.0 * span) + sweep_row_step;
+    const float64 row    = std::floor(along / period);
+    const float64 rest   = along - (row * period);
+    const bool forward   = std::fmod(row, 2.0) == 0.0;
+    const float64 side   = forward ? 1.0 : -1.0;
+    const float64 z      = row * sweep_row_step;
+    if (rest < 2.0 * span) {
+        return {
+            .offset  = {static_cast<float32>(side * (rest - span)), static_cast<float32>(z)},
+            .heading = {static_cast<float32>(side), 0.0f},
+            .yaw     = forward ? 90.0f : -90.0f
+        };
+    }
+    return {
+        .offset =
+            {static_cast<float32>(side * span), static_cast<float32>(z + rest - (2.0 * span))},
+        .heading = {0.0f, 1.0f},
+        .yaw     = 0.0f
+    };
+}
+
 constexpr float32 rise_height           = 3000.0f;
 constexpr float32 rise_units_per_second = 1500.0f;
 
@@ -128,23 +164,26 @@ auto fly_rig::drive(
     const float32 real = last_ ? std::chrono::duration<float32>(now - *last_).count() : 0.0f;
     last_              = now;
 
-    if (stand().is_bench_ready()) {
-        travelled_ += stand().fly_speed() * real;
+    if (stand().is_bench_ready() && !stand().world_waiting()) {
+        travelled_ += float64{stand().fly_speed()} * float64{real};
     }
 
     const auto from = eye(stand(), hint);
-    const float32 x = from.x + travelled_;
+    const auto pose = fly_pose_at(travelled_, stand().fly_sweep());
+    const vec2f at{from.x + pose.offset.x, from.z + pose.offset.y};
 
     const auto cleared = [](float32 ground) -> float32 { return ground + clearance; };
     const float32 wanted =
-        ground_ahead_(x, from.z).transform(cleared).value_or(height_.value_or(from.y + clearance));
+        ground_ahead_(at, pose.heading)
+            .transform(cleared)
+            .value_or(height_.value_or(from.y + clearance));
     height_ = height_ ?
         *height_ + ((wanted - *height_) * std::min(1.0f, real * climbs_per_second)) :
         wanted;
 
     auto& camera = stand().camera();
-    camera.set_position({x, *height_, from.z});
-    camera.set_rotation(hint.pitch, 90.0f);
+    camera.set_position({at.x, *height_, at.y});
+    camera.set_rotation(hint.pitch, pose.yaw);
 }
 
 auto ring_rig::drive(
@@ -167,16 +206,18 @@ auto ring_rig::drive(
 }
 
 auto fly_rig::ground_ahead_(
-    float32 x, float32 z
+    vec2f at, vec2f heading
 ) const -> std::optional<float32> {
     const auto scale   = static_cast<float32>(stand().world_units_per_voxel());
-    const auto voxel_x = static_cast<int32>(std::floor(x / scale));
-    const auto voxel_z = static_cast<int32>(std::floor(z / scale));
+    const auto voxel_x = static_cast<int32>(std::floor(at.x / scale));
+    const auto voxel_z = static_cast<int32>(std::floor(at.y / scale));
 
     std::optional<int32> highest;
     for (int32 ahead = 0; ahead <= columns_ahead; ++ahead) {
-        const auto surface =
-            stand().terrain().surface_height_at(voxel_x + (ahead * ecs::chunk::size), voxel_z);
+        const auto surface = stand().terrain().relief().surface_height_at(
+            voxel_x + (ahead * ecs::chunk::size * static_cast<int32>(heading.x)),
+            voxel_z + (ahead * ecs::chunk::size * static_cast<int32>(heading.y))
+        );
         if (surface) {
             highest = highest ? std::max(*highest, *surface) : *surface;
         }
@@ -195,7 +236,8 @@ auto cave_rig::find_pocket_() const -> std::optional<vec3f> {
 
     const auto cell_at = [&grid, scale](vec3i at) -> cell {
         const vec3i world{at.x * scale, at.y * scale, at.z * scale};
-        if (!grid.has_chunk(grid.world_to_chunk_coord(world))) {
+        const vec3i chunk = grid.world_to_chunk_coord(world);
+        if (!grid.has_chunk(chunk) && grid.chunk_kind(chunk) != ecs::world_chunk_kind::stone) {
             return cell::unknown;
         }
         return grid.get_color(world).is_empty() ? cell::air : cell::solid;
@@ -372,7 +414,9 @@ auto free_rig::drive(
         stand().camera().set_rotation(hint.pitch, hint.yaw);
         initialized_ = true;
     }
-    stand().camera_controller().update(delta_time);
+    if (!stand().world_waiting()) {
+        stand().camera_controller().update(delta_time);
+    }
 }
 
 auto find_camera(

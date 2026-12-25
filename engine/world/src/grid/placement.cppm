@@ -166,6 +166,7 @@ public:
     auto replace_cover(vec3i support_chunk, std::span<const cover_entry> entries)
         -> std::expected<bool, placement_error>;
     auto erase_cover_column(vec2i column) -> void;
+    auto erase_cover_chunk(vec3i coord) -> void;
     [[nodiscard]] auto cover_count() const -> uint64 {
         return cover_count_;
     }

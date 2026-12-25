@@ -43,8 +43,8 @@ auto debug_window::render_systems_panel() -> void {
             metric_row("stage", grid.stage_ms);
             metric_row("boundary", grid.boundary_from_ms);
             metric_row("chunk_create", grid.chunk_create_ms);
-            metric_row("requests", grid.request_columns_ms);
-            metric_row("rebuild", grid.rebuild_active_ms);
+            metric_row("requests", grid.request_ms);
+            metric_row("plan", grid.plan_ms);
             metric_row("unload", grid.unload_ms);
             ImGui::Unindent();
         }
@@ -172,28 +172,36 @@ auto debug_window::render_world_panel() -> void {
     ImGui::SeparatorText("streaming");
     const auto& stats = system.get_stats();
     count_row("columns", grid->column_count());
-    count_row("active", stats.active_count);
+    count_row("tiles", stats.tiles_known);
+    count_row("tiles pending", stats.tiles_pending);
+    count_row("reads pending", stats.reads_pending);
     count_row("pending", stats.pending_count);
     count_row("staged", stats.staged_count);
     count_row("chunks", grid->chunk_count());
     count_row("drawn", grid->drawn_chunk_count());
     count_row("mesh pending", engine_->get_renderer().get_mesh_pool().get_pending_count());
 
-    ImGui::SeparatorText("terrain workers");
-    const auto loader = system.get_loader_stats();
+    ImGui::SeparatorText("tile generator");
+    const auto tiles = system.get_generator_stats();
     ImGui::Text(
-        "%llu columns, %llu chunks",
-        static_cast<unsigned long long>(loader.columns),
-        static_cast<unsigned long long>(loader.chunks)
+        "%llu generated, %llu read, %llu columns",
+        static_cast<unsigned long long>(tiles.tiles_generated),
+        static_cast<unsigned long long>(tiles.tiles_read),
+        static_cast<unsigned long long>(tiles.columns_generated)
     );
+    ImGui::Text("last %.1fms max %.1fms", tiles.last_tile_ms, tiles.max_tile_ms);
+    const auto reads = system.get_reader_stats();
     ImGui::Text(
-        "mean %.0fus p50 %.0fus p99 %.0fus max %.0fus",
-        loader.mean_us,
-        loader.p50_us,
-        loader.p99_us,
-        loader.max_us
+        "%llu chunks read, %llu failures",
+        static_cast<unsigned long long>(reads.chunks_read),
+        static_cast<unsigned long long>(reads.failures)
     );
-    ImGui::Text("queue %u, peak %u", loader.queue_depth, loader.queue_peak);
+    const auto memory = system.memory_stats();
+    ImGui::Text(
+        "light %.1f MB, %llu stored tiles",
+        static_cast<float64>(memory.light_bytes) / (1024.0 * 1024.0),
+        static_cast<unsigned long long>(memory.stored_tiles)
+    );
 
     ImGui::SeparatorText("mesh workers");
     const auto mesh = engine_->get_renderer().get_mesh_pool().get_gen_stats();

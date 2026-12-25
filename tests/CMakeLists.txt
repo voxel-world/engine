@@ -29,7 +29,7 @@ target_sources(vw_testing
         support/ground.cpp
         support/prefabs.cpp
 )
-target_link_libraries(vw_testing PUBLIC vw_core vw_world_content vw_world)
+target_link_libraries(vw_testing PUBLIC vw_core vw_world_content vw_world vw_game_worldgen)
 target_compile_features(vw_testing PUBLIC cxx_std_23)
 vw_use_std_module(vw_testing)
 vw_set_warnings(vw_testing)
@@ -226,7 +226,8 @@ vw_use_std_module(ecs_tests)
 catch_discover_tests(ecs_tests)
 
 add_executable(world_tests
-    world/storage/tile_generator.test.cpp
+    world/generation_queue.test.cpp
+    world/residency.test.cpp
     world/storage/world_persistence.test.cpp
     world/storage/stored_fixtures.test.cpp
     world/coord_map.test.cpp
@@ -240,17 +241,12 @@ add_executable(world_tests
     world/tick_events.test.cpp
     world/hierarchy.test.cpp
     world/shown.test.cpp
-    world/column_staging.test.cpp
+    world/world_streaming.test.cpp
     world/occupancy_log.test.cpp
-    world/surface.test.cpp
-    world/cover.test.cpp
     world/placement_cover.test.cpp
     world/grass_tuft.test.cpp
-    world/trees.test.cpp
-    world/terrain_step.test.cpp
-    world/light_column.test.cpp
+    world/sky_light.test.cpp
     world/emission.test.cpp
-    world/caves.test.cpp
     world/chunk_links.test.cpp
     world/chunk_walk.test.cpp
     world/cave_culling.test.cpp
@@ -291,6 +287,34 @@ target_compile_features(world_tests PRIVATE cxx_std_23)
 vw_use_std_module(world_tests)
 
 catch_discover_tests(world_tests)
+
+add_executable(worldgen_tests
+    game/worldgen/caves.test.cpp
+    game/worldgen/cover.test.cpp
+    game/worldgen/regions.test.cpp
+    game/worldgen/surface.test.cpp
+    game/worldgen/terrain_step.test.cpp
+    game/worldgen/trees.test.cpp
+)
+
+target_link_libraries(worldgen_tests PRIVATE
+    vw_core
+    vw_world_content
+    vw_world
+    vw_game_worldgen
+    vw_testing
+    vw_testing_scratch
+    Catch2::Catch2WithMain
+)
+
+target_compile_definitions(worldgen_tests PRIVATE
+    VW_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets"
+)
+
+target_compile_features(worldgen_tests PRIVATE cxx_std_23)
+vw_use_std_module(worldgen_tests)
+
+catch_discover_tests(worldgen_tests)
 
 if(VW_BUILD_GAME)
 add_executable(game_tests
@@ -355,7 +379,7 @@ if(VW_BUILD_GFX)
     endif()
 
     add_executable(particle_bench gfx/particle_bench.cpp)
-    target_link_libraries(particle_bench PRIVATE vw_gfx)
+    target_link_libraries(particle_bench PRIVATE vw_gfx vw_game_worldgen vw_testing)
     target_compile_features(particle_bench PRIVATE cxx_std_23)
     vw_use_std_module(particle_bench)
 
@@ -413,6 +437,7 @@ if(VW_BUILD_GFX)
         vw_core
         vw_world_content
         vw_world
+        vw_game_worldgen
         vw_gfx
         Catch2::Catch2WithMain
     )
@@ -429,13 +454,13 @@ target_compile_features(view_bench PRIVATE cxx_std_23)
 vw_use_std_module(view_bench)
 
 add_executable(physics_bench world/physics_bench.cpp)
-target_link_libraries(physics_bench PRIVATE vw_core vw_world_content vw_world)
+target_link_libraries(physics_bench PRIVATE vw_core vw_world_content vw_world vw_game_worldgen vw_testing)
 target_compile_features(physics_bench PRIVATE cxx_std_23)
 vw_use_std_module(physics_bench)
 
 if(TARGET vw_gfx)
     add_executable(mesh_bench gfx/mesh_bench.cpp)
-    target_link_libraries(mesh_bench PRIVATE vw_core vw_world_content vw_world vw_gfx)
+    target_link_libraries(mesh_bench PRIVATE vw_core vw_world_content vw_world vw_game_worldgen vw_gfx vw_testing)
     target_compile_features(mesh_bench PRIVATE cxx_std_23)
     vw_use_std_module(mesh_bench)
 endif()

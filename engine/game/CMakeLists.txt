@@ -1,3 +1,42 @@
+add_library(vw_game_worldgen STATIC)
+target_sources(vw_game_worldgen
+    PUBLIC
+        FILE_SET CXX_MODULES BASE_DIRS src FILES
+            src/worldgen/worldgen.cppm
+            src/worldgen/terrain_palette.cppm
+            src/worldgen/perlin_noise.cppm
+            src/worldgen/terrain_biomes.cppm
+            src/worldgen/region_map.cppm
+            src/worldgen/trees.cppm
+            src/worldgen/terrain_params.cppm
+            src/worldgen/relief_noise.cppm
+            src/worldgen/flora.cppm
+            src/worldgen/overworld_tile_builder.cppm
+            src/worldgen/cave_network.cppm
+            src/worldgen/overworld.cppm
+            src/worldgen/terrain_settings.cppm
+    PRIVATE
+        src/worldgen/terrain_biomes.cpp
+        src/worldgen/biome_plains.cpp
+        src/worldgen/biome_hills.cpp
+        src/worldgen/region_map.cpp
+        src/worldgen/trees.cpp
+        src/worldgen/relief_noise.cpp
+        src/worldgen/flora.cpp
+        src/worldgen/overworld_tile_builder.cpp
+        src/worldgen/cave_network.cpp
+        src/worldgen/overworld.cpp
+        src/worldgen/terrain_settings.cpp
+)
+target_link_libraries(vw_game_worldgen PUBLIC vw_core vw_world_content vw_world)
+target_compile_features(vw_game_worldgen PUBLIC cxx_std_23)
+vw_use_std_module(vw_game_worldgen)
+vw_set_warnings(vw_game_worldgen)
+
+if(NOT VW_BUILD_GAME)
+    return()
+endif()
+
 add_library(vw_game STATIC)
 target_sources(vw_game
     PUBLIC

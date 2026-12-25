@@ -19,12 +19,12 @@ export namespace vw::gfx {
 
 struct occupancy_params {
     alignas(16) std::array<vec4<int32>, gfx::occupancy_clipmap_layout::level_count> origin;
-    alignas(16) std::array<vec4<uint32>, 96> valid;
+    alignas(16) std::array<vec4<uint32>, 288> valid;
 };
 
 static_assert(offsetof(occupancy_params, valid) == 48);
-static_assert(sizeof(occupancy_params) == 1584);
-static_assert(gfx::occupancy_clipmap_layout::valid_word_count <= 96 * 4);
+static_assert(sizeof(occupancy_params) == 4656);
+static_assert(gfx::occupancy_clipmap_layout::valid_word_count <= 288 * 4);
 
 struct occupancy_stats {
     uint32 valid_slots    = 0;
@@ -56,6 +56,7 @@ public:
     occupancy_clipmap(occupancy_clipmap&&)                         = delete;
     auto operator=(occupancy_clipmap&&) -> occupancy_clipmap&      = delete;
 
+    auto set_span(occupancy_span span) -> void;
     auto update(ecs::world& world, const vec3f& eye, uint32 frame) -> void;
     auto record_uploads(vk::CommandBuffer cmd, uint32 frame) -> void;
 
@@ -112,6 +113,8 @@ private:
         std::vector<slot> slots;
         std::vector<int32> queue;
         std::size_t queue_head = 0;
+        uint32 waiting         = 0;
+        bool stale             = false;
     };
 
     struct frame_state {
@@ -125,6 +128,14 @@ private:
 
     auto create_image_(image_state& state, vec3i extent) -> void;
     auto create_images_() -> void;
+    auto destroy_image_(image_state& state) -> void;
+    auto write_level_images_() -> void;
+    auto resize_level_(int32 level, occupancy_span span) -> void;
+    [[nodiscard]] auto slot_index_(vec3i chunk, int32 level) const -> int32;
+    [[nodiscard]] auto holds_(vec3i chunk, int32 level) const -> bool;
+    auto stage_coarser_(
+        frame_state& frame, int32 level, vec3i chunk, ::vw::content::model_fill fill
+    ) -> void;
     auto record_upload_(
         vk::CommandBuffer cmd,
         image_state& state,
@@ -155,6 +166,7 @@ private:
     vk::DescriptorSetLayout set_layout_ = nullptr;
     std::array<vk::DescriptorSet, frames_in_flight> sets_{};
 
+    occupancy_span span_ = occupancy_span::near;
     std::array<level_state, layout::level_count> levels_;
     image_state sway_;
     const material_set* swaying_;

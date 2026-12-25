@@ -12,6 +12,66 @@ import vw.gfx;
 
 namespace vw::testbed {
 
+// см. docs/architecture/world.md#резидентность
+auto testbed_app::loading_overlay_() -> void {
+    const auto& status = get_engine().get_world().system<ecs::world_grid_system>().status();
+    if (!status.has_viewers || !world_waiting()) {
+        return;
+    }
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(
+        ImVec2(
+            viewport->WorkPos.x + (viewport->WorkSize.x * 0.5f),
+            viewport->WorkPos.y + (viewport->WorkSize.y * 0.5f)
+        ),
+        ImGuiCond_Always,
+        ImVec2(0.5f, 0.5f)
+    );
+    ImGui::SetNextWindowBgAlpha(0.7f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+        ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
+    ImGui::Begin("loading", nullptr, flags);
+    ImGui::TextUnformatted("Loading the world around you");
+    ImGui::ProgressBar(status.progress(), ImVec2(240.0f, 0.0f));
+    ImGui::Text(
+        "%u of %u chunks, %u tiles pending",
+        status.near_total - status.near_missing,
+        status.near_total,
+        status.tiles_pending
+    );
+    ImGui::End();
+}
+
+auto testbed_app::quality_ui_() -> void {
+    if (!ImGui::CollapsingHeader("Quality")) {
+        return;
+    }
+    auto chosen = static_cast<int32>(quality_);
+    std::array<const char*, gfx::quality_tier_names.size()> names{};
+    for (std::size_t tier = 0; tier < names.size(); ++tier) {
+        names[tier] = gfx::quality_tier_names[tier].data();
+    }
+    if (ImGui::Combo("Preset", &chosen, names.data(), static_cast<int32>(names.size()))) {
+        apply_quality_(static_cast<gfx::quality_tier>(chosen));
+    }
+    ImGui::Text(
+        "near %d/%d, visible %d/%d, far %d tiles",
+        shells_.near.radius,
+        shells_.near.half_height,
+        shells_.visible.radius,
+        shells_.visible.half_height,
+        shells_.far_tiles
+    );
+    const auto memory = get_engine().get_world().system<ecs::world_grid_system>().memory_stats();
+    ImGui::Text(
+        "%llu chunks, %llu staged, %llu tiles known",
+        static_cast<unsigned long long>(memory.resident_chunks),
+        static_cast<unsigned long long>(memory.staged_chunks),
+        static_cast<unsigned long long>(memory.known_tiles)
+    );
+}
+
 auto testbed_app::render_ui() -> void {
     ImGuiIO& io = ImGui::GetIO();
     if (camera_controller_->is_mouse_captured()) {
@@ -29,6 +89,7 @@ auto testbed_app::render_ui() -> void {
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav |
         ImGuiWindowFlags_NoFocusOnAppearing;
 
+    loading_overlay_();
     ImGui::Begin("Testbed", nullptr, window_flags);
 
     if (scene_ != nullptr) {
@@ -49,12 +110,15 @@ auto testbed_app::render_ui() -> void {
     if (holes) {
         const auto& seen = streaming_.last();
         ImGui::Text(
-            "%u columns, %u chunks, nearest %.1f",
+            "%u columns, %u unplaced, %u unmeshed, nearest %.1f",
             seen.missing_columns,
+            seen.unplaced_chunks,
             seen.unwritten_chunks,
             seen.nearest_columns.value_or(0.0f)
         );
     }
+
+    quality_ui_();
 
     if (ImGui::CollapsingHeader("Controls")) {
         ImGui::TextUnformatted("WASD + mouse - move");
@@ -197,9 +261,9 @@ auto testbed_app::storage_ui_() -> void {
             saved.max_write_ms
         );
         ImGui::Text(
-            "chunks saved %llu, dirty %u, queued %u, failures %llu",
+            "chunks saved %llu, in the last checkpoint %u, queued %u, failures %llu",
             static_cast<unsigned long long>(saved.chunks_saved),
-            saved.dirty,
+            saved.captured,
             saved.queued,
             static_cast<unsigned long long>(saved.failures)
         );

@@ -164,15 +164,73 @@ auto engine::begin_frame() -> std::optional<float32> {
     }
     const auto current_time = std::chrono::high_resolution_clock::now();
     auto delta_time = std::chrono::duration<float32>(current_time - last_frame_time_).count();
-    delta_time      = std::min(delta_time, 0.1F);
+    constexpr float32 pace_follow = 0.2F;
+    const float32 wanted_pace     = streaming_pace(delta_time * 1000.0F);
+    streaming_pace_ += (wanted_pace - streaming_pace_) * pace_follow;
+    delta_time = std::min(delta_time, 0.1F);
     if (bench_.fixed_delta_seconds > 0.0F) {
         delta_time = bench_.fixed_delta_seconds;
     }
-    last_frame_time_                       = current_time;
-    stats_.poll_events_ms                  = measure_ms([&] { window_->poll_events(); });
-    constexpr float32 loading_ms_per_frame = 0.2F;
-    get_world().resource<frame_budget>().start(loading_ms_per_frame);
+    last_frame_time_      = current_time;
+    stats_.poll_events_ms = measure_ms([&] { window_->poll_events(); });
+    get_world().resource<frame_budget>().start(loading_budget_ms_(), streaming_pace_);
+    renderer_->set_loading(world_loading_);
     return delta_time;
+}
+
+auto engine::near_meshes_pending_() -> bool {
+    const auto& system = get_world().system<ecs::world_grid_system>();
+    const auto* grid   = system.grid();
+    if (grid == nullptr) {
+        return false;
+    }
+    unmeshed_near_.clear();
+    system.planner().for_each_guarded([&](vec3i coord) {
+        const auto* held = grid->find_chunk(coord);
+        if (held != nullptr && held->is_drawn() && !renderer_->holds_mesh(held->get_entity())) {
+            unmeshed_near_.push_back(held->get_entity());
+        }
+    });
+    if (unmeshed_near_.empty()) {
+        return false;
+    }
+    const auto backlog = renderer_->get_mesh_backlog();
+    return std::ranges::any_of(unmeshed_near_, [&](entity ent) {
+        return std::ranges::contains(backlog.waiting, ent) ||
+            std::ranges::contains(backlog.meshing, ent) ||
+            std::ranges::contains(backlog.writing, ent);
+    });
+}
+
+// см. docs/architecture/world.md#резидентность
+auto engine::loading_budget_ms_() -> float32 {
+    constexpr float32 streaming_ms = 0.2F;
+    constexpr float32 loading_ms   = 2.0F;
+    constexpr auto settle_limit    = std::chrono::seconds{1};
+    const auto& residency          = get_world().system<ecs::world_grid_system>().status();
+    if (!residency.has_viewers) {
+        world_loading_ = false;
+        return streaming_ms;
+    }
+    if (residency.loading || near_meshes_pending_()) {
+        world_loading_ = true;
+        visible_since_.reset();
+        return loading_ms;
+    }
+    if (!world_loading_) {
+        return streaming_ms;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (!visible_since_) {
+        visible_since_ = now;
+    }
+    const auto backlog = renderer_->get_mesh_backlog();
+    if ((backlog.waiting.empty() && backlog.meshing.empty() && backlog.writing.empty()) ||
+        now - *visible_since_ > settle_limit) {
+        world_loading_ = false;
+        return streaming_ms;
+    }
+    return loading_ms;
 }
 
 auto engine::render_frame(
@@ -324,7 +382,7 @@ auto engine::sample_frame_() const -> frame_sample {
         .grid   = grid,
 
         .sky_uploads      = render.light_map.uploaded,
-        .sky_waiting      = grid.light_unlit + grid.light_baking + grid.light_backlog,
+        .sky_waiting      = grid.light_backlog + grid.light_waiting,
         .occupancy_packed = render.occupancy.packed_frame,
         .meshes_pending   = render.combined_buffers.mesh_pending,
     };
@@ -359,7 +417,7 @@ auto engine::trace_tick_() -> void {
     trace_extras_.push_back(
         {"jobs_terrain",
          static_cast<float32>(
-             get_world().system<ecs::world_grid_system>().get_loader_task_stats().queued
+             get_world().system<ecs::world_grid_system>().get_stats().pending_count
          )}
     );
     trace_extras_.push_back(
@@ -427,21 +485,44 @@ auto engine::write_bench_report_(
         meshing.missing[5]
     );
 
-    const auto columns = get_world().system<ecs::world_grid_system>().get_loader_stats();
+    const auto tiles = get_world().system<ecs::world_grid_system>().get_generator_stats();
+    const auto reads = get_world().system<ecs::world_grid_system>().get_reader_stats();
     std::format_to(
         std::back_inserter(report_text),
-        "\nterrain: {} columns, {} chunks, {:.1f} ms total\n"
-        "  per column (us): mean {:.0f}  p50 {:.0f}  p99 {:.0f}  max {:.0f}\n"
-        "  queue: {} left, {} peak\n",
-        columns.columns,
-        columns.chunks,
-        columns.total_ms,
-        columns.mean_us,
-        columns.p50_us,
-        columns.p99_us,
-        columns.max_us,
-        columns.queue_depth,
-        columns.queue_peak
+        "\nterrain: {} tiles generated, {} tiles read, {} columns; last tile {:.1f} ms, max {:.1f} "
+        "ms\n"
+        "  chunks read: {}, read failures: {}, tile failures: {}\n"
+        "  worker ms: probe {:.0f}, regions {:.0f}, columns {:.0f}, encode {:.0f}, "
+        "seal {:.0f}; "
+        "generator {:.0f} for {} chunks\n",
+        tiles.tiles_generated,
+        tiles.tiles_read,
+        tiles.columns_generated,
+        tiles.last_tile_ms,
+        tiles.max_tile_ms,
+        reads.chunks_read,
+        reads.failures,
+        tiles.failures,
+        tiles.stage_ms[0],
+        tiles.stage_ms[1],
+        tiles.stage_ms[2],
+        tiles.stage_ms[3],
+        tiles.stage_ms[4],
+        tiles.generator_ms,
+        tiles.generated_chunks
+    );
+
+    const auto world_memory    = get_world().system<ecs::world_grid_system>().memory_stats();
+    constexpr float64 megabyte = 1024.0 * 1024.0;
+    std::format_to(
+        std::back_inserter(report_text),
+        "world memory: {} resident and {} staged chunks, light {:.0f} MB; {} stored tiles {:.0f} "
+        "MB\n",
+        world_memory.resident_chunks,
+        world_memory.staged_chunks,
+        static_cast<float64>(world_memory.light_bytes) / megabyte,
+        world_memory.stored_tiles,
+        static_cast<float64>(world_memory.stored_bytes) / megabyte
     );
 
     std::format_to(
@@ -576,24 +657,26 @@ auto engine::write_bench_report_(
         renderer_->get_stats().model_volumes.refused
     );
 
-    const auto& lit       = renderer_->get_stats().light_map;
-    const auto& lit_grid  = get_world().system<ecs::world_grid_system>().get_stats();
-    const auto light_bake = get_world().system<ecs::world_grid_system>().get_light_latency();
+    const auto& lit      = renderer_->get_stats().light_map;
+    const auto& lit_grid = get_world().system<ecs::world_grid_system>().get_stats();
+    const auto sky       = get_world().system<ecs::world_grid_system>().get_light_stats();
     std::format_to(
         std::back_inserter(report_text),
         "light map: {} of {} chunks lit, {} of {} pages, {} chunks uploaded, {} pages overflowed\n"
-        "  {} columns unlit, {} baking, {} relight backlog; bake p50 {:.0f} us, p99 {:.0f} us\n",
+        "  {} chunks queued for sky, {} lit without a neighbour; {} built, {:.3f} ms mean, {:.2f} "
+        "ms "
+        "max\n",
         lit.lit_chunks,
         lit.chunks,
         lit.pages,
         lit.page_limit,
         lit.uploaded_all,
         lit.overflowed,
-        lit_grid.light_unlit,
-        lit_grid.light_baking,
         lit_grid.light_backlog,
-        light_bake.first,
-        light_bake.second
+        lit_grid.light_waiting,
+        sky.built,
+        sky.work_ms / static_cast<float64>(std::max<uint64>(sky.built, 1)),
+        sky.max_ms
     );
 
     const auto& model_rays = renderer_->get_stats().model_rays;

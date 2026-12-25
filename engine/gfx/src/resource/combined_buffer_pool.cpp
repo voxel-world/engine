@@ -254,11 +254,12 @@ auto combined_buffer_pool::mesh_write_budget() const -> uint32 {
     constexpr uint32 estimated_avg_mesh_cost = 32 * 1024;
     constexpr uint32 min_writes              = 4;
     constexpr uint32 max_writes              = 16;
+    constexpr uint32 loading_writes          = 128;
 
     return std::clamp(
         static_cast<uint32>(staging_.frame_capacity() / estimated_avg_mesh_cost),
         min_writes,
-        max_writes
+        loading_ ? loading_writes : max_writes
     );
 }
 
@@ -594,16 +595,8 @@ auto combined_buffer_pool::update_chunk_visibility_(
         std::numeric_limits<int32>::lowest()
     };
 
-    column_top_.clear();
-
     grid->for_each_chunk([&](vec3i coord, const ecs::chunk& c) {
         const auto ent = c.get_entity();
-
-        const vec2i column{coord.x, coord.z};
-        if (const auto it = column_top_.find(column);
-            it == column_top_.end() || it->second < coord.y) {
-            column_top_[column] = coord.y;
-        }
 
         lo = vec3i{std::min(lo.x, coord.x), std::min(lo.y, coord.y), std::min(lo.z, coord.z)};
         hi = vec3i{std::max(hi.x, coord.x), std::max(hi.y, coord.y), std::max(hi.z, coord.z)};
@@ -689,6 +682,10 @@ auto combined_buffer_pool::update_chunk_visibility_(
 
             auto* c = grid->get_chunk(vec3i{to_chunk(cell.x), to_chunk(cell.y), to_chunk(cell.z)});
             if (c == nullptr) {
+                const vec3i chunk{to_chunk(cell.x), to_chunk(cell.y), to_chunk(cell.z)};
+                if (grid->chunk_kind(chunk) == ecs::world_chunk_kind::stone) {
+                    return &sealed;
+                }
                 return vw::ecs::cell_lookup::nothing_placed();
             }
             if (c->is_solid()) {
@@ -703,11 +700,17 @@ auto combined_buffer_pool::update_chunk_visibility_(
             )];
         },
         [&, world_top = cell_hi.y](vec3i cell) -> bool {
-            const auto it = column_top_.find(vec2i{to_chunk(cell.x), to_chunk(cell.z)});
-            if (it == column_top_.end()) {
-                return cell.y >= world_top;
+            const vec3i chunk{to_chunk(cell.x), to_chunk(cell.y), to_chunk(cell.z)};
+            switch (grid->chunk_kind(chunk)) {
+                case ecs::world_chunk_kind::air:
+                    return true;
+                case ecs::world_chunk_kind::stone:
+                case ecs::world_chunk_kind::data:
+                    return false;
+                case ecs::world_chunk_kind::unknown:
+                    break;
             }
-            return to_chunk(cell.y) > it->second;
+            return cell.y >= world_top;
         },
         [&](const vw::content::chunk_pocket& pocket) -> bool {
             const int32 voxels = grid->world_units_per_voxel();

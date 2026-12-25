@@ -3,6 +3,7 @@
 import std;
 import vw.core;
 import vw.world;
+import vw.game.worldgen;
 import vw.testing.scratch;
 
 namespace {
@@ -27,7 +28,7 @@ TEST_CASE(
     REQUIRE(vw::fs::write_text(path, "{"));
     const auto collision = vw::ecs::collision_catalog::load(path);
     REQUIRE_FALSE(collision);
-    const auto terrain = vw::ecs::load_terrain_settings(path, vw::default_voxel_catalog(), {});
+    const auto terrain = vw::game::load_terrain_settings(path, vw::default_voxel_catalog(), {});
     REQUIRE_FALSE(terrain);
     const auto utf8 = path.generic_u8string();
     const std::string name{utf8.begin(), utf8.end()};
@@ -41,14 +42,14 @@ TEST_CASE(
     const world_file_workspace workspace;
     const auto path     = workspace.path() / std::filesystem::path{u8"世界-рельеф.json"};
     const auto& palette = vw::default_voxel_catalog();
-    const vw::ecs::terrain_params source;
+    const vw::game::terrain_params source;
     REQUIRE(vw::fs::write_text(path, "previous contents"));
-    REQUIRE(vw::ecs::save_terrain_settings(path, source, palette));
-    const auto loaded = vw::ecs::load_terrain_settings(path, palette, {});
+    REQUIRE(vw::game::save_terrain_settings(path, source, palette));
+    const auto loaded = vw::game::load_terrain_settings(path, palette, {});
     REQUIRE(loaded);
     CHECK(
-        vw::ecs::dump_terrain_settings(*loaded, palette) ==
-        vw::ecs::dump_terrain_settings(source, palette)
+        vw::game::dump_terrain_settings(*loaded, palette) ==
+        vw::game::dump_terrain_settings(source, palette)
     );
     CHECK(
         std::distance(

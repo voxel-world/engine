@@ -18,7 +18,8 @@ enum class file_operation : uint8 {
     copy,
     rename,
     remove,
-    replace
+    replace,
+    resize
 };
 
 enum class write_mode : uint8 { overwrite, append, create_new, replace };
@@ -92,6 +93,32 @@ private:
     std::error_code error_;
     file_operation error_operation_ = file_operation::write;
     bool append_                    = false;
+};
+
+class random_file final {
+public:
+    [[nodiscard]] static auto open(const std::filesystem::path& path)
+        -> std::expected<random_file, file_error>;
+
+    ~random_file();
+    random_file(const random_file&)                    = delete;
+    auto operator=(const random_file&) -> random_file& = delete;
+    random_file(random_file&& other) noexcept;
+    auto operator=(random_file&& other) noexcept -> random_file&;
+
+    [[nodiscard]] auto read_at(uint64 offset, std::span<uint8> destination) const
+        -> std::expected<uint64, file_error>;
+    [[nodiscard]] auto write_at(uint64 offset, std::span<const uint8> bytes)
+        -> std::expected<void, file_error>;
+    [[nodiscard]] auto flush() -> std::expected<void, file_error>;
+    [[nodiscard]] auto size() const -> std::expected<uint64, file_error>;
+    [[nodiscard]] auto resize(uint64 size) -> std::expected<void, file_error>;
+
+private:
+    random_file(std::filesystem::path path, int64 handle);
+
+    std::filesystem::path path_;
+    int64 handle_ = -1;
 };
 
 [[nodiscard]] auto read_text(

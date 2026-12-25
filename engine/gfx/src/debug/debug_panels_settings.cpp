@@ -151,6 +151,7 @@ auto debug_window::render_sun_panel() -> void {
     ImGui::SeparatorText("shadows");
     ImGui::Checkbox("ray shadows", &rays.sun_shadows);
     ImGui::SliderFloat("reach", &rays.sun_reach, 16.0f, 1024.0f, "%.0f");
+    ImGui::SliderFloat("distance", &rays.shadow_distance, 64.0f, voxel_ray_farthest, "%.0f");
 
     if (ImGui::TreeNode("advanced##sun")) {
         drag_uint("ray history", rays.history_frames, 1, 64);

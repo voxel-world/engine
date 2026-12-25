@@ -3,6 +3,8 @@ import std;
 import vw.core;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
+import vw.testing;
 import vw.gfx;
 
 using namespace vw;
@@ -17,17 +19,13 @@ const vec3f pull{0.0f, -300.0f, 0.0f};
 
 struct terrain_world final {
     ecs::world world;
-    ecs::perlin_terrain_generator generator{ecs::perlin_terrain_generator::params{}};
-    ecs::world_grid grid{world, ecs::perlin_terrain_generator::params{}.world_units_per_voxel};
+    testing::planned_terrain generator{game::terrain_params{}};
+    ecs::world_grid grid{world, game::terrain_params{}.world_units_per_voxel};
 
     terrain_world() {
         for (int32 cx = -columns_across / 2; cx < columns_across / 2; ++cx) {
             for (int32 cz = -columns_across / 2; cz < columns_across / 2; ++cz) {
-                ecs::terrain_context made{
-                    .cx = cx,
-                    .cz = cz,
-                };
-                generator.generate(made);
+                auto made = generator.column({cx, cz});
                 std::vector<int32> levels;
                 for (auto& draft : made.chunks) {
                     auto data =
