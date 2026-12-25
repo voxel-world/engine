@@ -278,11 +278,11 @@ jobs:
         run: cmake --build build
 
       - name: Stamp build directory
-        if: env.VW_SAVE_BUILD == 'true' && matrix.save
+        if: env.VW_SAVE_BUILD == 'true'
         run: python scripts/ci_source_times.py stamp --build-dir build --repo vcpkg
 
       - name: Save build directory
-        if: env.VW_SAVE_BUILD == 'true' && matrix.save
+        if: env.VW_SAVE_BUILD == 'true'
         uses: actions/cache/save@v4
         with:
           path: build
