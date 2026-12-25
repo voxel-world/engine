@@ -187,7 +187,10 @@
 - **C++:** сбор источников на процессоре — `surface_emitters` (`render/surface_emitters.cppm/.cpp`), буферы и
   проходы видеокарты — `surface_light` (`render/surface_light.cppm/.cpp`). **GLSL:** `surface_light.glsl`, `surface_emitters.glsl`,
   проходы `surface_mark`, `surface_pick`, `surface_update`, `surface_resolve`.
-- **Менять вместе:** пары раскладок и констант перечислены в `docs/plans/surface-light.md`; порядок привязок
+- **Менять вместе:** `gpu_surface_emitter` ↔ `SurfaceEmitter`, `surface_cell_slots` ↔ `SURFACE_SLOT_BITS`,
+  `surface_cell_bytes` (120) ↔ `SurfaceCell`, `surface_light_push` ↔ `SurfaceLightPush`, `pick_row` ↔
+  `SURFACE_PICK_ROW`, `group_cells` ↔ `SURFACE_WORK_GROUP`, `idle_work` ↔ начало `SurfaceWork`,
+  `surface_emitter_kind` ↔ `EMITTER_*`; порядок привязок
   набора 1 — в `surface_light::bind_inputs` ↔ `surface_light.glsl`.
 - **Сторож:** `tests/gfx/surface_light.test.cpp`, `[lights][points]` для отбора огней сущностей.
 
