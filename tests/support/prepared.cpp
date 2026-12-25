@@ -35,7 +35,7 @@ auto spec_of(
             .units_per_voxel = ecs::default_world_units_per_voxel,
             .engine_catalogs = true,
             .low_tile        = {-1, -1},
-            .high_tile       = {5, 1},
+            .high_tile       = {1, 1},
         };
     case prepared_terrain::rolling:
         params.world_bottom_y = -192;

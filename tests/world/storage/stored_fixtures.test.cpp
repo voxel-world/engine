@@ -107,11 +107,7 @@ public:
         gs.set_saver(std::move(saver));
         viewer_ =
             world_.create().with<transform_component>().with<world_view_component>().get_entity();
-        world_.edit<world_view_component>(viewer_).shells = {
-            .near      = {.radius = 1, .half_height = 1},
-            .visible   = {.radius = 1, .half_height = 50},
-            .far_tiles = 1,
-        };
+        world_.edit<world_view_component>(viewer_).shells = view_;
         settle();
     }
 
@@ -137,9 +133,17 @@ public:
         REQUIRE(calm >= 12);
     }
 
+    auto look_away() -> void {
+        world_.registry().remove<world_view_component>(viewer_);
+        settle();
+    }
+
     auto move_to_column(
         vec2i column
     ) -> void {
+        if (!world_.registry().has<world_view_component>(viewer_)) {
+            world_.registry().add(viewer_, world_view_component{.shells = view_});
+        }
         const auto span = static_cast<float32>(chunk::size * units);
         world_.edit<transform_component>(viewer_).set_position(
             {(static_cast<float32>(column.x) + 0.5F) * span,
@@ -167,6 +171,12 @@ public:
     }
 
 private:
+    static constexpr residency_shells view_{
+        .near      = {.radius = 1, .half_height = 1},
+        .visible   = {.radius = 1, .half_height = 50},
+        .far_tiles = 1,
+    };
+
     world world_;
     entity viewer_;
 };
@@ -205,7 +215,7 @@ TEST_CASE(
         session.ecs().edit<counter_component>(*placed).value = 7;
         REQUIRE(gs.stored_fixture_count() == 1);
 
-        session.move_to_column({36, 0});
+        session.look_away();
         REQUIRE(session.counters().empty());
         session.move_to_column({0, 0});
         const auto back = session.counters();

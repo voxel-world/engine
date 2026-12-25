@@ -98,9 +98,17 @@ public:
         world_.system<world_grid_system>().saver()->wait();
     }
 
+    auto look_away() -> void {
+        world_.registry().remove<world_view_component>(viewer_);
+        settle();
+    }
+
     auto move_to_column(
         vec2i column
     ) -> void {
+        if (!world_.registry().has<world_view_component>(viewer_)) {
+            world_.registry().add(viewer_, world_view_component{.shells = tall_view});
+        }
         const auto span = static_cast<float32>(chunk::size * units);
         world_.edit<transform_component>(viewer_).set_position(
             vec3f{
@@ -118,9 +126,9 @@ public:
     }
 
     [[nodiscard]] auto leave_column(
-        vec2i column, vec2i to
+        vec2i column
     ) -> bool {
-        move_to_column(to);
+        look_away();
         return testing::wait_until(
             [&] { return !grid().has_column(column); }, [&] { world_.update(0.016F); }
         );
@@ -213,7 +221,7 @@ TEST_CASE(
         REQUIRE(session.saver().stats().chunks_saved > 0);
         REQUIRE(session.saver().stats().failures == 0);
 
-        REQUIRE(session.leave_column({0, 0}, {36, 0}));
+        REQUIRE(session.leave_column({0, 0}));
         session.move_to_column({0, 0});
         require_edits(session.grid(), pit, "returned");
     }
@@ -234,7 +242,7 @@ TEST_CASE(
         REQUIRE(edit);
         REQUIRE(edit->fill_voxels({20, 3000, 20}, {21, 3003, 21}, tower));
         REQUIRE(edit->commit());
-        session.move_to_column({36, 0});
+        session.look_away();
         session.saver().wait();
         REQUIRE(session.saver().stats().chunks_saved > 0);
     }
@@ -282,7 +290,7 @@ TEST_CASE(
         REQUIRE(edit->commit());
         session.pass_time(1.0F);
         if ((round % 4) == 3) {
-            session.move_to_column({36, 0});
+            session.look_away();
             session.move_to_column({0, 0});
         }
         worst_round = std::max(worst_round, session.saver().stats().max_frame_ms);
@@ -532,7 +540,7 @@ TEST_CASE(
     while (!store->is_held({0, 0}) && frames++ < 400) {
         session.tick(0.016F);
     }
-    REQUIRE(session.leave_column({0, 0}, {36, 0}));
+    REQUIRE(session.leave_column({0, 0}));
     session.move_to_column({0, 0});
     for (const auto& here : blasts) {
         REQUIRE(voxel_at(session.grid(), here.cells.front()) == tower);
