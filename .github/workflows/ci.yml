@@ -222,7 +222,10 @@ jobs:
 
       - name: Compiler version
         id: compiler
-        run: echo "version=$(clang++-${{ env.VW_LLVM_VERSION }} -dumpfullversion)" >> "$GITHUB_OUTPUT"
+        run: |
+          version=$(clang++-${{ env.VW_LLVM_VERSION }} -dumpversion)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Restore build directory
         id: build-cache

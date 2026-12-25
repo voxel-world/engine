@@ -35,7 +35,7 @@ runs:
         toolchain=$(echo "${{ inputs.toolchain }}" | tr -c 'A-Za-z0-9.\n' '-')
         prefix="build-${{ inputs.name }}-$ImageOS-$ImageVersion-$toolchain-"
         echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
-        echo "key=$prefix${{ github.sha }}" >> "$GITHUB_OUTPUT"
+        echo "key=${prefix}${{ github.sha }}" >> "$GITHUB_OUTPUT"
 
     - name: Restore build directory
       id: restore
