@@ -148,9 +148,10 @@ private:
 };
 
 auto make_store(
-    const std::filesystem::path& root
+    const std::filesystem::path& root, std::span<const content::tile_coord> fresh_tiles = {}
 ) -> std::shared_ptr<content::world_store> {
-    auto store = testing::open_prepared_world(testing::prepared_terrain::shallow, root);
+    auto store =
+        testing::open_prepared_world(testing::prepared_terrain::shallow, root, fresh_tiles);
     INFO((store ? std::string{} : store.error()));
     REQUIRE(store);
     return *store;
@@ -313,8 +314,9 @@ TEST_CASE(
 ) {
     const testing::scratch_directory scratch{"world-prepared"};
     task_executor jobs;
+    constexpr std::array generated{content::tile_coord{0, 0}};
     stored_world session{
-        make_store(scratch.path() / "world"),
+        make_store(scratch.path() / "world", generated),
         shallow(),
         jobs
     };

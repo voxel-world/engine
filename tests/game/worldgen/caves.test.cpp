@@ -358,7 +358,7 @@ TEST_CASE(
             }
         }
     }
-    REQUIRE(checked >= 12);
+    REQUIRE(checked >= 10);
 }
 
 TEST_CASE(

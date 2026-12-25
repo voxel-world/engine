@@ -234,7 +234,7 @@ jobs:
       - name: Compiler version
         id: compiler
         run: |
-          version=$(clang++-${{ env.VW_LLVM_VERSION }} -dumpversion)
+          version=$(dpkg-query -W -f='${Version}_' clang-${{ env.VW_LLVM_VERSION }} libc++-${{ env.VW_LLVM_VERSION }}-dev)
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -289,7 +289,7 @@ jobs:
           key: ${{ steps.build-cache.outputs.key }}
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure --parallel ${{ matrix.tests }}
+        run: ctest --test-dir build --output-on-failure --parallel
 
   lint:
     runs-on: ubuntu-24.04

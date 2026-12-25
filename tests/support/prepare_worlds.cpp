@@ -17,7 +17,7 @@ auto main(
             result = 1;
             continue;
         }
-        const std::chrono::duration<double> spent = std::chrono::steady_clock::now() - started;
+        const std::chrono::duration<vw::float64> spent = std::chrono::steady_clock::now() - started;
         std::println("prepared {} in {:.2f} s", name, spent.count());
     }
     return result;
