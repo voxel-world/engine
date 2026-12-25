@@ -36,9 +36,9 @@ CMAKE_CXX_FLAGS, а не add_compile_options: иначе CMake до 4.4 соби
 
 ## CI
 
-`ci.yml` проверяет MSVC Debug/Release, headless, Linux и module lint;
-`analysis.yml` — sanitizers, fuzzing, coverage и Windows ASan;
-`release.yml` — пакеты. Версии VW_CMAKE_VERSION/VW_LLVM_VERSION согласуются между
+`ci.yml` проверяет MSVC Debug/Release, headless, Linux и module lint на каждом `push`;
+`analysis.yml` — sanitizers, fuzzing, coverage и Windows ASan только на `push` в `master`
+и по `workflow_dispatch`; `release.yml` — пакеты. Версии VW_CMAKE_VERSION/VW_LLVM_VERSION согласуются между
 workflow, которые ими пользуются. Образы runner фиксированы (`windows-2022`,
 `ubuntu-24.04`), `-latest` не используется: смена образа — отдельная задача.
 VW_LLVM_VERSION берётся из версий, которые apt.llvm.org выпускает для `noble`.
@@ -53,9 +53,34 @@ Coverage перечисляет test targets: новая цель должна �
 
 Зависимости vcpkg кешируются провайдером `files` в `VW_VCPKG_CACHE` через
 `actions/cache`; ключ — вариант набора пакетов, образ runner и хеш манифеста.
-Провайдер `x-gha` из vcpkg удалён и не работает. Кеш компиляции собственного кода
-(sccache/ccache, кеш build directory) не используется: ключ не учитывает импортируемые
-BMI, а mtime после checkout не гарантирует пересборку — риск несвежих модулей.
+Провайдер `x-gha` из vcpkg удалён и не работает.
+
+Собственный код кешируется каталогом сборки целиком (`.github/actions/build-cache`):
+объекты, BMI, `.ninja_log` и `.ninja_deps`. sccache и ccache не подходят: единицы с модулями
+они не кешируют. Ключ — вариант джобы, образ runner, точная версия компилятора и коммит;
+PR берёт последний кеш своей ветки или `master`, сохраняют кеш только `master` и ручной запуск.
+Зависимости импорта Ninja знает через dyndep CMake, поэтому верность кеша держится на mtime:
+`scripts/ci_source_times.py restore` ставит отслеживаемым файлам репозитория и checkout vcpkg
+старое время, а файлам из `git diff` с коммитом кеша (`build/.vw-cache-commit`) — текущее.
+Если коммита кеша нет или он недоступен, времена остаются от checkout, и сборка идёт целиком.
+Debug в CI собирается без отладочной информации (`CMAKE_MSVC_DEBUG_INFORMATION_FORMAT`
+пустой), иначе PDB раздувают кеш до 4 ГБ. Сборку без кеша запускает `workflow_dispatch`
+с `cold_build`; холодно же каждый раз собирается и Analysis. Ключ с тем же коммитом
+не перезаписывается, поэтому испорченный кеш сначала удаляют (`gh cache list`,
+`gh cache delete <ключ>`), а затем запускают `cold_build`. Версию clang в ключ даёт dpkg
+(`clang-23` и `libc++-23-dev`): ночные снимки apt.llvm.org делят одну точечную версию.
+
+Тесты Debug идут двумя джобами одной сборки: `build (Debug, world)` гоняет метку `world`
+(`world_tests` и фикстуру `prepare_worlds`), `build (Debug, rest)` — всё остальное (`-LE world`).
+Прогон ограничен процессором runner, а `world_tests` ждут подготовленные миры; одна джоба
+не укладывается в 5 минут. Кеш каталога сохраняет только часть `world`. Новый исполняемый
+файл тестов без метки попадает в `rest`.
+
+Тестовые exe не копируют DLL vcpkg сами (`VCPKG_APPLOCAL_DEPS` выключен в `tests/`):
+их один раз кладёт цель `vw_test_runtime`, от которой зависят все exe каталога.
+Catch2 находит кейсы при запуске CTest (`PRE_TEST`), а не после линковки. Параллельные
+шаги после линковки в общем `tests/` роняли сборку Windows с «The process cannot access
+the file because it is being used by another process».
 Windows Release собирается почти вдвое дольше Debug из-за оптимизатора на 4 ядрах
 runner; аномальных единиц трансляции нет (`/d2cgsummary`), `/Zc:inline` не ускоряет.
 

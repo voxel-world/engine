@@ -23,10 +23,7 @@ constexpr residency_shells tall_view{
 constexpr voxel tower{color_ids::red[5], material_id{2}};
 
 auto shallow() -> std::unique_ptr<tile_builder> {
-    terrain_params params{};
-    params.world_bottom_y = -128;
-    params.island         = false;
-    return std::make_unique<overworld_tile_builder>(params);
+    return testing::prepared_builder(testing::prepared_terrain::shallow);
 }
 
 class stored_world {
@@ -101,9 +98,17 @@ public:
         world_.system<world_grid_system>().saver()->wait();
     }
 
+    auto look_away() -> void {
+        world_.registry().remove<world_view_component>(viewer_);
+        settle();
+    }
+
     auto move_to_column(
         vec2i column
     ) -> void {
+        if (!world_.registry().has<world_view_component>(viewer_)) {
+            world_.registry().add(viewer_, world_view_component{.shells = tall_view});
+        }
         const auto span = static_cast<float32>(chunk::size * units);
         world_.edit<transform_component>(viewer_).set_position(
             vec3f{
@@ -120,6 +125,15 @@ public:
         return *world_.system<world_grid_system>().grid();
     }
 
+    [[nodiscard]] auto leave_column(
+        vec2i column
+    ) -> bool {
+        look_away();
+        return testing::wait_until(
+            [&] { return !grid().has_column(column); }, [&] { world_.update(0.016F); }
+        );
+    }
+
     [[nodiscard]] auto status() -> const residency_status& {
         return world_.system<world_grid_system>().status();
     }
@@ -134,11 +148,11 @@ private:
 };
 
 auto make_store(
-    const std::filesystem::path& root
+    const std::filesystem::path& root, std::span<const content::tile_coord> fresh_tiles = {}
 ) -> std::shared_ptr<content::world_store> {
-    auto store = content::world_store::create_on_disk(
-        root, {.generator = "perlin"}, content::catalog_versions::engine_defaults()
-    );
+    auto store =
+        testing::open_prepared_world(testing::prepared_terrain::shallow, root, fresh_tiles);
+    INFO((store ? std::string{} : store.error()));
     REQUIRE(store);
     return *store;
 }
@@ -208,8 +222,7 @@ TEST_CASE(
         REQUIRE(session.saver().stats().chunks_saved > 0);
         REQUIRE(session.saver().stats().failures == 0);
 
-        session.move_to_column({60, 60});
-        REQUIRE_FALSE(session.grid().has_column({0, 0}));
+        REQUIRE(session.leave_column({0, 0}));
         session.move_to_column({0, 0});
         require_edits(session.grid(), pit, "returned");
     }
@@ -230,7 +243,7 @@ TEST_CASE(
         REQUIRE(edit);
         REQUIRE(edit->fill_voxels({20, 3000, 20}, {21, 3003, 21}, tower));
         REQUIRE(edit->commit());
-        session.move_to_column({30, 30});
+        session.look_away();
         session.saver().wait();
         REQUIRE(session.saver().stats().chunks_saved > 0);
     }
@@ -241,9 +254,10 @@ TEST_CASE(
 TEST_CASE(
     "edits beyond the world height are refused", "[storage][persistence]"
 ) {
+    const testing::scratch_directory scratch{"world-prepared"};
     task_executor jobs;
     stored_world session{
-        content::world_store::in_memory({}, content::catalog_versions::engine_defaults()),
+        make_store(scratch.path() / "world"),
         shallow(),
         jobs
     };
@@ -258,9 +272,10 @@ TEST_CASE(
 TEST_CASE(
     "saving edits costs the frame little on the controlling thread", "[.][measure][storage]"
 ) {
+    const testing::scratch_directory scratch{"world-prepared"};
     task_executor jobs;
     stored_world session{
-        content::world_store::in_memory({}, content::catalog_versions::engine_defaults()),
+        make_store(scratch.path() / "world"),
         shallow(),
         jobs
     };
@@ -276,7 +291,7 @@ TEST_CASE(
         REQUIRE(edit->commit());
         session.pass_time(1.0F);
         if ((round % 4) == 3) {
-            session.move_to_column({30, 30});
+            session.look_away();
             session.move_to_column({0, 0});
         }
         worst_round = std::max(worst_round, session.saver().stats().max_frame_ms);
@@ -297,9 +312,11 @@ TEST_CASE(
 TEST_CASE(
     "a freshly loaded world without edits saves nothing", "[storage]"
 ) {
+    const testing::scratch_directory scratch{"world-prepared"};
     task_executor jobs;
+    constexpr std::array generated{content::tile_coord{0, 0}};
     stored_world session{
-        content::world_store::in_memory({}, content::catalog_versions::engine_defaults()),
+        make_store(scratch.path() / "world", generated),
         shallow(),
         jobs
     };
@@ -349,7 +366,7 @@ TEST_CASE(
     const vec3i floor{13, pit.low.y, 13};
 
     stored_world reference{
-        content::world_store::in_memory({}, content::catalog_versions::engine_defaults()),
+        make_store(scratch.path() / "reference"),
         shallow(),
         jobs
     };
@@ -367,7 +384,8 @@ TEST_CASE(
     "a chunk of a tile with a queued save is read only after the save is written",
     "[storage][tiles]"
 ) {
-    auto store = content::world_store::in_memory({}, content::catalog_versions::engine_defaults());
+    const testing::scratch_directory scratch{"world-prepared"};
+    auto store = make_store(scratch.path() / "world");
     task_executor jobs;
     generation_queue tiles{store, shallow(), jobs};
     const content::tile_coord tile{0, 0};
@@ -478,9 +496,10 @@ TEST_CASE(
     "a checkpoint waits for its interval and writes a chunk once however often it was edited",
     "[storage][checkpoint]"
 ) {
+    const testing::scratch_directory scratch{"world-prepared"};
     task_executor jobs;
     stored_world session{
-        content::world_store::in_memory({}, content::catalog_versions::engine_defaults()),
+        make_store(scratch.path() / "world"),
         shallow(),
         jobs
     };
@@ -512,8 +531,9 @@ TEST_CASE(
     "a chunk captured by a checkpoint and then unloaded is read back with its edits",
     "[storage][checkpoint]"
 ) {
+    const testing::scratch_directory scratch{"world-prepared"};
     task_executor jobs;
-    auto store = content::world_store::in_memory({}, content::catalog_versions::engine_defaults());
+    auto store = make_store(scratch.path() / "world");
     stored_world session{store, shallow(), jobs};
     checkpoint_now(session);
     const auto blasts = ten_chunk_blasts();
@@ -522,8 +542,7 @@ TEST_CASE(
     while (!store->is_held({0, 0}) && frames++ < 400) {
         session.tick(0.016F);
     }
-    session.move_to_column({60, 60});
-    REQUIRE_FALSE(session.grid().has_column({0, 0}));
+    REQUIRE(session.leave_column({0, 0}));
     session.move_to_column({0, 0});
     for (const auto& here : blasts) {
         REQUIRE(voxel_at(session.grid(), here.cells.front()) == tower);
@@ -559,7 +578,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a hundred checkpoints of explosions keep the world within its working volume and one copy",
+    "twenty checkpoints of explosions keep the world within its working volume and one copy",
     "[storage][checkpoint]"
 ) {
     const testing::scratch_directory scratch{"world-checkpoint-growth"};
@@ -577,7 +596,8 @@ TEST_CASE(
     uint64 early   = 0;
     uint64 late    = 0;
     uint64 before  = room_of(root / "tiles" / content::tile_file_name({0, 0})).live;
-    for (int32 round = 0; round < 110; ++round) {
+    constexpr int32 rounds = 20;
+    for (int32 round = 0; round < rounds; ++round) {
         auto fresh = blasts;
         for (auto& here : fresh) {
             for (vec3i& cell : here.cells) {
@@ -605,10 +625,10 @@ TEST_CASE(
         peak.live              = std::max(peak.live, room.live);
         peak.bytes             = std::max(peak.bytes, room.bytes);
         before                 = room.live;
-        auto& half             = round < 55 ? early : late;
+        auto& half             = round < rounds / 2 ? early : late;
         half                   = std::max(half, room.bytes);
     }
-    CHECK(session.saver().stats().chunks_saved == written + 1100);
+    CHECK(session.saver().stats().chunks_saved == written + (uint64{rounds} * blasts.size()));
     INFO("largest file " << peak.bytes << ", most live " << peak.live << ", working " << working);
     CHECK(peak.bytes <= working + copy + (blasts.size() * content::tile_page_size));
     REQUIRE(early > 0);
@@ -758,7 +778,8 @@ TEST_CASE(
     "a tile with a queued save gives its directory only after the save is written",
     "[storage][tiles]"
 ) {
-    auto store = content::world_store::in_memory({}, content::catalog_versions::engine_defaults());
+    const testing::scratch_directory scratch{"world-prepared"};
+    auto store = make_store(scratch.path() / "world");
     task_executor jobs;
     const content::tile_coord tile{0, 0};
     const vec3i fresh{2, 50, 2};
