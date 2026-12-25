@@ -1,9 +1,16 @@
 name: CI
 
-on: push
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      cold_build:
+        description: Build without the build directory cache
+        type: boolean
+        default: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || 'push' }}
   cancel-in-progress: true
 
 env:
@@ -11,6 +18,8 @@ env:
   VW_VCPKG_CACHE: ${{ github.workspace }}/vcpkg-binary-cache
   VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}/vcpkg-binary-cache,readwrite'
   VW_LLVM_VERSION: 23
+  VW_COLD_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.cold_build }}
+  VW_SAVE_BUILD: ${{ github.ref == 'refs/heads/master' || github.event_name == 'workflow_dispatch' }}
 
 jobs:
   build:
@@ -55,15 +64,36 @@ jobs:
       - name: Setup vcpkg
         uses: lukka/run-vcpkg@v11
 
+      - name: Restore build directory
+        id: build-cache
+        uses: ./.github/actions/build-cache
+        with:
+          name: windows-${{ matrix.config }}
+          build-dir: build
+          toolchain: msvc-${{ env.VCToolsVersion }}
+          cold: ${{ env.VW_COLD_BUILD }}
+
       - name: Configure
         run: >
           cmake -B build -S . -G Ninja
           -DCMAKE_BUILD_TYPE=${{ matrix.config }}
+          -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=
           -DVW_WARNINGS_AS_ERRORS=ON
           -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake
 
       - name: Build
         run: cmake --build build
+
+      - name: Stamp build directory
+        if: env.VW_SAVE_BUILD == 'true'
+        run: python scripts/ci_source_times.py stamp --build-dir build --repo vcpkg
+
+      - name: Save build directory
+        if: env.VW_SAVE_BUILD == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build
+          key: ${{ steps.build-cache.outputs.key }}
 
       - name: Test
         run: ctest --test-dir build --output-on-failure --parallel
@@ -99,6 +129,15 @@ jobs:
       - name: Setup vcpkg
         uses: lukka/run-vcpkg@v11
 
+      - name: Restore build directory
+        id: build-cache
+        uses: ./.github/actions/build-cache
+        with:
+          name: windows-headless
+          build-dir: build-headless
+          toolchain: msvc-${{ env.VCToolsVersion }}
+          cold: ${{ env.VW_COLD_BUILD }}
+
       - name: Configure without a GPU
         run: >
           cmake -B build-headless -S . -G Ninja
@@ -110,6 +149,17 @@ jobs:
 
       - name: Build
         run: cmake --build build-headless
+
+      - name: Stamp build directory
+        if: env.VW_SAVE_BUILD == 'true'
+        run: python scripts/ci_source_times.py stamp --build-dir build-headless --repo vcpkg
+
+      - name: Save build directory
+        if: env.VW_SAVE_BUILD == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build-headless
+          key: ${{ steps.build-cache.outputs.key }}
 
       - name: Test
         run: ctest --test-dir build-headless --output-on-failure --parallel
@@ -170,6 +220,19 @@ jobs:
       - name: Setup vcpkg
         uses: lukka/run-vcpkg@v11
 
+      - name: Compiler version
+        id: compiler
+        run: echo "version=$(clang++-${{ env.VW_LLVM_VERSION }} -dumpfullversion)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore build directory
+        id: build-cache
+        uses: ./.github/actions/build-cache
+        with:
+          name: linux
+          build-dir: build
+          toolchain: clang-${{ steps.compiler.outputs.version }}
+          cold: ${{ env.VW_COLD_BUILD }}
+
       - name: Configure
         run: >
           cmake -B build -S . -G Ninja
@@ -200,6 +263,17 @@ jobs:
       - name: Build
         run: cmake --build build
 
+      - name: Stamp build directory
+        if: env.VW_SAVE_BUILD == 'true'
+        run: python scripts/ci_source_times.py stamp --build-dir build --repo vcpkg
+
+      - name: Save build directory
+        if: env.VW_SAVE_BUILD == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build
+          key: ${{ steps.build-cache.outputs.key }}
+
       - name: Test
         run: ctest --test-dir build --output-on-failure --parallel
 
@@ -212,6 +286,9 @@ jobs:
         run: |
           python scripts/test_lint_modules.py
           python scripts/lint_modules.py
+
+      - name: Build cache source times
+        run: python -m unittest scripts/tests/test_ci_source_times.py
 
       - name: Combat cases match the calculator
         run: python tools/combat_balance.py --check-cases tests/data/combat_cases.txt
