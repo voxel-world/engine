@@ -29,6 +29,7 @@ auto spec_of(
     switch (terrain) {
     case prepared_terrain::shallow:
         params.world_bottom_y = -128;
+        params.plants         = false;
         return {
             .name            = "shallow",
             .params          = params,
@@ -50,6 +51,7 @@ auto spec_of(
     case prepared_terrain::hills:
         params.world_bottom_y = -192;
         params.biomes         = {game::hills_biome{}};
+        params.plants         = false;
         return {
             .name            = "hills",
             .params          = params,
