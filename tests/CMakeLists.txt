@@ -50,14 +50,26 @@ target_sources(vw_testing
             support/ground.cppm
             support/prefabs.cppm
             support/waiting.cppm
+            support/prepared.cppm
     PRIVATE
         support/ground.cpp
         support/prefabs.cpp
+        support/prepared.cpp
 )
+set(VW_PREPARED_WORLDS_DIR "${CMAKE_CURRENT_BINARY_DIR}/prepared")
+target_compile_definitions(vw_testing PRIVATE VW_PREPARED_WORLDS_DIR="${VW_PREPARED_WORLDS_DIR}")
 target_link_libraries(vw_testing PUBLIC vw_core vw_world_content vw_world vw_game_worldgen)
 target_compile_features(vw_testing PUBLIC cxx_std_23)
 vw_use_std_module(vw_testing)
 vw_set_warnings(vw_testing)
+
+add_executable(prepare_worlds support/prepare_worlds.cpp)
+target_link_libraries(prepare_worlds PRIVATE vw_core vw_testing)
+target_compile_features(prepare_worlds PRIVATE cxx_std_23)
+vw_use_std_module(prepare_worlds)
+vw_set_warnings(prepare_worlds)
+add_test(NAME prepare_worlds COMMAND prepare_worlds "${VW_PREPARED_WORLDS_DIR}")
+set_tests_properties(prepare_worlds PROPERTIES FIXTURES_SETUP prepared_worlds)
 
 add_library(vw_testing_scratch STATIC)
 target_sources(vw_testing_scratch
@@ -311,7 +323,7 @@ target_compile_definitions(world_tests PRIVATE
 target_compile_features(world_tests PRIVATE cxx_std_23)
 vw_use_std_module(world_tests)
 
-catch_discover_tests(world_tests)
+catch_discover_tests(world_tests PROPERTIES FIXTURES_REQUIRED prepared_worlds)
 
 add_executable(worldgen_tests
     game/worldgen/caves.test.cpp

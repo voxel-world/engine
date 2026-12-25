@@ -21,10 +21,7 @@ struct counter_component {
 };
 
 auto shallow() -> std::unique_ptr<tile_builder> {
-    terrain_params params{};
-    params.world_bottom_y = -128;
-    params.island         = false;
-    return std::make_unique<overworld_tile_builder>(params);
+    return testing::prepared_builder(testing::prepared_terrain::shallow);
 }
 
 auto register_counter(
@@ -177,10 +174,13 @@ private:
 auto disk_store(
     const std::filesystem::path& root, bool create
 ) -> std::shared_ptr<content::world_store> {
-    auto store = create ?
-        content::world_store::create_on_disk(
-            root, {.generator = "perlin"}, content::catalog_versions::engine_defaults()
-        ) :
+    if (create) {
+        auto store = testing::open_prepared_world(testing::prepared_terrain::shallow, root);
+        INFO((store ? std::string{} : store.error()));
+        REQUIRE(store);
+        return *store;
+    }
+    auto store =
         content::world_store::open_on_disk(root, content::catalog_versions::engine_defaults());
     REQUIRE(store);
     return *store;
@@ -205,7 +205,7 @@ TEST_CASE(
         session.ecs().edit<counter_component>(*placed).value = 7;
         REQUIRE(gs.stored_fixture_count() == 1);
 
-        session.move_to_column({30, 30});
+        session.move_to_column({36, 0});
         REQUIRE(session.counters().empty());
         session.move_to_column({0, 0});
         const auto back = session.counters();
@@ -282,12 +282,14 @@ TEST_CASE(
 TEST_CASE(
     "fixtures written by the generator appear when the tile loads", "[storage][fixtures]"
 ) {
+    const testing::scratch_directory scratch{"stored-fixtures-generated"};
+    constexpr std::array home{content::tile_coord{0, 0}};
+    auto store =
+        testing::open_prepared_world(testing::prepared_terrain::shallow, scratch.path() / "world", home);
+    INFO((store ? std::string{} : store.error()));
+    REQUIRE(store);
     task_executor jobs;
-    fixture_world session{
-        content::world_store::in_memory({}, content::catalog_versions::engine_defaults()),
-        std::make_unique<corner_fixtures>(shallow()),
-        jobs
-    };
+    fixture_world session{*store, std::make_unique<corner_fixtures>(shallow()), jobs};
     const auto found = session.counters();
     REQUIRE(found.size() == 1);
     REQUIRE(found.front().second == 42);
