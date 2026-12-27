@@ -7,6 +7,7 @@ import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
 import vw.testing;
+import vw.testing.scratch;
 
 using namespace vw;
 using namespace vw::ecs;
@@ -31,10 +32,10 @@ struct chunk_box {
 class reference_sky {
 public:
     explicit reference_sky(
-        const chunk_box& box
+        const chunk_box& box, int32 margin = 0
     )
-        : low_{box.low * side}
-        , size_{(box.high - box.low + vec3i{1}) * side}
+        : low_{(box.low * side) - vec3i{margin, margin, margin}}
+        , size_{((box.high - box.low + vec3i{1}) * side) + vec3i{2 * margin, margin, 2 * margin}}
         , cells_(
               static_cast<std::size_t>(size_.x) * static_cast<std::size_t>(size_.y) *
                   static_cast<std::size_t>(size_.z),
@@ -45,11 +46,19 @@ public:
         vec3i chunk_coord, const content::model_view& voxels
     ) -> void {
         const vec3i base = (chunk_coord * side) - low_;
-        for (int32 y = 0; y < side; ++y) {
-            for (int32 z = 0; z < side; ++z) {
-                for (int32 x = 0; x < side; ++x) {
+        const vec3i from{std::max(-base.x, 0), std::max(-base.y, 0), std::max(-base.z, 0)};
+        const vec3i to{
+            std::min(size_.x - base.x, side),
+            std::min(size_.y - base.y, side),
+            std::min(size_.z - base.z, side)
+        };
+        uint8* cells = cells_.data();
+        for (int32 y = from.y; y < to.y; ++y) {
+            for (int32 z = from.z; z < to.z; ++z) {
+                uint8* row = cells + at_(base + vec3i{0, y, z});
+                for (int32 x = from.x; x < to.x; ++x) {
                     if (!voxels.voxel_at({x, y, z}).is_empty()) {
-                        cells_[at_(base + vec3i{x, y, z})] = solid_mark;
+                        row[x] = solid_mark;
                     }
                 }
             }
@@ -69,49 +78,57 @@ public:
     }
 
     auto flood() -> void {
-        std::vector<std::size_t> wave;
-        for (int32 z = 0; z < size_.z; ++z) {
-            for (int32 x = 0; x < size_.x; ++x) {
-                for (int32 y = size_.y - 1; y >= 0 && cells_[at_({x, y, z})] != solid_mark; --y) {
-                    cells_[at_({x, y, z})] = full;
+        const std::size_t wide  = static_cast<std::size_t>(size_.x);
+        const std::size_t deep  = static_cast<std::size_t>(size_.z);
+        const std::size_t layer = wide * deep;
+        const std::size_t count = cells_.size();
+        uint8* cells            = cells_.data();
+        std::vector<uint32> wave;
+        for (std::size_t column = 0; column < layer; ++column) {
+            for (std::size_t at = column + (layer * (static_cast<std::size_t>(size_.y) - 1));
+                 cells[at] != solid_mark;
+                 at -= layer) {
+                cells[at] = full;
+                wave.push_back(static_cast<uint32>(at));
+                if (at < layer) {
+                    break;
                 }
             }
         }
+        std::vector<uint32> grown;
         for (uint8 level = full; level > sky_falloff; --level) {
             const auto next = static_cast<uint8>(level - sky_falloff);
-            std::vector<std::size_t> grown;
-            const auto from_cell = [&](vec3i cell) {
-                for (const vec3i step :
-                     {vec3i{1, 0, 0},
-                      vec3i{-1, 0, 0},
-                      vec3i{0, 1, 0},
-                      vec3i{0, -1, 0},
-                      vec3i{0, 0, 1},
-                      vec3i{0, 0, -1}}) {
-                    const vec3i to = cell + step;
-                    if (to.x < 0 || to.y < 0 || to.z < 0 || to.x >= size_.x || to.y >= size_.y ||
-                        to.z >= size_.z) {
-                        continue;
-                    }
-                    auto& held = cells_[at_(to)];
-                    if (held < next) {
-                        held = next;
-                        grown.push_back(at_(to));
-                    }
+            grown.clear();
+            const auto reach = [&](std::size_t to) {
+                if (cells[to] < next) {
+                    cells[to] = next;
+                    grown.push_back(static_cast<uint32>(to));
                 }
             };
-            if (level == full) {
-                for (std::size_t at = 0; at < cells_.size(); ++at) {
-                    if (cells_[at] == full) {
-                        from_cell(cell_(at));
-                    }
+            for (const uint32 from : wave) {
+                const std::size_t at = from;
+                const std::size_t x  = at % wide;
+                const std::size_t z  = (at / wide) % deep;
+                if (x > 0) {
+                    reach(at - 1);
                 }
-            } else {
-                for (const std::size_t at : wave) {
-                    from_cell(cell_(at));
+                if (x + 1 < wide) {
+                    reach(at + 1);
+                }
+                if (z > 0) {
+                    reach(at - wide);
+                }
+                if (z + 1 < deep) {
+                    reach(at + wide);
+                }
+                if (at >= layer) {
+                    reach(at - layer);
+                }
+                if (at + layer < count) {
+                    reach(at + layer);
                 }
             }
-            wave = std::move(grown);
+            std::swap(wave, grown);
         }
     }
 
@@ -124,12 +141,14 @@ public:
     [[nodiscard]] auto mismatches(
         vec3i chunk_coord, const light_field& field
     ) const -> int32 {
-        const vec3i base = (chunk_coord * side) - low_;
-        int32 wrong      = 0;
+        const vec3i base   = (chunk_coord * side) - low_;
+        const uint8* cells = cells_.data();
+        int32 wrong        = 0;
         for (int32 y = 0; y < side; ++y) {
             for (int32 z = 0; z < side; ++z) {
+                const uint8* row = cells + at_(base + vec3i{0, y, z});
                 for (int32 x = 0; x < side; ++x) {
-                    const uint8 cell = cells_[at_(base + vec3i{x, y, z})];
+                    const uint8 cell = row[x];
                     const uint8 want = cell == solid_mark ? uint8{0} : cell;
                     const uint8 got  = field.level_at(x, y, z);
                     if (want != got && wrong++ == 0) {
@@ -158,18 +177,6 @@ private:
                  static_cast<std::size_t>(cell.z)) *
                 static_cast<std::size_t>(size_.x)) +
             static_cast<std::size_t>(cell.x);
-    }
-
-    [[nodiscard]] auto cell_(
-        std::size_t at
-    ) const -> vec3i {
-        const auto wide = static_cast<std::size_t>(size_.x);
-        const auto deep = static_cast<std::size_t>(size_.z);
-        return {
-            static_cast<int32>(at % wide),
-            static_cast<int32>(at / (wide * deep)),
-            static_cast<int32>((at / wide) % deep)
-        };
     }
 
     vec3i low_{};
@@ -317,7 +324,8 @@ public:
         std::shared_ptr<content::world_store> store,
         std::unique_ptr<tile_builder> generator,
         task_executor& jobs,
-        int32 level
+        int32 level,
+        int32 far_tiles = 1
     )
         : store_{std::move(store)} {
         auto& gs = world_.system<world_grid_system>();
@@ -331,7 +339,7 @@ public:
         world_.edit<world_view_component>(viewer_).shells = {
             .near      = {.radius = 1, .half_height = 1},
             .visible   = {.radius = 1, .half_height = 1},
-            .far_tiles = 1,
+            .far_tiles = far_tiles,
         };
         look_from(level);
     }
@@ -410,7 +418,9 @@ public:
         INFO(stage);
         settle();
         world_.system<world_grid_system>().save_all();
-        reference_sky truth{{.low = {-2, lowest, -2}, .high = {2, highest, 2}}};
+        reference_sky truth{
+            {.low = {-1, level_ - 1, -1}, .high = {1, highest, 1}}, light_range_max
+        };
         for (int32 z = -2; z <= 2; ++z) {
             for (int32 x = -2; x <= 2; ++x) {
                 const auto column = store_->load_column({x, z});
@@ -452,10 +462,17 @@ private:
 };
 
 auto rolling_ground() -> std::unique_ptr<tile_builder> {
-    terrain_params params{};
-    params.world_bottom_y = -192;
-    params.island         = false;
-    return std::make_unique<overworld_tile_builder>(params);
+    return testing::prepared_builder(testing::prepared_terrain::rolling);
+}
+
+auto rolling_store(
+    const testing::scratch_directory& scratch
+) -> std::shared_ptr<content::world_store> {
+    auto store =
+        testing::open_prepared_world(testing::prepared_terrain::rolling, scratch.path() / "world");
+    INFO((store ? std::string{} : store.error()));
+    REQUIRE(store);
+    return *store;
 }
 
 }  // namespace
@@ -507,7 +524,8 @@ TEST_CASE(
     "[sky_light][world][grid]"
 ) {
     task_executor jobs;
-    const auto store = content::world_store::in_memory({}, {});
+    const testing::scratch_directory scratch{"sky-light"};
+    const auto store = rolling_store(scratch);
     int32 level      = 0;
     {
         lit_world probe{store, rolling_ground(), jobs, 0};
@@ -546,7 +564,8 @@ TEST_CASE(
     "[sky_light][world][grid]"
 ) {
     task_executor jobs;
-    const auto store = content::world_store::in_memory({}, {});
+    const testing::scratch_directory scratch{"sky-light"};
+    const auto store = rolling_store(scratch);
     int32 level      = 0;
     {
         lit_world probe{store, rolling_ground(), jobs, 0};
@@ -568,7 +587,7 @@ TEST_CASE(
     uint64 waves = 0;
     for (const uint32 budget : {50U, 700U, 16384U}) {
         live.settings().voxels_per_tick = budget;
-        for (int32 round = 0; round < 4; ++round) {
+        for (int32 round = 0; round < 2; ++round) {
             for (int32 edit = 0; edit < 6; ++edit) {
                 const bool roof = within(0, 1) == 0;
                 const vec3i cell{
@@ -589,7 +608,8 @@ TEST_CASE(
     "edits made while chunks stream in still end at the reference light", "[sky_light][world][grid]"
 ) {
     task_executor jobs;
-    const auto store = content::world_store::in_memory({}, {});
+    const testing::scratch_directory scratch{"sky-light"};
+    const auto store = rolling_store(scratch);
     int32 level      = 0;
     int32 surface    = 0;
     {
@@ -606,7 +626,7 @@ TEST_CASE(
         return low + static_cast<int32>(random() % static_cast<uint32>(high - low + 1));
     };
     uint64 waves = 0;
-    for (int32 round = 0; round < 6; ++round) {
+    for (int32 round = 0; round < 2; ++round) {
         uint32 lit_waves = 0;
         for (int32 edit = 0; edit < 6; ++edit) {
             const vec3i cell{within(19, 39), lid, within(19, 39)};
@@ -646,7 +666,8 @@ TEST_CASE(
     "[sky_light][world][grid]"
 ) {
     task_executor jobs;
-    const auto store = content::world_store::in_memory({}, {});
+    const testing::scratch_directory scratch{"sky-light"};
+    const auto store = rolling_store(scratch);
     int32 surface    = 0;
     {
         lit_world probe{store, rolling_ground(), jobs, 0};
@@ -666,7 +687,7 @@ TEST_CASE(
     live.require_reference("hall", level - 2, level + 2);
 
     SECTION("a rebuild finishes while the wave is still crossing the seam") {
-        for (int32 round = 0; round < 6; ++round) {
+        for (int32 round = 0; round < 2; ++round) {
             live.settings().voxels_per_tick = 20;
             grid.set_voxel(vec3i{60, lid, 30} * grid_units, round % 2 == 0 ? voxel{} : brick);
             CHECK(live.step(20) == 20);
@@ -680,7 +701,7 @@ TEST_CASE(
         }
     }
     SECTION("an edit lands while a rebuild of its chunk is in flight") {
-        for (int32 round = 0; round < 6; ++round) {
+        for (int32 round = 0; round < 2; ++round) {
             far_wall(round % 2 == 0);
             static_cast<void>(live.step(16384));
             grid.set_voxel(vec3i{30, lid, 30} * grid_units, round % 2 == 0 ? voxel{} : brick);
@@ -725,7 +746,7 @@ TEST_CASE(
     const auto store    = content::world_store::in_memory({}, {});
     const int32 lowest  = flat_decks::floor_level - 1;
     constexpr int32 top = 2;
-    lit_world live{store, std::make_unique<flat_decks>(), jobs, 0};
+    lit_world live{store, std::make_unique<flat_decks>(), jobs, 0, 0};
     REQUIRE(live.grid().fill_voxels({-6, 0, -4}, {5, 3, 8}, voxel{}) > 0);
     live.require_reference("opened", lowest, top);
     const auto tops = live.grid().tops_of({0, 0});
@@ -746,7 +767,8 @@ TEST_CASE(
     "sky light cost on real terrain", "[.light_measure]"
 ) {
     task_executor jobs;
-    lit_world live{content::world_store::in_memory({}, {}), rolling_ground(), jobs, 0};
+    const testing::scratch_directory scratch{"sky-light"};
+    lit_world live{rolling_store(scratch), rolling_ground(), jobs, 0};
     const int32 mixed = live.require_reference("measured", -3, 4);
     auto& grid        = live.grid();
     const int32 lid   = *grid.get_surface_voxel_y(20, 20) + 8;

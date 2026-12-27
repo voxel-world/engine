@@ -17,6 +17,31 @@ endif()
 include(CTest)
 include(Catch)
 
+set(VCPKG_APPLOCAL_DEPS OFF)
+set(CMAKE_CATCH_DISCOVER_TESTS_DISCOVERY_MODE PRE_TEST)
+
+set(vw_test_runtime_dlls "")
+if(WIN32 AND DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+    set(vw_vcpkg_bin "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin")
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+        set(vw_vcpkg_bin "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/debug/bin")
+    endif()
+    file(GLOB vw_vcpkg_dlls CONFIGURE_DEPENDS "${vw_vcpkg_bin}/*.dll")
+    foreach(dll IN LISTS vw_vcpkg_dlls)
+        get_filename_component(name "${dll}" NAME)
+        list(APPEND vw_test_runtime_dlls "${CMAKE_CURRENT_BINARY_DIR}/${name}")
+    endforeach()
+    if(vw_vcpkg_dlls)
+        add_custom_command(
+            OUTPUT ${vw_test_runtime_dlls}
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${vw_vcpkg_dlls} "${CMAKE_CURRENT_BINARY_DIR}"
+            DEPENDS ${vw_vcpkg_dlls}
+            VERBATIM
+        )
+    endif()
+endif()
+add_custom_target(vw_test_runtime DEPENDS ${vw_test_runtime_dlls})
+
 add_library(vw_testing STATIC)
 target_sources(vw_testing
     PUBLIC
@@ -25,14 +50,26 @@ target_sources(vw_testing
             support/ground.cppm
             support/prefabs.cppm
             support/waiting.cppm
+            support/prepared.cppm
     PRIVATE
         support/ground.cpp
         support/prefabs.cpp
+        support/prepared.cpp
 )
-target_link_libraries(vw_testing PUBLIC vw_core vw_world_content vw_world vw_game_worldgen)
+set(VW_PREPARED_WORLDS_DIR "${CMAKE_CURRENT_BINARY_DIR}/prepared")
+target_compile_definitions(vw_testing PRIVATE VW_PREPARED_WORLDS_DIR="${VW_PREPARED_WORLDS_DIR}")
+target_link_libraries(vw_testing PUBLIC vw_core vw_world_content vw_world vw_game_worldgen vw_testing_scratch)
 target_compile_features(vw_testing PUBLIC cxx_std_23)
 vw_use_std_module(vw_testing)
 vw_set_warnings(vw_testing)
+
+add_executable(prepare_worlds support/prepare_worlds.cpp)
+target_link_libraries(prepare_worlds PRIVATE vw_core vw_testing)
+target_compile_features(prepare_worlds PRIVATE cxx_std_23)
+vw_use_std_module(prepare_worlds)
+vw_set_warnings(prepare_worlds)
+add_test(NAME prepare_worlds COMMAND prepare_worlds "${VW_PREPARED_WORLDS_DIR}")
+set_tests_properties(prepare_worlds PROPERTIES FIXTURES_SETUP prepared_worlds LABELS world)
 
 add_library(vw_testing_scratch STATIC)
 target_sources(vw_testing_scratch
@@ -286,7 +323,7 @@ target_compile_definitions(world_tests PRIVATE
 target_compile_features(world_tests PRIVATE cxx_std_23)
 vw_use_std_module(world_tests)
 
-catch_discover_tests(world_tests)
+catch_discover_tests(world_tests PROPERTIES FIXTURES_REQUIRED prepared_worlds LABELS world)
 
 add_executable(worldgen_tests
     game/worldgen/caves.test.cpp
@@ -464,3 +501,11 @@ if(TARGET vw_gfx)
     target_compile_features(mesh_bench PRIVATE cxx_std_23)
     vw_use_std_module(mesh_bench)
 endif()
+
+get_property(vw_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(target IN LISTS vw_test_targets)
+    get_target_property(kind ${target} TYPE)
+    if(kind STREQUAL "EXECUTABLE")
+        add_dependencies(${target} vw_test_runtime)
+    endif()
+endforeach()

@@ -66,13 +66,43 @@ auto shallow_params() -> terrain_params {
     return p;
 }
 
+auto hills_tiles(
+    task_executor& jobs
+) -> std::unique_ptr<generation_queue> {
+    auto store = testing::prepared_world(testing::prepared_terrain::hills);
+    INFO((store ? std::string{} : store.error()));
+    REQUIRE(store);
+    return std::make_unique<generation_queue>(
+        *store, testing::prepared_builder(testing::prepared_terrain::hills), jobs, grid_units
+    );
+}
+
+class slab_generator final : public tile_builder {
+public:
+    static constexpr int32 levels = 4;
+
+    auto build_column(
+        terrain_context& ctx
+    ) const -> void override {
+        for (int32 level = 0; level < levels; ++level) {
+            auto draft = vw::content::model_draft::create(vec3i{chunk::size}).value();
+            for (int32 z = 0; z < chunk::size; ++z) {
+                for (int32 x = 0; x < chunk::size; ++x) {
+                    draft.set_voxel({x, 0, z}, voxel{color_ids::green[6]}).value();
+                }
+            }
+            ctx.chunks.push_back({.coord = {ctx.cx, level, ctx.cz}, .voxels = std::move(draft)});
+        }
+    }
+};
+
 class settled_grid {
 public:
     settled_grid(
         world& w, task_executor& jobs
     )
         : world_{&w}, executor_{&jobs} {
-        install(shallow_params());
+        install(hills_tiles(jobs));
 
         viewer_ = w.create().with<transform_component>().with<world_view_component>().get_entity();
         w.edit<world_view_component>(viewer_).shells = test_shells;
@@ -81,12 +111,12 @@ public:
     }
 
     auto install(
-        const terrain_params& params
+        std::unique_ptr<generation_queue> tiles
     ) -> void {
         auto& gs = world_->system<world_grid_system>();
 
         gs.set_grid(std::make_unique<world_grid>(*world_, grid_units));
-        gs.set_generator(tiles_of(std::make_unique<overworld_tile_builder>(params), *executor_));
+        gs.set_generator(std::move(tiles));
         first_seen_.clear();
     }
 
@@ -398,9 +428,7 @@ TEST_CASE(
     settled_grid settled{w, jobs};
     REQUIRE(settled.seen_count() > 0);
 
-    auto reseeded = shallow_params();
-    reseeded.seed = 7;
-    settled.install(reseeded);
+    settled.install(hills_tiles(jobs));
     settled.settle();
 
     REQUIRE(settled.seen_count() > 0);
@@ -820,7 +848,9 @@ TEST_CASE(
     const vec3i viewer_column{tile_edge - 1 - view_distance, 0, 0};
     const entity viewer =
         w.create().with<transform_component>().with<world_view_component>().get_entity();
-    w.edit<world_view_component>(viewer).shells = test_shells;
+    auto shells      = test_shells;
+    shells.far_tiles = 0;
+    w.edit<world_view_component>(viewer).shells = shells;
     w.edit<transform_component>(viewer).set_position(
         vec3f{
             (static_cast<float32>(viewer_column.x) + 0.5F) *
@@ -866,29 +896,6 @@ TEST_CASE(
     }
 }
 
-namespace {
-
-class slab_generator final : public tile_builder {
-public:
-    static constexpr int32 levels = 4;
-
-    auto build_column(
-        terrain_context& ctx
-    ) const -> void override {
-        for (int32 level = 0; level < levels; ++level) {
-            auto draft = vw::content::model_draft::create(vec3i{chunk::size}).value();
-            for (int32 z = 0; z < chunk::size; ++z) {
-                for (int32 x = 0; x < chunk::size; ++x) {
-                    draft.set_voxel({x, 0, z}, voxel{color_ids::green[6]}).value();
-                }
-            }
-            ctx.chunks.push_back({.coord = {ctx.cx, level, ctx.cz}, .voxels = std::move(draft)});
-        }
-    }
-};
-
-}  // namespace
-
 TEST_CASE(
     "chunks are placed from the viewer outwards", "[world][grid]"
 ) {
@@ -921,7 +928,7 @@ TEST_CASE(
     w.edit<world_view_component>(viewer).shells = {
         .near      = {.radius = 1, .half_height = 1},
         .visible   = {.radius = wide_view, .half_height = 4},
-        .far_tiles = 1,
+        .far_tiles = 0,
     };
 
     std::unordered_map<vec2i, int32> placed_at;
@@ -1216,7 +1223,7 @@ TEST_CASE(
     REQUIRE(sky_at(grid, roof) == light_field::max_level);
 
     grid.fill_voxels(roof - vec3i{4, 0, 4}, roof + vec3i{4, 0, 4}, voxel{color_ids::gray[4]});
-    gs.set_generator(tiles_of(std::make_unique<overworld_tile_builder>(shallow_params()), jobs));
+    gs.set_generator(hills_tiles(jobs));
     REQUIRE(settle_streaming(w));
     settle_sky(w);
 

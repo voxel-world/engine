@@ -1,0 +1,51 @@
+name: Build directory cache
+description: >
+  Restores the build directory a job saved on master and gives unchanged sources an old time,
+  so Ninja rebuilds only what changed since the cached commit.
+
+inputs:
+  name:
+    description: Job variant the cache belongs to
+    required: true
+  build-dir:
+    description: Build directory, relative to the workspace
+    required: true
+  toolchain:
+    description: Exact compiler version; a cache from another compiler is never restored
+    required: true
+  cold:
+    description: Skip the cache and build from scratch
+    default: 'false'
+
+outputs:
+  key:
+    description: Key to save the build directory under
+    value: ${{ steps.key.outputs.key }}
+  hit:
+    description: Whether a cached build directory was restored
+    value: ${{ steps.restore.outputs.cache-matched-key != '' }}
+
+runs:
+  using: composite
+  steps:
+    - name: Build cache key
+      id: key
+      shell: bash
+      run: |
+        toolchain=$(echo "${{ inputs.toolchain }}" | tr -c 'A-Za-z0-9.\n' '-')
+        prefix="build-${{ inputs.name }}-$ImageOS-$ImageVersion-$toolchain-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=${prefix}${{ github.sha }}" >> "$GITHUB_OUTPUT"
+
+    - name: Restore build directory
+      id: restore
+      if: inputs.cold != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ inputs.build-dir }}
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}
+
+    - name: Settle source times
+      shell: bash
+      run: python scripts/ci_source_times.py restore --build-dir "${{ inputs.build-dir }}" --repo vcpkg
