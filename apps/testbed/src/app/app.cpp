@@ -265,6 +265,7 @@ testbed_app::testbed_app(
     interactive_  = !benching_ && !shot_path_ && rig_->name() == "free";
     scene_window_ = scene_->name() == "terrain-lab" || scene_->name() == "lod-probe";
     register_debug_panels_();
+    get_engine().get_debug_tool().set_visible(true);
     set_capture_(interactive_ && !scene_window_);
     if (rig_->name() == "fly") {
         streaming_.set_wanted(true);

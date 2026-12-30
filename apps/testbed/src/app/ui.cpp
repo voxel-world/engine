@@ -55,6 +55,47 @@ auto swatch(
 constexpr ImGuiColorEditFlags swatch_flags =
     ImGuiColorEditFlags_NoDragDrop | ImGuiColorEditFlags_NoTooltip;
 
+auto control_hints(
+    bool captured
+) -> void {
+    ImGui::SeparatorText("Controls");
+    if (!ImGui::BeginTable("controls", 2, ImGuiTableFlags_SizingStretchSame)) {
+        return;
+    }
+    const auto padding = ImGui::GetStyle().FramePadding.x;
+    const auto left    = ImGui::CalcTextSize("LMB").x + 2.0F * padding;
+    const auto right   = ImGui::CalcTextSize("Wheel").x + 2.0F * padding;
+    const auto hint    = [](float32 width, const char* key, const char* action) {
+        ImGui::TableNextColumn();
+        const auto start = ImGui::GetCursorScreenPos();
+        const auto size  = ImGui::CalcTextSize(key);
+        auto* draw       = ImGui::GetWindowDrawList();
+        draw->AddRectFilled(
+            {start.x, start.y - 1.0F},
+            {start.x + width, start.y + size.y + 1.0F},
+            ImGui::GetColorU32(ImGuiCol_FrameBg),
+            3.0F
+        );
+        draw->AddText(
+            {start.x + (width - size.x) * 0.5F, start.y}, ImGui::GetColorU32(ImGuiCol_Text), key
+        );
+        ImGui::Dummy({width, size.y});
+        ImGui::SameLine();
+        ImGui::TextUnformatted(action);
+    };
+    hint(left, "LMB", "Break");
+    hint(right, "1-9", "Select");
+    hint(left, "RMB", "Place");
+    hint(right, "Wheel", "Cycle");
+    hint(left, "MMB", "Sample");
+    hint(right, "- / =", "Brush size");
+    hint(left, "V", "Set state");
+    hint(right, "0", "Fly only");
+    hint(left, "T", "Torch");
+    hint(right, "F1", captured ? "Cursor" : "Resume");
+    ImGui::EndTable();
+}
+
 }  // namespace
 
 auto testbed_app::register_debug_panels_() -> void {
@@ -403,15 +444,22 @@ auto testbed_app::render_ui() -> void {
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav |
         ImGuiWindowFlags_NoFocusOnAppearing;
     ImGui::Begin("Testbed", nullptr, flags);
-    ImGui::Text("Scene   %s", scene_->name().data());
+    const float32 field =
+        ImGui::GetCursorPosX() + ImGui::CalcTextSize("Quality").x + ImGui::GetStyle().ItemSpacing.x;
+    ImGui::TextUnformatted("Scene");
+    ImGui::SameLine(field);
+    ImGui::TextUnformatted(scene_->name().data());
     if (scene_window_) {
         scene_->ui();
     }
-    ImGui::PushItemWidth(194.0F);
+    ImGui::PushItemWidth(-1.0F);
     if (interactive_) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Speed");
+        ImGui::SameLine(field);
         float32 speed = camera_controller_->get_camera_speed();
         if (ImGui::SliderFloat(
-                "Speed",
+                "##speed",
                 &speed,
                 1.0F,
                 10000.0F,
@@ -421,7 +469,10 @@ auto testbed_app::render_ui() -> void {
             camera_controller_->set_camera_speed(speed);
         }
     }
-    if (ImGui::BeginCombo("Quality", gfx::name_of(quality_).data())) {
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Quality");
+    ImGui::SameLine(field);
+    if (ImGui::BeginCombo("##quality", gfx::name_of(quality_).data())) {
         for (std::size_t i = 0; i < gfx::quality_tier_names.size(); ++i) {
             const auto tier = static_cast<gfx::quality_tier>(i);
             if (ImGui::Selectable(gfx::name_of(tier).data(), quality_ == tier)) {
@@ -453,21 +504,24 @@ auto testbed_app::render_ui() -> void {
                 ImGui::PopStyleColor();
             }
         }
-        ImGui::Spacing();
-        ImGui::TextUnformatted("1-9 / wheel  Block     0  Fly");
-        ImGui::TextUnformatted("LMB Break   RMB Place   MMB Pick");
-        ImGui::TextUnformatted("- / = Brush    V State    T Torch");
+        control_hints(camera_controller_->is_mouse_captured());
         if (edit_refused_seconds_ > 0.0F) {
             ImGui::TextColored({1.0F, 0.75F, 0.3F, 1.0F}, "Edit blocked");
         }
-        ImGui::Separator();
-        ImGui::Text("F1  %s", camera_controller_->is_mouse_captured() ? "Cursor" : "Resume");
-        ImGui::SameLine(134.0F);
-    }
-    if (ImGui::SmallButton("Ctrl+F12  Debug")) {
-        get_engine().get_debug_tool().toggle_visibility();
     }
     ImGui::PopItemWidth();
+    ImGui::Separator();
+    auto& debug  = get_engine().get_debug_tool();
+    bool visible = debug.is_visible();
+    if (ImGui::Checkbox("Debug Tool", &visible)) {
+        debug.set_visible(visible);
+    }
+    constexpr auto shortcut = "Ctrl+F12";
+    ImGui::SameLine();
+    ImGui::SetCursorPosX(
+        ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(shortcut).x
+    );
+    ImGui::TextDisabled("%s", shortcut);
     ImGui::End();
 }
 
