@@ -8,30 +8,23 @@ import vw.gfx;
 
 namespace vw::testbed {
 
-auto streaming_probe::collect(
+auto streaming_probe::observe(
     const gfx::renderer& renderer,
     ecs::world& world,
     const gfx::camera& camera,
     const game::relief_noise& terrain,
-    uint32 view_distance,
-    bool waiting,
-    bool measuring
+    uint32 view_distance
 ) -> void {
-    if (!wanted_) {
-        return;
-    }
-
     const auto& system = world.system<ecs::world_grid_system>();
     const auto* grid   = system.grid();
-    if (grid == nullptr) {
-        return;
-    }
+    last_              = grid ?
+                     look_(renderer, *grid, system.planner(), camera, terrain, view_distance) :
+                     streaming_holes{};
+}
 
-    last_ = look_(renderer, *grid, system.planner(), camera, terrain, view_distance);
-    if (!measuring) {
-        return;
-    }
-
+auto streaming_probe::record(
+    const gfx::renderer& renderer, const gfx::camera& camera, bool waiting
+) -> void {
     const auto now = std::chrono::steady_clock::now();
     if (!first_frame_) {
         first_frame_ = now;
@@ -50,12 +43,13 @@ auto streaming_probe::collect(
     unplaced_chunks_.add(last_.unplaced_chunks);
     frames_waiting_ += waiting ? 1U : 0U;
     if (last_.near_holes > 0 && !waiting) {
-        ++frames_near_holed_moving_;
+        ++frames_near_holed_without_wait_;
     }
     if (last_.nearest_columns && !waiting) {
-        ++frames_holed_moving_;
-        nearest_moving_ =
-            std::min(nearest_moving_.value_or(*last_.nearest_columns), *last_.nearest_columns);
+        ++frames_holed_without_wait_;
+        nearest_without_wait_ = std::min(
+            nearest_without_wait_.value_or(*last_.nearest_columns), *last_.nearest_columns
+        );
     }
     if (last_.nearest_columns) {
         ++frames_holed_;
@@ -64,19 +58,16 @@ auto streaming_probe::collect(
             std::min(nearest_columns_.value_or(*last_.nearest_columns), *last_.nearest_columns);
     }
 
-    const auto& stats               = system.get_stats();
-    const gfx::mesh_backlog backlog = renderer.get_mesh_backlog();
-    columns_in_flight_.add(stats.pending_count);
-    columns_staged_.add(stats.staged_count);
-    columns_ready_.add(stats.ready_count);
-    meshes_waiting_.add(backlog.waiting.size());
-    meshes_meshing_.add(backlog.meshing.size());
-    meshes_writing_.add(backlog.writing.size());
-    occupancy_queued_.add(renderer.get_stats().occupancy.queued);
-
-    const auto& buffers = renderer.get_stats().combined_buffers;
-    meshes_placed_.add(buffers.meshes_placed);
-    meshes_rewritten_.add(buffers.meshes_rewritten);
+    const auto& buffers  = renderer.get_stats().combined_buffers;
+    meshes_written_peak_ = std::max(
+        meshes_written_peak_, static_cast<uint64>(buffers.meshes_placed) + buffers.meshes_rewritten
+    );
+    if (frames_ == 1) {
+        first_placed_    = buffers.meshes_placed;
+        first_rewritten_ = buffers.meshes_rewritten;
+    }
+    meshes_placed_ += buffers.meshes_placed;
+    meshes_rewritten_ += buffers.meshes_rewritten;
     write_ms_ += static_cast<float64>(buffers.timing.meshes_ms);
 }
 
@@ -214,60 +205,67 @@ auto streaming_probe::collect_report(
     };
     const float64 seconds =
         first_frame_ ? std::chrono::duration<float64>(last_frame_ - *first_frame_).count() : 0.0;
-    const auto per_second = [seconds](const tally& counted) -> float64 {
-        return seconds > 0.0 ? static_cast<float64>(counted.sum) / seconds : 0.0;
-    };
-    const auto written = static_cast<float64>(meshes_placed_.sum + meshes_rewritten_.sum);
+    const auto written = static_cast<float64>(meshes_placed_ + meshes_rewritten_);
 
-    section
+    const uint64 without_wait = frames_ - frames_waiting_;
+    section.value("frames_waiting", frames_waiting_)
+        .value("frames_without_wait", without_wait)
+        .value("frames_with_holes_without_wait", frames_holed_without_wait_)
+        .value("frames_with_near_holes_without_wait", frames_near_holed_without_wait_)
         .value("frames_with_holes_percent", 100.0 * static_cast<float64>(frames_holed_) / frames, 1)
-        .value("frames_waiting_percent", 100.0 * static_cast<float64>(frames_waiting_) / frames, 1)
-        .value(
-            "frames_with_holes_moving_percent",
-            100.0 * static_cast<float64>(frames_holed_moving_) / frames,
-            1
-        )
-        .value(
-            "frames_with_near_holes_moving_percent",
-            100.0 * static_cast<float64>(frames_near_holed_moving_) / frames,
-            1
-        )
-        .value(
-            "nearest_hole_moving_columns", static_cast<float64>(nearest_moving_.value_or(0.0f)), 2
-        )
-        .value("missing_columns_per_frame", mean(missing_columns_), 2)
+        .value("frames_waiting_percent", 100.0 * static_cast<float64>(frames_waiting_) / frames, 1);
+    if (without_wait != 0) {
+        const auto active = static_cast<float64>(without_wait);
+        section
+            .value(
+                "frames_with_holes_without_wait_percent",
+                100.0 * static_cast<float64>(frames_holed_without_wait_) / active,
+                1
+            )
+            .value(
+                "frames_with_near_holes_without_wait_percent",
+                100.0 * static_cast<float64>(frames_near_holed_without_wait_) / active,
+                1
+            );
+    }
+    if (nearest_without_wait_) {
+        section.value(
+            "nearest_hole_without_wait_columns", static_cast<float64>(*nearest_without_wait_), 2
+        );
+    }
+    if (nearest_columns_) {
+        section.value("nearest_hole_columns", static_cast<float64>(*nearest_columns_), 2)
+            .value(
+                "nearest_hole_columns_mean", nearest_sum_ / static_cast<float64>(frames_holed_), 2
+            );
+    }
+    section.value("missing_columns_per_frame", mean(missing_columns_), 2)
         .value("missing_columns_peak", missing_columns_.peak)
         .value("unwritten_chunks_per_frame", mean(unwritten_chunks_), 2)
         .value("unwritten_chunks_peak", unwritten_chunks_.peak)
         .value("unplaced_chunks_per_frame", mean(unplaced_chunks_), 2)
         .value("unplaced_chunks_peak", unplaced_chunks_.peak)
-        .value("nearest_hole_columns", static_cast<float64>(nearest_columns_.value_or(0.0f)), 2)
-        .value(
-            "nearest_hole_columns_mean",
-            frames_holed_ > 0 ? nearest_sum_ / static_cast<float64>(frames_holed_) : 0.0,
-            2
-        )
-        .value("seconds", seconds, 2)
-        .value("units_per_second", seconds > 0.0 ? travelled_ / seconds : 0.0, 0)
-        .value("columns_in_flight_per_frame", mean(columns_in_flight_), 1)
-        .value("columns_in_flight_peak", columns_in_flight_.peak)
-        .value("columns_staged_per_frame", mean(columns_staged_), 1)
-        .value("columns_staged_peak", columns_staged_.peak)
-        .value("columns_ready_per_frame", mean(columns_ready_), 1)
-        .value("columns_ready_peak", columns_ready_.peak)
-        .value("meshes_waiting_per_frame", mean(meshes_waiting_), 1)
-        .value("meshes_waiting_peak", meshes_waiting_.peak)
-        .value("meshes_meshing_per_frame", mean(meshes_meshing_), 1)
-        .value("meshes_meshing_peak", meshes_meshing_.peak)
-        .value("meshes_writing_per_frame", mean(meshes_writing_), 1)
-        .value("meshes_writing_peak", meshes_writing_.peak)
-        .value("occupancy_queued_per_frame", mean(occupancy_queued_), 1)
-        .value("occupancy_queued_peak", occupancy_queued_.peak)
-        .value("meshes_placed_per_second", per_second(meshes_placed_), 0)
-        .value("meshes_rewritten_per_second", per_second(meshes_rewritten_), 0)
-        .value("meshes_written_peak", std::max(meshes_placed_.peak, meshes_rewritten_.peak))
-        .value("write_ms_per_frame", write_ms_ / frames, 3)
-        .value("write_us_per_mesh", written > 0.0 ? 1000.0 * write_ms_ / written : 0.0, 1);
+        .value("seconds", seconds, 6)
+        .value("meshes_placed", meshes_placed_)
+        .value("meshes_rewritten", meshes_rewritten_)
+        .value("meshes_written_peak", meshes_written_peak_)
+        .value("write_ms_per_frame", write_ms_ / frames, 3);
+    if (written > 0.0) {
+        section.value("write_us_per_mesh", 1000.0 * write_ms_ / written, 1);
+    }
+    if (seconds > 0.0) {
+        section.value("units_per_second", travelled_ / seconds, 0)
+            .value(
+                "meshes_placed_per_second",
+                static_cast<float64>(meshes_placed_ - first_placed_) / seconds,
+                0
+            )
+            .value(
+                "meshes_rewritten_per_second",
+                static_cast<float64>(meshes_rewritten_ - first_rewritten_) / seconds,
+                0
+            );
+    }
 }
 
 }  // namespace vw::testbed

@@ -13,32 +13,42 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+$counterNames = @(
+    'grid_pending','grid_staged','grid_ready','tiles_pending','reads_pending','sky_uploads','sky_waiting',
+    'occupancy_packed','occupancy_queued','meshes_waiting','meshes_meshing','meshes_writing'
+)
+$legacyCounters = @('grid_pending','grid_staged')
 function Incomparable([string]$Message) { throw "INCOMPARABLE: $Message" }
 function Value-At($Object, [string]$Path) {
     $value = $Object
     foreach ($part in $Path.Split('.')) {
-        if ($null -eq $value -or -not $value.Contains($part)) { Incomparable "missing $Path" }
+        if ($value -isnot [System.Collections.IDictionary] -or -not $value.Contains($part)) { Incomparable "missing $Path" }
         $value = $value[$part]
     }
-    return $value
+    return ,$value
 }
 function Equal-Value($Left, $Right) {
     return (ConvertTo-Json -InputObject $Left -Depth 30 -Compress) -ceq (ConvertTo-Json -InputObject $Right -Depth 30 -Compress)
 }
 function Number-At($Object, [string]$Path) {
     $raw = Value-At $Object $Path
-    if ($raw -is [string] -or $raw -is [bool] -or $null -eq $raw) { Incomparable "non-number $Path" }
+    if ($raw -isnot [long] -and $raw -isnot [double] -and $raw -isnot [int]) { Incomparable "non-number $Path" }
     $number = [double]$raw
     if (-not [double]::IsFinite($number) -or $number -lt 0) { Incomparable "invalid number $Path" }
     return $number
 }
-function Metric-At($Report, [string]$Metric) {
-    if ($Metric.StartsWith('stages.') -or $Metric.StartsWith('systems.')) { return Number-At $Report $Metric }
+function Canonical-Path([string]$Path) {
+    return $Path -creplace '^stages\.(grid_pending|grid_staged)(?=\.|$)', 'counters.$1'
+}
+function Metric-Path($Report, [string]$Metric) {
+    $Metric = Canonical-Path $Metric
     $parts = $Metric.Split('.')
-    if ($parts.Count -ne 2 -or $parts[1] -notin @('p50','p95','p99','max')) { Incomparable "invalid metric $Metric" }
-    $containers = @(@('stages','systems') | Where-Object { $Report.Contains($_) -and $Report[$_].Contains($parts[0]) })
-    if (@($containers).Count -ne 1) { Incomparable "missing or ambiguous metric $Metric; use stages./systems. prefix" }
-    return Number-At $Report "$($containers[0]).$Metric"
+    $sections = @('stages','systems','counters')
+    if ($parts.Count -eq 3 -and $parts[0] -cin $sections) { return $Metric }
+    if ($parts.Count -ne 2) { Incomparable "invalid metric $Metric" }
+    $containers = @($sections | Where-Object { $Report[$_] -is [System.Collections.IDictionary] -and $Report[$_].Contains($parts[0]) })
+    if ($containers.Count -ne 1) { Incomparable "missing or ambiguous metric $Metric; use stages./systems./counters. prefix" }
+    return "$($containers[0]).$Metric"
 }
 function Median([double[]]$Values) {
     $ordered = @($Values | Sort-Object)
@@ -50,6 +60,73 @@ function Spread([double[]]$Values) {
     $range = $Values | Measure-Object -Minimum -Maximum
     if ($range.Minimum -eq 0) { if ($range.Maximum -eq 0) { return 0 }; return $null }
     return 100 * ($range.Maximum / $range.Minimum - 1)
+}
+function Normalize-Report($Report) {
+    $run = Value-At $Report 'run'
+    $version = if ($run.Contains('report_version')) { Number-At $Report 'run.report_version' } else { 1 }
+    if ($version -notin 1,2) { Incomparable "unsupported report version $version" }
+    if (($version -eq 2 -or $run.Contains('present_pace')) -and (Value-At $Report 'run.present_pace') -cne 'unbound') {
+        Incomparable 'report pacing differs from unbound'
+    }
+    $stages = Value-At $Report 'stages'
+    if ($stages -isnot [System.Collections.IDictionary]) { Incomparable 'invalid stages section' }
+    if ($version -eq 1) {
+        if ($Report.Contains('counters')) { Incomparable 'unexpected counters section in v1' }
+        $Report.counters = @{}
+        foreach ($name in $legacyCounters) {
+            if ($stages.Contains($name)) {
+                $Report.counters[$name] = $stages[$name]
+                $stages.Remove($name)
+            }
+        }
+    } else {
+        foreach ($name in $counterNames) {
+            if ($stages.Contains($name)) { Incomparable "counter $name appears in v2 stages" }
+        }
+    }
+    return $version
+}
+function Check-Counters($Report, $Version, $Rows, $Readiness, $ReportPath) {
+    if ($Readiness -notin 'settled','active') { Incomparable 'unknown readiness contract' }
+    $names = $counterNames
+    if ($Version -eq 1) {
+        $names = @('grid_staged')
+        if ($Readiness -eq 'settled') {
+            $names += @('grid_pending','meshes_pending','occupancy_packed')
+            $header = $Rows[0].PSObject.Properties
+            if ($null -ne $header['light_bricks']) { $names += @('light_bricks','light_waiting') }
+            if ($null -eq $header['light_bricks'] -or $null -ne $header['sky_uploads']) { $names += @('sky_uploads','sky_waiting') }
+        }
+    }
+    $values = [double[]]::new($Rows.Count)
+    foreach ($name in $names) {
+        if ($null -eq $Rows[0].PSObject.Properties[$name]) { Incomparable "missing CSV counter $name in $ReportPath" }
+        $sum = 0.0
+        $needsZero = $Readiness -eq 'settled' -and $name -ne 'grid_staged'
+        for ($i = 0; $i -lt $Rows.Count; $i++) {
+            $n = 0.0
+            if (-not [double]::TryParse($Rows[$i].$name, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$n) -or
+                -not [double]::IsFinite($n) -or $n -lt 0 -or $n -ne [math]::Truncate($n)) {
+                Incomparable "invalid CSV counter $name in $ReportPath"
+            }
+            if ($needsZero -and $n -ne 0) { Incomparable "unsettled $name in $ReportPath" }
+            $values[$i] = $n
+            $sum += $n
+        }
+        $last = $values[-1]
+        [array]::Sort($values)
+        if ($name -eq 'grid_staged') { $staged = @{ min = $values[0]; max = $values[-1] } }
+        if ($Version -eq 2) {
+            $p95 = $values[[int][math]::Ceiling(0.95 * $Rows.Count) - 1]
+            if ((Number-At $Report "counters.$name.last") -ne $last -or
+                (Number-At $Report "counters.$name.max") -ne $values[-1] -or
+                (Number-At $Report "counters.$name.p95") -ne $p95 -or
+                [math]::Abs((Number-At $Report "counters.$name.mean") - $sum / $Rows.Count) -gt 0.00000051) {
+                Incomparable "CSV/counters mismatch for $name in $ReportPath"
+            }
+        }
+    }
+    return $staged
 }
 function Load-Report([string]$ReportPath) {
     $report = Get-Content -LiteralPath $ReportPath -Raw | ConvertFrom-Json -AsHashtable
@@ -76,31 +153,15 @@ function Load-Report([string]$ReportPath) {
     if ((Number-At $report 'run.warmup_frames') -ne (Number-At $meta 'warmup') -or $rows.Count -ne (Number-At $meta 'frames')) { Incomparable 'command/report sample mismatch' }
     foreach ($axis in @('x','y','z','pitch','yaw','far')) { $position = Value-At $report "camera pose.$axis"; if ($position -is [string] -or $position -is [bool] -or $null -eq $position -or -not [double]::IsFinite([double]$position)) { Incomparable "invalid camera $axis" } }
     if ($report['camera pose'].Contains('bounds_corners_inside_frustum') -and $report['camera pose']['bounds_corners_inside_frustum'] -ne 8) { Incomparable 'workload bounds outside current camera' }
-    if ((Value-At $meta 'readiness') -eq 'settled') {
-        $lightCounters = @('sky_uploads','sky_waiting')
-        if ($null -ne $rows[0].PSObject.Properties['light_bricks']) { $lightCounters = @('light_bricks','light_waiting') }
-        foreach ($counter in @('grid_pending','meshes_pending','occupancy_packed') + $lightCounters) {
-            foreach ($row in $rows) {
-                if ($null -eq $row.PSObject.Properties[$counter]) { Incomparable "missing CSV counter $counter" }
-                $n = [double]::Parse($row.$counter, [Globalization.CultureInfo]::InvariantCulture)
-                if (-not [double]::IsFinite($n) -or $n -ne 0) { Incomparable "unsettled $counter in $ReportPath" }
-            }
-        }
-    } elseif ((Value-At $meta 'readiness') -ne 'active') { Incomparable 'unknown readiness contract' }
-    foreach ($metric in $Metrics) { $null = Metric-At $report $metric }
-    $staged = @($rows | ForEach-Object {
-        if ($null -eq $_.PSObject.Properties['grid_staged']) { Incomparable 'missing CSV grid_staged' }
-        $value = [double]::Parse($_.grid_staged, [Globalization.CultureInfo]::InvariantCulture)
-        if (-not [double]::IsFinite($value) -or $value -lt 0) { Incomparable 'invalid grid_staged count' }
-        $value
-    } | Measure-Object -Minimum -Maximum)
-    return @{ path = $ReportPath; report = $report; meta = $meta; staged = @{ min = $staged[0].Minimum; max = $staged[0].Maximum } }
+    $version = Normalize-Report $report
+    $staged = Check-Counters $report $version $rows (Value-At $meta 'readiness') $ReportPath
+    return @{ path = $ReportPath; report = $report; version = $version; meta = $meta; staged = $staged }
 }
 try {
     $Before = @($Before | ForEach-Object { $_.Split(',') })
     $After = @($After | ForEach-Object { $_.Split(',') })
     $Metrics = @($Metrics | ForEach-Object { $_.Split(',') })
-    $WorkloadPaths = @($WorkloadPaths | ForEach-Object { $_.Split(',') })
+    $WorkloadPaths = @($WorkloadPaths | ForEach-Object { $_.Split(',') } | ForEach-Object { Canonical-Path $_ })
     if ($Policy -eq 'optimization' -and (-not [double]::IsFinite($ImprovementPercent) -or $ImprovementPercent -le 0)) { Incomparable 'invalid improvement target' }
     if ($ExpectedPairs -lt 1 -or $Before.Count -ne $ExpectedPairs -or $After.Count -ne $ExpectedPairs) { Incomparable 'pair count mismatch' }
     if ($Policy -ne 'smoke' -and $ExpectedPairs -lt 3) { Incomparable 'measurement requires at least three pairs' }
@@ -110,6 +171,9 @@ try {
     $b = @($After | ForEach-Object { Load-Report $_ })
     $all = @($a) + @($b)
     $reference = $a[0]
+    if (@($all.version | Sort-Object -Unique).Count -gt 1 -and ($WorkloadPaths -match '^(streaming|pipeline)(\.|$)')) {
+        Incomparable 'streaming and pipeline have different warmup windows in v1 and v2'
+    }
     $scene = Value-At $reference.report 'stand.scene'
     $workload = switch ($scene) {
         'terrain' { @('meshing.chunks','meshing.quads') }
@@ -128,6 +192,10 @@ try {
     if ((Value-At $reference.report 'stand.camera') -ne 'parked') { $reportPaths += 'run.ready_frames' }
     foreach ($entry in $all) {
         foreach ($path in $reportPaths) {
+            if ($path -cmatch '^counters\.(grid_pending|grid_staged)\.(p95|max)$') {
+                if ((Number-At $reference.report $path) -ne (Number-At $entry.report $path)) { Incomparable "counter workload differs: $path in $($entry.path)" }
+                continue
+            }
             if (-not (Equal-Value (Value-At $reference.report $path) (Value-At $entry.report $path))) { Incomparable "metadata/workload differs: $path in $($entry.path)" }
         }
         foreach ($path in @('present','frames','warmup','extra','readiness','scene','camera')) {
@@ -152,8 +220,15 @@ try {
     $regression = $false
     $unstable = $false
     foreach ($metric in $Metrics) {
-        $av = @($a | ForEach-Object { Metric-At $_.report $metric })
-        $bv = @($b | ForEach-Object { Metric-At $_.report $metric })
+        $path = Metric-Path $reference.report $metric
+        $unit = if ($path.StartsWith('counters.')) { 'count' } else { 'ms' }
+        foreach ($entry in $all) {
+            if ((Metric-Path $entry.report $metric) -cne $path) { Incomparable "different metric sections for $metric" }
+            $stats = if ($unit -eq 'count' -and $entry.version -eq 2) { 'mean','p95','max','last' } else { 'p50','p95','p99','max' }
+            if ($path.Split('.')[-1] -cnotin $stats) { Incomparable "invalid metric $metric for report v$($entry.version)" }
+        }
+        $av = @($a | ForEach-Object { Number-At $_.report $path })
+        $bv = @($b | ForEach-Object { Number-At $_.report $path })
         $am = Median $av
         $bm = Median $bv
         $delta = if ($am -eq 0) { if ($bm -eq 0) { 0 } else { $null } } else { 100 * ($bm / $am - 1) }
@@ -166,8 +241,8 @@ try {
         $noisy = $null -eq $aa -or $null -eq $bb -or $aa -gt $limit -or $bb -gt $limit
         $regression = $regression -or $bad
         $unstable = $unstable -or $noisy
-        $results += [ordered]@{ metric = $metric; unit = 'ms'; before = $av; after = $bv; median_before = $am; median_after = $bm; delta_percent = $delta; aa_before_percent = $aa; aa_after_percent = $bb; limit_percent = $limit; regression = $bad; noisy = $noisy }
-        Write-Host ('{0}: {1:F6} -> {2:F6} ms; delta {3}; A/A {4}/{5}%' -f $metric,$am,$bm,$delta,$aa,$bb)
+        $results += [ordered]@{ metric = $metric; unit = $unit; before = $av; after = $bv; median_before = $am; median_after = $bm; delta_percent = $delta; aa_before_percent = $aa; aa_after_percent = $bb; limit_percent = $limit; regression = $bad; noisy = $noisy }
+        Write-Host ('{0}: {1:F6} -> {2:F6} {3}; delta {4}; A/A {5}/{6}%' -f $metric,$am,$bm,$unit,$delta,$aa,$bb)
     }
     $exit = 0
     $status = if ($Policy -eq 'smoke') { 'smoke-valid-not-performance' } else { 'pass' }

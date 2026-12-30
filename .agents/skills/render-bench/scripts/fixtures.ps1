@@ -13,6 +13,9 @@ function Reports([string]$Name, [double[]]$BeforeValues, [double[]]$AfterValues)
             $value = if ($side -eq 'A') { $BeforeValues[$pair - 1] } else { $AfterValues[$pair - 1] }
             $report = @{ run = @{ gpu = 'NVIDIA GeForce RTX 3070'; build = 'release'; present_mode = 'mailbox'; resolution = '1280x720'; antialiasing = 'none'; frames_in_flight = 2; warmup_frames = 60; measured_frames = 2; ready_frames = 700 }; stages = @{ frame = @{ p50 = 0.4; p99 = 0.5 } }; systems = @{ physics = @{ p50 = $value } }; stand = @{ scene = 'terrain'; camera = 'parked'; quality = 'medium'; view_distance = 8; lod_distance = 3.73 }; 'camera pose' = @{ x = 0; y = 100; z = 100; pitch = -30; yaw = 180; far = 7000; bounds_corners_inside_frustum = 8 }; 'shading parts' = @{ light_cache = $true }; meshing = @{ chunks = 1737; quads = 2217406 } }
             $meta = @{ schema = 1; side = $side; pair = $pair; order = if ($pair % 2) { 'AB' } else { 'BA' }; purpose = 'measured'; present = 'unbound'; extra = @(); readiness = 'settled'; scene = 'terrain'; camera = 'parked'; frames = 2; warmup = 60; binary_sha256 = ('A' * 64); exit_code = 0; timed_out = $false }
+            $report.stages.grid_staged = @{ p50 = 72.0; p95 = 72.0; p99 = 72.0; max = 72.0 }
+            $report.stages.grid_pending = @{ p50 = 0.0; p95 = 0.0; p99 = 0.0; max = 0.0 }
+            $report.stages.grid_requests = @{ p50 = 0.001 }
             $stem = Join-Path $directory "$side$pair"
             $report | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath "$stem.json" -Encoding utf8
             $meta | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath "$stem.meta.json" -Encoding utf8
@@ -27,6 +30,35 @@ function Modify-Json([string]$Path, [scriptblock]$Action) {
     & $Action $object
     $object | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $Path -Encoding utf8
 }
+$v2Counters = @(
+    'grid_pending','grid_staged','grid_ready','tiles_pending','reads_pending','sky_uploads','sky_waiting',
+    'occupancy_packed','occupancy_queued','meshes_waiting','meshes_meshing','meshes_writing'
+)
+function Set-V2([string[]]$Paths, [string]$Queued) {
+    $initial = [ordered]@{ sample = 0 }
+    foreach ($name in $v2Counters) { $initial[$name] = if ($name -eq 'grid_staged') { 72 } else { 0 } }
+    $final = [ordered]@{} + $initial
+    $final.sample = 1
+    if ($Queued) { $initial[$Queued] = 1 }
+    foreach ($path in $Paths) {
+        Modify-Json $path {
+            param($o)
+            $o.run.report_version = 2
+            $o.run.present_pace = 'unbound'
+            $o.stages.Remove('grid_staged')
+            $o.stages.Remove('grid_pending')
+            foreach ($stage in @('app_update','debug_tool','poll_events','track')) { $o.stages[$stage] = @{ p50 = 0.015 } }
+            $o.counters = @{}
+            foreach ($name in $v2Counters) {
+                $n = $final[$name]
+                $o.counters[$name] = @{ mean = $n; p95 = $n; max = $n; last = $n }
+            }
+            if ($Queued) { $o.counters[$Queued] = @{ mean = 0.5; p95 = 1; max = 1; last = 0 } }
+        }
+        @($initial.Keys -join ','; $initial.Values -join ','; $final.Values -join ',') |
+            Set-Content -LiteralPath ([IO.Path]::ChangeExtension($path, 'csv')) -Encoding utf8
+    }
+}
 $script:results = @()
 function Check([string]$Name, $Paths, [int]$Expected, [hashtable]$ExtraArgs = @{}) {
     $params = @{ Before = $Paths.Before; After = $Paths.After; Metrics = @('physics.p50'); ExpectedPairs = 3; OutFile = (Join-Path $root "$Name-result.json") }
@@ -38,6 +70,18 @@ function Check([string]$Name, $Paths, [int]$Expected, [hashtable]$ExtraArgs = @{
     $actual = $LASTEXITCODE
     $script:results += @{ case = $Name; expected = $Expected; actual = $actual; pass = ($actual -eq $Expected) }
     if ($actual -ne $Expected) { throw "$Name expected $Expected, got $actual; see $root/$Name.log" }
+}
+function Check-Trace([string]$Name, [string[]]$Rows, [int]$Expected, [string]$Pattern) {
+    $trace = Join-Path $root "$Name.csv"
+    $log = Join-Path $root "$Name.log"
+    $Rows | Set-Content -LiteralPath $trace -Encoding utf8
+    & python -B (Join-Path $PSScriptRoot 'trace_report.py') $trace --start-ms 10 --budget 1 *> $log
+    $actual = $LASTEXITCODE
+    $output = Get-Content -LiteralPath $log -Raw
+    $counts = ($v2Counters + @('jobs_terrain','jobs_mesh','light_bricks','meshes_pending')) -join '|'
+    $pass = $actual -eq $Expected -and $output -match $Pattern -and $output -notmatch "(?m)^\s+($counts)\s"
+    $script:results += @{ case = $Name; expected = $Expected; actual = $actual; pass = $pass }
+    if (-not $pass) { throw "$Name failed; see $log" }
 }
 try {
     $good = Reports 'stable' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
@@ -101,6 +145,75 @@ try {
     $cacheMismatch = Reports 'cache-mismatch' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
     @('sample,grid_pending,grid_staged,meshes_pending,light_bricks,light_waiting,occupancy_packed','0,0,71,0,0,0,0','1,0,71,0,0,0,0') | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($cacheMismatch.After[0],'csv')) -Encoding utf8
     Check 'cache-mismatch' $cacheMismatch 2
+    $mixed = Reports 'mixed' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+    Set-V2 $mixed.After
+    foreach ($path in $mixed.Before + $mixed.After) {
+        Modify-Json $path { param($o) $o.streaming = @{ frames = 2 }; $o.pipeline = @{ cull_frames = 2 } }
+    }
+    Check 'mixed' $mixed 0 @{
+        Metrics = @('frame.p50','physics.p50','grid_requests.p50','grid_staged.p95','counters.grid_pending.max','stages.grid_staged.max')
+        WorkloadPaths = @('stages.grid_staged.max','counters.grid_pending.p95')
+    }
+    $mixedResult = Get-Content -LiteralPath (Join-Path $root 'mixed-result.json') -Raw | ConvertFrom-Json
+    if (($mixedResult.metrics.unit -join ',') -ne 'ms,ms,ms,count,count,count') { throw 'mixed report confused counts with timings' }
+    Check 'legacy-percentile' $good 0 @{ Metrics = @('stages.grid_staged.p50') }
+    Check 'mixed-percentile' $mixed 2 @{ Metrics = @('stages.grid_staged.p99') }
+    Check 'mixed-mean' $mixed 2 @{ Metrics = @('counters.grid_staged.mean') }
+    Check 'mixed-missing-time' $mixed 2 @{ Metrics = @('debug_tool.p50') }
+    Check 'mixed-streaming' $mixed 2 @{ WorkloadPaths = @('streaming.frames') }
+    Check 'mixed-pipeline' $mixed 2 @{ WorkloadPaths = @('pipeline.cull_frames') }
+    $modern = Reports 'modern' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+    Set-V2 ($modern.Before + $modern.After)
+    Check 'modern' $modern 0 @{ Metrics = @('app_update.p50','stages.debug_tool.p50','poll_events.p50','track.p50','counters.grid_pending.last','grid_staged.mean') }
+    foreach ($counter in @('grid_ready','meshes_waiting','meshes_meshing','meshes_writing','occupancy_queued')) {
+        $queued = Reports "queued-$counter" @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+        Set-V2 ($queued.Before + $queued.After) -Queued $counter
+        Check "queued-$counter" $queued 2
+    }
+    $active = Reports 'active-queued' @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+    Set-V2 ($active.Before + $active.After) -Queued grid_ready
+    foreach ($path in $active.Before + $active.After) {
+        Modify-Json ([IO.Path]::ChangeExtension($path, 'meta.json')) { param($o) $o.readiness = 'active' }
+    }
+    Check 'active-queued' $active 0 @{ Metrics = @('grid_ready.mean','grid_ready.p95','grid_ready.last','meshes_waiting.mean','meshes_meshing.last','meshes_writing.max','occupancy_queued.p95') }
+    foreach ($case in @(
+        @{ name = 'missing-csv-counter'; header = 'missing'; value = '0' }
+        @{ name = 'fractional-csv-count'; header = 'grid_ready'; value = '0.5' }
+        @{ name = 'invalid-csv-count'; header = 'grid_ready'; value = 'NaN' }
+    )) {
+        $invalid = Reports $case.name @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+        Set-V2 $invalid.After
+        $csv = [IO.Path]::ChangeExtension($invalid.After[0], 'csv')
+        $lines = Get-Content -LiteralPath $csv
+        $lines[0] = $lines[0].Replace('grid_ready', $case.header)
+        $lines[1] = $lines[1].Replace('0,0,72,0,', "0,0,72,$($case.value),")
+        $lines | Set-Content -LiteralPath $csv -Encoding utf8
+        Check $case.name $invalid 2
+    }
+    foreach ($case in @(
+        @{ name = 'future-version'; change = { param($o) $o.run.report_version = 3 } }
+        @{ name = 'bad-version'; change = { param($o) $o.run.report_version = '2' } }
+        @{ name = 'capped-report'; change = { param($o) $o.run.present_pace = 'capped' } }
+        @{ name = 'missing-summary'; change = { param($o) $o.counters.Remove('reads_pending') } }
+        @{ name = 'inconsistent-counter'; change = { param($o) $o.counters.grid_ready.last = 1 } }
+        @{ name = 'counter-as-time'; change = { param($o) $o.stages.grid_ready = @{ p50 = 0 } } }
+        @{ name = 'ambiguous'; change = { param($o) $o.stages.physics = @{ p50 = 0.034 } } }
+    )) {
+        $invalid = Reports $case.name @(0.034,0.034,0.034) @(0.034,0.034,0.034)
+        Set-V2 $invalid.After
+        Modify-Json $invalid.After[0] $case.change
+        Check $case.name $invalid 2
+    }
+    $base = 'index,elapsed_ms,since_last_ms,frame,begin_frame,grid_requests'
+    $oldHead = "$base,gpu_frame,jobs_terrain,light_bricks,meshes_pending"
+    $newHead = "$base,gpu_frame,jobs_mesh,$($v2Counters -join ',')"
+    Check-Trace 'trace-v1' @($oldHead,'1,10,10,3,1,1.5,2,10,20,30') 0 'grid_requests\s+1\.500'
+    Check-Trace 'trace-v2' @($newHead,"1,11,11,3,1,1.5,2,11$(',12' * $v2Counters.Count)") 0 'grid_requests\s+1\.500'
+    Check-Trace 'trace-cpu' @($base,'1,10,10,3,1,1.5') 0 'CPU only'
+    Check-Trace 'trace-empty' @($base) 2 'empty trace'
+    Check-Trace 'trace-truncated' @($base,'1,10,10,3,1,1.5','2,20,10') 2 'incomplete trace row'
+    Check-Trace 'trace-duplicate' @("$base,frame",'1,10,10,3,1,1.5,3') 2 'duplicate trace columns'
+    Check-Trace 'trace-not-finite' @($base,'1,10,10,3,1,NaN') 2 'invalid grid_requests'
     . (Join-Path $PSScriptRoot 'runner-common.ps1')
     foreach ($case in @(@{ name = 'runner-unknown-child'; codes = @(77); expected = 3 }, @{ name = 'runner-negative-child'; codes = @(-1,0); expected = 3 }, @{ name = 'runner-empty-codes'; codes = @(); expected = 3 }, @{ name = 'runner-incomparable-propagation'; codes = @(0,2); expected = 2 }, @{ name = 'runner-success-aggregation'; codes = @(0,0); expected = 0 })) {
         $actual = Resolve-BenchExit $case.codes

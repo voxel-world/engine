@@ -7,9 +7,9 @@ import vw.gfx;
 namespace vw::testbed {
 
 auto pipeline_probe::collect(
-    const gfx::renderer& renderer, bool measuring
+    const gfx::renderer& renderer
 ) -> void {
-    if (!wanted_ || !measuring) {
+    if (!wanted_) {
         return;
     }
 

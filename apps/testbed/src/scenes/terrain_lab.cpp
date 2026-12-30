@@ -219,8 +219,6 @@ auto terrain_lab_scene::rebuild_() -> void {
 }
 
 auto terrain_lab_scene::ui() -> void {
-    ImGui::TextUnformatted(status_.c_str());
-
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(
         ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 10.0F, viewport->WorkPos.y + 10.0F),
@@ -233,6 +231,7 @@ auto terrain_lab_scene::ui() -> void {
         return;
     }
 
+    ImGui::TextWrapped("%s", status_.c_str());
     ImGui::Checkbox("rebuild while editing", &live_);
     ImGui::SameLine();
     if (ImGui::Button("rebuild")) {

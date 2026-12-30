@@ -168,6 +168,12 @@ auto lod_probe_scene::tick(
 }
 
 auto lod_probe_scene::ui() -> void {
+    const auto* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(
+        {viewport->WorkPos.x + viewport->WorkSize.x - 10.0F, viewport->WorkPos.y + 10.0F},
+        ImGuiCond_FirstUseEver,
+        {1.0F, 0.0F}
+    );
     if (!ImGui::Begin("lod probe")) {
         ImGui::End();
         return;

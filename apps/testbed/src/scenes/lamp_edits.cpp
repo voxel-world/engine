@@ -118,7 +118,7 @@ auto lamp_edits_scene::collect_report(
 
     out.section(name())
         .value("placed", placed_)
-        .value("block", inert_ ? "inert" : "lamp")
+        .value("block", std::string_view{inert_ ? "inert" : "lamp"})
         .value("chunk_meshes", meshed)
         .value("meshes_per_edit", per(meshed), 2)
         .value("grid_side", static_cast<int64>(side))

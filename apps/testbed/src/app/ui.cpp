@@ -9,6 +9,7 @@ import vw.core;
 import vw.gfx.window;
 import vw.world;
 import vw.gfx;
+import vw.testbed.creative;
 
 namespace vw::testbed {
 
@@ -43,192 +44,304 @@ auto testbed_app::loading_overlay_() -> void {
     ImGui::End();
 }
 
-auto testbed_app::quality_ui_() -> void {
-    if (!ImGui::CollapsingHeader("Quality")) {
-        return;
-    }
-    auto chosen = static_cast<int32>(quality_);
-    std::array<const char*, gfx::quality_tier_names.size()> names{};
-    for (std::size_t tier = 0; tier < names.size(); ++tier) {
-        names[tier] = gfx::quality_tier_names[tier].data();
-    }
-    if (ImGui::Combo("Preset", &chosen, names.data(), static_cast<int32>(names.size()))) {
-        apply_quality_(static_cast<gfx::quality_tier>(chosen));
-    }
+namespace {
+
+auto swatch(
+    color value
+) -> ImVec4 {
+    return {value.r() / 255.0F, value.g() / 255.0F, value.b() / 255.0F, 1.0F};
+}
+
+constexpr ImGuiColorEditFlags swatch_flags =
+    ImGuiColorEditFlags_NoDragDrop | ImGuiColorEditFlags_NoTooltip;
+
+}  // namespace
+
+auto testbed_app::register_debug_panels_() -> void {
+    auto& debug = get_engine().get_debug_tool();
+    debug.add_panel("Testbed", "Scene", [this] {
+        ImGui::Text("Camera path  %s", rig_->name().data());
+        ImGui::Text("World units per voxel  %d", world_units_per_voxel());
+        if (!scene_window_) {
+            scene_->ui();
+        }
+    });
+    debug.add_panel("Testbed", "Streaming", [this] { streaming_ui_(); });
+    debug.add_panel("Testbed", "Sky", [this] { day_night_.draw_controls(renderer()); });
+    debug.add_panel("Testbed", "Grass", [this] { grass_ui_(); });
+    debug.add_panel("Testbed", "Editing", [this] {
+        ImGui::SliderInt(
+            "Reach (voxels)", &reach_voxels_, 2, 128, "%d", ImGuiSliderFlags_AlwaysClamp
+        );
+        ImGui::SliderInt("State (V)", &state_bits_, 0, 63, "%d", ImGuiSliderFlags_AlwaysClamp);
+        if (hovered_) {
+            const vec3i& at = hovered_->solid_voxel_pos;
+            ImGui::Text("Target voxel  %d, %d, %d", at.x, at.y, at.z);
+        } else {
+            ImGui::TextDisabled("No target");
+        }
+        ImGui::TextUnformatted("V sets state on a single voxel");
+    });
+    debug.add_panel("Testbed", "Lights", [this] { lights_ui_(); });
+    debug.add_panel("Testbed", "Storage", [this] { storage_ui_(); });
+}
+
+auto testbed_app::streaming_ui_() -> void {
     ImGui::Text(
-        "near %d/%d, visible %d/%d, far %d tiles",
+        "Near %d/%d, visible %d/%d, far %d tiles",
         shells_.near.radius,
         shells_.near.half_height,
         shells_.visible.radius,
         shells_.visible.half_height,
         shells_.far_tiles
     );
-    const auto memory = get_engine().get_world().system<ecs::world_grid_system>().memory_stats();
-    ImGui::Text(
-        "%llu chunks, %llu staged, %llu tiles known",
-        static_cast<unsigned long long>(memory.resident_chunks),
-        static_cast<unsigned long long>(memory.staged_chunks),
-        static_cast<unsigned long long>(memory.known_tiles)
-    );
+    bool gaps = streaming_.wanted();
+    if (ImGui::Checkbox("Streaming gaps", &gaps)) {
+        streaming_.set_wanted(gaps);
+    }
+    ImGui::SetItemTooltip("Scan the camera frustum for missing terrain and meshes each frame.");
+    if (!gaps) {
+        return;
+    }
+    const auto& seen = streaming_.last();
+    ImGui::Text("Missing columns   %u", seen.missing_columns);
+    ImGui::Text("Unplaced chunks   %u", seen.unplaced_chunks);
+    ImGui::Text("Awaiting mesh     %u", seen.unwritten_chunks);
+    ImGui::Text("Near chunk gaps   %u", seen.near_holes);
+    if (seen.nearest_columns) {
+        ImGui::Text("Nearest gap       %.2f columns", *seen.nearest_columns);
+    } else {
+        ImGui::TextDisabled("No gaps detected");
+    }
 }
 
-auto testbed_app::render_ui() -> void {
-    ImGuiIO& io = ImGui::GetIO();
-    if (camera_controller_->is_mouse_captured()) {
-        io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
-    } else {
-        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+auto testbed_app::lights_ui_() -> void {
+    bool torch = torch_.is_valid();
+    if (ImGui::Checkbox("Carry a torch", &torch)) {
+        set_torch_(torch);
     }
-
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImVec2 window_pos             = ImVec2(viewport->WorkPos.x + 10, viewport->WorkPos.y + 10);
-    ImGui::SetNextWindowPos(window_pos, ImGuiCond_Always, ImVec2(0.0f, 0.0f));
-
-    ImGuiWindowFlags window_flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
-        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_AlwaysAutoResize |
-        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav |
-        ImGuiWindowFlags_NoFocusOnAppearing;
-
-    loading_overlay_();
-    ImGui::Begin("Testbed", nullptr, window_flags);
-
-    if (scene_ != nullptr) {
-        ImGui::Text("scene: %s", std::string{scene_->name()}.c_str());
-        scene_->ui();
+    ImGui::Checkbox("Mark point lights (L)", &shows_lights_);
+    ImGui::SliderFloat(
+        "Torch range (T)",
+        &placed_range_,
+        1.0F,
+        static_cast<float32>(light_range_max),
+        "%.0f",
+        ImGuiSliderFlags_AlwaysClamp
+    );
+    ImGui::Text("Placed torches  %zu", placed_torches_.size());
+    if (ImGui::Button("Remove placed torches")) {
+        clear_placed_torches_();
     }
+}
 
-    float speed = camera_controller_->get_camera_speed();
-    if (ImGui::SliderFloat("Speed", &speed, 1.0f, 10000.0f, "%.0f")) {
-        camera_controller_->set_camera_speed(speed);
-    }
-
-    // см. docs/architecture/world.md#мировая-сетка
-    bool holes = streaming_.wanted();
-    if (ImGui::Checkbox("Loading holes", &holes)) {
-        streaming_.set_wanted(holes);
-    }
-    if (holes) {
-        const auto& seen = streaming_.last();
-        ImGui::Text(
-            "%u columns, %u unplaced, %u unmeshed, nearest %.1f",
-            seen.missing_columns,
-            seen.unplaced_chunks,
-            seen.unwritten_chunks,
-            seen.nearest_columns.value_or(0.0f)
-        );
-    }
-
-    quality_ui_();
-
-    if (ImGui::CollapsingHeader("Controls")) {
-        ImGui::TextUnformatted("WASD + mouse - move");
-        ImGui::TextUnformatted("F1 - toggle cursor");
-        ImGui::TextUnformatted("LMB - use the tool, cursor captured");
-        ImGui::TextUnformatted("N - pause the sun, [ ] - move it");
-        ImGui::TextUnformatted("L - mark point lights");
-        ImGui::TextUnformatted("CTRL+F12 - engine debug tool");
-        ImGui::TextUnformatted("ESC - exit");
-    }
-
-    if (ImGui::CollapsingHeader("Sky")) {
-        day_night_.draw_controls(get_engine().get_renderer());
-    }
-
-    if (ImGui::CollapsingHeader("Grass")) {
-        auto& grass       = get_engine().get_renderer().get_grass_settings();
-        const auto& stats = get_engine().get_renderer().get_grass_stats();
-        ImGui::Checkbox("Draw grass", &grass.enabled);
-        ImGui::SliderInt("Radius, columns", &grass.radius_columns, 1, 6);
-        ImGui::SliderFloat("Fade from", &grass.fade_share, 0.0f, 0.99f, "%.2f");
-        auto& wind = get_engine().get_renderer().get_wind_settings();
-        ImGui::SliderFloat2("Wind direction", &wind.direction.x, -1.0f, 1.0f, "%.2f");
-        ImGui::SliderFloat("Wind speed", &wind.speed, 0.0f, 6.0f, "%.1f");
-        ImGui::SliderFloat("Grass bend", &wind.grass_bend, 0.0f, 8.0f, "%.1f");
-        ImGui::SliderFloat("Leaf sway, voxels", &wind.leaf_sway_voxels, 0.0f, 0.5f, "%.2f");
-        ImGui::Text(
-            "%u tufts, %u meshes, %u commands, %u chunks",
-            stats.instances,
-            stats.meshes,
-            stats.draws,
-            stats.chunks
-        );
-    }
-
-    if (ImGui::CollapsingHeader("Editing")) {
-        static constexpr std::array<const char*, 5> tool_names{
-            "none", "place", "remove", "state", "torch"
-        };
-
-        auto tool = static_cast<int32>(tool_);
-        if (ImGui::Combo("Tool", &tool, tool_names.data(), static_cast<int32>(tool_names.size()))) {
-            tool_ = static_cast<edit_tool>(tool);
-        }
-
-        if (tool_ == edit_tool::place) {
-            std::array<const char*, voxel_menu.size()> names{};
-            for (std::size_t i = 0; i < voxel_menu.size(); ++i) {
-                names[i] = voxel_menu[i].name;
-            }
-            ImGui::Combo("Voxel", &place_choice_, names.data(), static_cast<int32>(names.size()));
-        }
-
-        if (tool_ == edit_tool::state) {
-            ImGui::SliderInt("State", &state_bits_, 0, 63);
-        }
-
-        if (tool_ == edit_tool::torch) {
-            ImGui::SliderFloat(
-                "Torch range", &placed_range_, 1.0F, static_cast<float32>(light_range_max), "%.0f"
-            );
-            ImGui::Text("placed torches: %d", static_cast<int32>(placed_torches_.size()));
-            if (ImGui::Button("Remove placed torches")) {
-                clear_placed_torches_();
-            }
-        }
-
-        ImGui::SliderInt("Reach (voxels)", &reach_voxels_, 2, 128);
-
-        if (tool_ == edit_tool::none) {
-            ImGui::TextUnformatted("pick a tool, capture the cursor with F1, left click");
-        } else if (!camera_controller_->is_mouse_captured()) {
-            ImGui::TextUnformatted("F1 to capture the cursor");
-        } else if (hovered_) {
-            const vec3i& solid = hovered_->solid_voxel_pos;
-            ImGui::Text("voxel %d,%d,%d", solid.x, solid.y, solid.z);
+auto testbed_app::voxel_ui_() -> void {
+    const auto& catalog = world().catalog();
+    const auto chosen   = selection_.selected();
+    const auto slot     = selection_.slot();
+    const auto width    = ImGui::GetContentRegionAvail().x;
+    const auto side     = ImGui::GetFrameHeight();
+    const auto start    = ImGui::GetCursorScreenPos();
+    std::array<char, 96> label{};
+    if (!chosen) {
+        std::format_to(label.begin(), "0   None");
+    } else if (slot <= static_cast<int32>(voxel_menu.size())) {
+        const auto* name = voxel_menu[static_cast<std::size_t>(slot - 1)].name;
+        if (slot < 10) {
+            std::format_to(label.begin(), " {}   {}", slot, name);
         } else {
-            ImGui::TextUnformatted("nothing in reach");
+            std::format_to(label.begin(), " {}", name);
         }
-
-        ImGui::Text("edits: %d", edit_clicks_);
+    } else {
+        std::format_to_n(
+            label.begin(),
+            label.size() - 1,
+            " {} / {}",
+            catalog.colors.get(chosen->color).name,
+            catalog.materials.get(chosen->material).name
+        );
     }
-
-    if (ImGui::CollapsingHeader("Storage")) {
-        storage_ui_();
+    ImGui::PushID("Voxel");
+    if (ImGui::Button(label.data(), ImVec2(width, side + 6.0F))) {
+        preview_ = chosen.value_or(voxel_menu.front().id);
+        ImGui::OpenPopup("Select voxel");
     }
-
-    if (ImGui::CollapsingHeader("Emitters")) {
-        bool torch = torch_.is_valid();
-        if (ImGui::Checkbox("Carry a torch", &torch)) {
-            set_torch_(torch);
+    auto* draw      = ImGui::GetWindowDrawList();
+    const auto tint = chosen ?
+        ImGui::ColorConvertFloat4ToU32(swatch(catalog.colors.get(chosen->color).value)) :
+        IM_COL32(45, 48, 52, 255);
+    draw->AddRectFilled(
+        {start.x + 6.0F, start.y + 5.0F}, {start.x + side + 2.0F, start.y + side + 1.0F}, tint, 2.0F
+    );
+    draw->AddRect(
+        {start.x + 6.0F, start.y + 5.0F},
+        {start.x + side + 2.0F, start.y + side + 1.0F},
+        IM_COL32(255, 255, 255, 120),
+        2.0F
+    );
+    draw->AddText(
+        {start.x + width - 24.0F, start.y + 4.0F}, ImGui::GetColorU32(ImGuiCol_Text), "..."
+    );
+    ImGui::SetItemTooltip("Choose voxel color and material");
+    if (ImGui::BeginPopup("Select voxel")) {
+        ImGui::SeparatorText("Color");
+        int32 i = 0;
+        for (const auto& entry : catalog.colors.all()) {
+            if (entry.id.is_empty() || !catalog.colors.known(entry.id)) {
+                continue;
+            }
+            if (i++ % 11 != 0) {
+                ImGui::SameLine(0.0F, 3.0F);
+            }
+            ImGui::PushID(entry.id.value);
+            if (ImGui::ColorButton("##swatch", swatch(entry.value), swatch_flags, {side, side})) {
+                preview_.color = entry.id;
+            }
+            if (entry.id == preview_.color) {
+                ImGui::GetWindowDrawList()->AddRect(
+                    ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32_WHITE, 2.0F, 0, 2.0F
+                );
+            }
+            ImGui::SetItemTooltip("%s", entry.name.c_str());
+            ImGui::PopID();
         }
-        ImGui::Checkbox("Mark point lights", &shows_lights_);
-
-        if (world_grid_ != nullptr) {
-            if (ImGui::Button("Drop lamp")) {
-                drop_emitter(voxel{color_ids::amber[8], material_ids::lamp}, 1);
+        ImGui::Spacing();
+        ImGui::SeparatorText("Material");
+        ImGui::SetNextItemWidth(11.0F * side + 30.0F);
+        if (ImGui::BeginCombo(
+                "##material", catalog.materials.get(preview_.material).name.c_str()
+            )) {
+            for (const auto& row : catalog.materials.all()) {
+                if (catalog.materials.known(row.id) &&
+                    ImGui::Selectable(row.name.c_str(), row.id == preview_.material)) {
+                    preview_.material = row.id;
+                }
             }
-            ImGui::SameLine();
-            if (ImGui::Button("Pour lava")) {
-                drop_emitter(voxel{color_ids::red[8], material_ids::lava}, 3);
-            }
+            ImGui::EndCombo();
+        }
+        const auto& material = catalog.materials.get(preview_.material);
+        ImGui::Text(
+            "Glow %u   Range %u   Sway %s",
+            material.glow,
+            material.light_range,
+            material.sways ? "on" : "off"
+        );
+        ImGui::Separator();
+        const auto& color = catalog.colors.get(preview_.color);
+        ImGui::ColorButton("##preview", swatch(color.value), swatch_flags);
+        ImGui::SameLine();
+        ImGui::Text("%s / %s", color.name.c_str(), material.name.c_str());
+        if (ImGui::Button("Select", {115, 0})) {
+            selection_.sample(preview_);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("None", {115, 0})) {
+            selection_.select(0);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+}
 
-            if (!drop_status_.empty()) {
-                ImGui::TextUnformatted(drop_status_.c_str());
+auto testbed_app::draw_hover_() -> void {
+    if (!hovered_) {
+        return;
+    }
+    const auto* viewport  = ImGui::GetMainViewport();
+    auto* draw            = ImGui::GetBackgroundDrawList();
+    const auto scale      = static_cast<float32>(world_units_per_voxel());
+    const auto projection = camera().get_view_projection_matrix();
+    const auto to_screen  = [&](vec4f clip) -> ImVec2 {
+        return {
+            viewport->Pos.x + (clip.x / clip.w + 1.0F) * 0.5F * viewport->Size.x,
+            viewport->Pos.y + (clip.y / clip.w + 1.0F) * 0.5F * viewport->Size.y
+        };
+    };
+    const auto outline = [&](vec3i low, int32 side, ImU32 tint, bool target) {
+        std::array<vec4f, 8> points{};
+        for (std::size_t corner = 0; corner < points.size(); ++corner) {
+            points[corner] = projection *
+                vec4f{
+                    static_cast<float32>(low.x + ((corner & 1) ? side : 0)) * scale,
+                    static_cast<float32>(low.y + ((corner & 2) ? side : 0)) * scale,
+                    static_cast<float32>(low.z + ((corner & 4) ? side : 0)) * scale,
+                    1.0F
+                };
+        }
+        for (std::size_t corner = 0; corner < points.size(); ++corner) {
+            for (std::size_t bit = 1; bit < points.size(); bit <<= 1) {
+                if ((corner & bit) != 0) {
+                    continue;
+                }
+                auto a           = points[corner];
+                auto b           = points[corner | bit];
+                const float32 da = a.w - a.z;
+                const float32 db = b.w - b.z;
+                if (da < 0.0F && db < 0.0F) {
+                    continue;
+                }
+                if (da < 0.0F || db < 0.0F) {
+                    const auto clipped  = a + (b - a) * (da / (da - db));
+                    (da < 0.0F ? a : b) = clipped;
+                }
+                if (a.w <= 0.0F || b.w <= 0.0F) {
+                    continue;
+                }
+                const auto from = to_screen(a);
+                const auto to   = to_screen(b);
+                draw->AddLine(from, to, IM_COL32(0, 0, 0, 160), target ? 3.0F : 2.0F);
+                draw->AddLine(from, to, tint, target ? 1.5F : 1.0F);
             }
         }
+    };
+    const int32 size = selection_.brush_size();
+    if (size > 1) {
+        if (const auto cut = brush_bounds_for(*hovered_, edit_action::remove, size)) {
+            outline(cut->low, size, IM_COL32(255, 118, 92, 230), false);
+        }
+        if (const auto fill = brush_bounds_for(*hovered_, edit_action::place, size);
+            fill && !fill->contains(grid().cell_of(camera().get_position()))) {
+            outline(fill->low, size, IM_COL32(103, 255, 170, 230), false);
+        }
     }
+    outline(hovered_->solid_voxel_pos, 1, IM_COL32_WHITE, true);
+}
 
-    ImGui::End();
+auto testbed_app::draw_creative_hud_() -> void {
+    if (!camera_controller_->is_mouse_captured() || !selection_.selected() || !world_ready_ ||
+        world_waiting()) {
+        return;
+    }
+    const auto center = ImGui::GetMainViewport()->GetCenter();
+    auto* draw        = ImGui::GetBackgroundDrawList();
+    const auto cross  = [&](ImU32 tint, float32 thickness) {
+        draw->AddLine({center.x - 5.0F, center.y}, {center.x + 5.0F, center.y}, tint, thickness);
+        draw->AddLine({center.x, center.y - 5.0F}, {center.x, center.y + 5.0F}, tint, thickness);
+    };
+    cross(IM_COL32(0, 0, 0, 180), 3.0F);
+    cross(IM_COL32_WHITE, 1.0F);
+}
+
+auto testbed_app::grass_ui_() -> void {
+    auto& grass       = get_engine().get_renderer().get_grass_settings();
+    const auto& stats = get_engine().get_renderer().get_grass_stats();
+    ImGui::Checkbox("Draw grass", &grass.enabled);
+    ImGui::SliderInt("Radius, columns", &grass.radius_columns, 1, 6);
+    ImGui::SliderFloat("Fade from", &grass.fade_share, 0.0f, 0.99f, "%.2f");
+    auto& wind = get_engine().get_renderer().get_wind_settings();
+    ImGui::SliderFloat2("Wind direction", &wind.direction.x, -1.0f, 1.0f, "%.2f");
+    ImGui::SliderFloat("Wind speed", &wind.speed, 0.0f, 6.0f, "%.1f");
+    ImGui::SliderFloat("Grass bend", &wind.grass_bend, 0.0f, 8.0f, "%.1f");
+    ImGui::SliderFloat("Leaf sway, voxels", &wind.leaf_sway_voxels, 0.0f, 0.5f, "%.2f");
+    ImGui::Text(
+        "%u tufts, %u meshes, %u commands, %u chunks",
+        stats.instances,
+        stats.meshes,
+        stats.draws,
+        stats.chunks
+    );
 }
 
 // см. docs/architecture/world.md#хранилище-мира
@@ -269,13 +382,6 @@ auto testbed_app::storage_ui_() -> void {
         );
     }
     if (world_grid_ != nullptr) {
-        if (ImGui::Button("Pit under the camera")) {
-            dig_pit_();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("Tower at Y = 3000")) {
-            build_tower_();
-        }
         if (ImGui::Button("Save now")) {
             gs.save_all();
             storage_action_ = "saved";
@@ -286,28 +392,144 @@ auto testbed_app::storage_ui_() -> void {
     }
 }
 
+auto testbed_app::render_ui() -> void {
+    loading_overlay_();
+    draw_creative_hud_();
+    const auto* viewport = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos({viewport->WorkPos.x + 10, viewport->WorkPos.y + 10});
+    ImGui::SetNextWindowSize({278.0F, 0.0F});
+    ImGui::SetNextWindowBgAlpha(0.90F);
+    constexpr auto flags = ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav |
+        ImGuiWindowFlags_NoFocusOnAppearing;
+    ImGui::Begin("Testbed", nullptr, flags);
+    ImGui::Text("Scene   %s", scene_->name().data());
+    if (scene_window_) {
+        scene_->ui();
+    }
+    ImGui::PushItemWidth(194.0F);
+    if (interactive_) {
+        float32 speed = camera_controller_->get_camera_speed();
+        if (ImGui::SliderFloat(
+                "Speed",
+                &speed,
+                1.0F,
+                10000.0F,
+                "%.0f",
+                ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp
+            )) {
+            camera_controller_->set_camera_speed(speed);
+        }
+    }
+    if (ImGui::BeginCombo("Quality", gfx::name_of(quality_).data())) {
+        for (std::size_t i = 0; i < gfx::quality_tier_names.size(); ++i) {
+            const auto tier = static_cast<gfx::quality_tier>(i);
+            if (ImGui::Selectable(gfx::name_of(tier).data(), quality_ == tier)) {
+                apply_quality_(tier);
+            }
+        }
+        ImGui::EndCombo();
+    }
+    if (interactive_) {
+        ImGui::SeparatorText("Voxel");
+        voxel_ui_();
+        const float32 width = (ImGui::GetContentRegionAvail().x - 12.0F) / 4.0F;
+        for (const int32 side : brush_sizes) {
+            if (side != brush_sizes.front()) {
+                ImGui::SameLine(0.0F, 4.0F);
+            }
+            std::array<char, 12> label{};
+            std::format_to(label.begin(), "{}x{}x{}", side, side, side);
+            const bool active = selection_.brush_size() == side;
+            if (active) {
+                ImGui::PushStyleColor(
+                    ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive)
+                );
+            }
+            if (ImGui::Button(label.data(), {width, 0})) {
+                selection_.set_brush_size(side);
+            }
+            if (active) {
+                ImGui::PopStyleColor();
+            }
+        }
+        ImGui::Spacing();
+        ImGui::TextUnformatted("1-9 / wheel  Block     0  Fly");
+        ImGui::TextUnformatted("LMB Break   RMB Place   MMB Pick");
+        ImGui::TextUnformatted("- / = Brush    V State    T Torch");
+        if (edit_refused_seconds_ > 0.0F) {
+            ImGui::TextColored({1.0F, 0.75F, 0.3F, 1.0F}, "Edit blocked");
+        }
+        ImGui::Separator();
+        ImGui::Text("F1  %s", camera_controller_->is_mouse_captured() ? "Cursor" : "Resume");
+        ImGui::SameLine(134.0F);
+    }
+    if (ImGui::SmallButton("Ctrl+F12  Debug")) {
+        get_engine().get_debug_tool().toggle_visibility();
+    }
+    ImGui::PopItemWidth();
+    ImGui::End();
+}
+
+auto testbed_app::set_capture_(
+    bool captured
+) -> void {
+    camera_controller_->set_mouse_captured(captured);
+    camera_controller_->set_keyboard_control_enabled(captured);
+    auto& flags         = ImGui::GetIO().ConfigFlags;
+    constexpr auto mask = ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard;
+    if (captured) {
+        flags |= mask;
+    } else {
+        flags &= ~mask;
+        hovered_.reset();
+    }
+}
+
 auto testbed_app::handle_key_press(
     plat::keyboard::keys key
 ) -> void {
+    using keys          = plat::keyboard::keys;
+    const bool captured = camera_controller_->is_mouse_captured();
+    if (key == keys::F1 && interactive_) {
+        if (!captured && ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) {
+            return;
+        }
+        set_capture_(!captured);
+        return;
+    }
+    if (!captured && (ImGui::GetIO().WantCaptureKeyboard || ImGui::GetIO().WantTextInput)) {
+        return;
+    }
+    if (captured) {
+        if (key >= keys::KEY_0 && key <= keys::KEY_9) {
+            selection_.select(std::to_underlying(key) - std::to_underlying(keys::KEY_0));
+            return;
+        }
+        if (key == keys::MINUS || key == keys::EQUAL) {
+            selection_.set_brush_size(selection_.brush_size() + (key == keys::MINUS ? -2 : 2));
+            return;
+        }
+        if (key == keys::V || key == keys::T) {
+            handle_edit_(key == keys::V ? edit_action::state : edit_action::torch);
+            return;
+        }
+    }
     switch (key) {
-        case plat::keyboard::keys::ESCAPE:
+        case keys::ESCAPE:
             get_engine().shutdown();
             break;
-        case plat::keyboard::keys::F1:
-            camera_controller_->toggle_mouse_captured();
-            camera_controller_->toggle_keyboard_control_enabled();
-            break;
-        case plat::keyboard::keys::L:
+        case keys::L:
             shows_lights_ = !shows_lights_;
             break;
-        case plat::keyboard::keys::N:
+        case keys::N:
             day_night_.set_running(!day_night_.is_running());
             break;
-        case plat::keyboard::keys::LEFT_BRACKET:
-            day_night_.step(-0.02f, get_engine().get_renderer());
+        case keys::LEFT_BRACKET:
+            day_night_.step(-0.02F, renderer());
             break;
-        case plat::keyboard::keys::RIGHT_BRACKET:
-            day_night_.step(0.02f, get_engine().get_renderer());
+        case keys::RIGHT_BRACKET:
+            day_night_.step(0.02F, renderer());
             break;
         default:
             break;

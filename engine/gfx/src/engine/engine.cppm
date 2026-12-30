@@ -78,13 +78,14 @@ private:
     auto initialize_(engine_config settings) -> void;
     [[nodiscard]] auto render_(app& application, float32 delta_time) -> bool;
 
-    auto bench_tick_(const app& application) -> void;
+    auto bench_tick_(app& application) -> void;
     auto trace_tick_() -> void;
     auto note_hitch_() const -> void;
     [[nodiscard]] auto sample_frame_() const -> frame_sample;
     auto write_bench_report_(const app& application) const -> void;
 
     auto update_stats() -> void;
+    auto update_memory_stats_() -> void;
     [[nodiscard]] static auto calculate_ram_usage() -> uint64;
     [[nodiscard]] static auto calculate_commit_usage() -> uint64;
     [[nodiscard]] auto calculate_vram_usage() const -> uint64;

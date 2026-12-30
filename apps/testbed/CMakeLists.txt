@@ -9,6 +9,7 @@ target_sources(${PROJECT_NAME}
     PUBLIC
         FILE_SET CXX_MODULES BASE_DIRS src FILES
             src/testbed.cppm
+            src/creative.cppm
             src/args.cppm
             src/scene.cppm
             src/camera.cppm
@@ -35,6 +36,7 @@ target_sources(${PROJECT_NAME}
             src/scenes/turning_model.cppm
     PRIVATE
         src/main.cpp
+        src/creative.cpp
         src/cameras.cpp
         src/scenes.cpp
         src/probes/pipeline.cpp

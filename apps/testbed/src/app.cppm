@@ -8,6 +8,7 @@ import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
 import vw.gfx;
+import vw.testbed.creative;
 
 import :args;
 import :camera;
@@ -17,42 +18,6 @@ import :scene;
 import :landmarks;
 
 export namespace vw::testbed {
-
-enum class edit_tool : int32 {
-    none = 0,
-    place,
-    remove,
-    state,
-    torch,
-};
-
-struct voxel_choice {
-    const char* name;
-    voxel id;
-};
-
-constexpr std::array<voxel_choice, 15> voxel_menu{{
-    {"amber lamp (light 14)", voxel{color_ids::amber[8], material_ids::lamp}},
-    {"blue lamp (light 14)", voxel{color_ids::blue[8], material_ids::lamp}},
-    {"green lamp (light 14)", voxel{color_ids::green[8], material_ids::lamp}},
-    {"purple lamp (light 14)", voxel{color_ids::purple[8], material_ids::lamp}},
-    {"white lamp (light 14)", voxel{color_ids::white, material_ids::lamp}},
-    {"fire (light 16)", voxel{color_ids::amber[9], material_ids::fire}},
-    {"lava (light 12)", voxel{color_ids::red[8], material_ids::lava}},
-    {"crystal (glows)", voxel{color_ids::blue[8], material_ids::glow}},
-    {"leaves (sway)", voxel{color_ids::green[4], material_ids::leaves}},
-    {"stone", color_ids::gray[10]},
-    {"dark stone", color_ids::gray[4]},
-    {"grass", color_ids::green[10]},
-    {"dirt", color_ids::brown[4]},
-    {"sand", color_ids::brown[8]},
-    {"white", color_ids::white},
-}};
-
-struct voxel_pick {
-    vec3i solid_voxel_pos;
-    vec3i empty_voxel_pos;
-};
 
 class testbed_app final : public gfx::app {
 public:
@@ -74,6 +39,7 @@ public:
     auto update(float32 delta_time) -> void override;
     auto render(float32 delta_time) -> void override;
 
+    auto on_bench_sample() -> void override;
     auto collect_report(gfx::report& out) const -> void override;
 
     [[nodiscard]] auto engine() const -> gfx::engine& {
@@ -141,16 +107,19 @@ public:
         return ring_voxels_per_frame_;
     }
 
-    auto drop_emitter(voxel id, int32 radius) -> void;
-
 private:
     auto setup_world_grid() -> void;
     auto install_terrain_(game::terrain_params params) -> void;
     [[nodiscard]] auto open_store_() -> std::shared_ptr<::vw::content::world_store>;
     auto dig_pit_() -> void;
-    auto build_tower_() -> void;
     auto storage_ui_() -> void;
-    auto quality_ui_() -> void;
+    auto register_debug_panels_() -> void;
+    auto streaming_ui_() -> void;
+    auto grass_ui_() -> void;
+    auto lights_ui_() -> void;
+    auto voxel_ui_() -> void;
+    auto draw_creative_hud_() -> void;
+    auto set_capture_(bool captured) -> void;
     auto loading_overlay_() -> void;
     auto apply_quality_(gfx::quality_tier tier) -> void;
     auto apply_view_reach_() -> void;
@@ -164,11 +133,11 @@ private:
     auto clear_placed_torches_() -> void;
     auto tick_torch_(const vec3f& at) -> void;
 
-    [[nodiscard]] auto pick_voxel_() const -> std::optional<voxel_pick>;
     auto update_hovered_() -> void;
     auto draw_hover_() -> void;
     auto mark_lights_() -> void;
-    auto apply_tool_() -> void;
+    auto handle_edit_(edit_action action) -> void;
+    auto handle_mouse_press_(plat::mouse::buttons button) -> void;
 
     auto render_ui() -> void;
     auto handle_key_press(plat::keyboard::keys key) -> void;
@@ -192,16 +161,17 @@ private:
     bool sun_in_bench_ = false;
     bool sun_pinned_   = false;
 
-    std::string drop_status_;
     ecs::entity torch_ = ecs::invalid_entity;
     std::vector<ecs::entity> placed_torches_;
     float32 placed_range_ = 16.0F;
 
-    edit_tool tool_     = edit_tool::none;
-    int32 place_choice_ = 0;
+    creative_selection selection_;
+    float32 edit_refused_seconds_ = 0.0F;
+    voxel preview_{color_ids::gray[10]};
+    bool interactive_   = false;
+    bool scene_window_  = false;
     int32 state_bits_   = 1;
     int32 reach_voxels_ = 48;
-    int32 edit_clicks_  = 0;
     std::optional<voxel_pick> hovered_;
 
     gfx::quality_tier quality_ = gfx::default_quality;

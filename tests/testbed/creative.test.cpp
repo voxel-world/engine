@@ -1,0 +1,234 @@
+#include <catch2/catch_test_macros.hpp>
+
+import std;
+import vw.core;
+import vw.world;
+import vw.testbed.creative;
+
+using namespace vw;
+using namespace vw::testbed;
+
+namespace {
+
+auto put(
+    ecs::world_grid& grid, vec3i at, voxel value = color_ids::white
+) -> void {
+    auto edit = grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->set_voxel(at, value));
+    REQUIRE(edit->commit());
+}
+
+}  // namespace
+
+TEST_CASE(
+    "testbed creative starts in flight and scrolls the complete palette", "[testbed][creative]"
+) {
+    creative_selection selection;
+    CHECK_FALSE(selection.selected());
+    CHECK(selection.slot() == 0);
+    CHECK(selection.brush_size() == 1);
+    selection.scroll(0.25);
+    CHECK_FALSE(selection.selected());
+    selection.scroll(0.75);
+    for (const auto& choice : voxel_menu) {
+        CHECK(selection.selected() == choice.id);
+        selection.scroll(1.0);
+    }
+    CHECK(selection.slot() == 1);
+    selection.scroll(-2.0);
+    CHECK(selection.slot() == 14);
+    selection.select(0);
+    selection.scroll(-1.0);
+    CHECK(selection.selected() == voxel_menu.back().id);
+    selection.scroll(3.0);
+    CHECK(selection.slot() == 3);
+    selection.scroll(0.5);
+    selection.select(9);
+    selection.scroll(0.5);
+    CHECK(selection.selected() == voxel{color_ids::red[8], material_ids::lava});
+    selection.select(0);
+    CHECK_FALSE(selection.selected());
+}
+
+TEST_CASE(
+    "testbed creative samples both color and material and keeps one custom block",
+    "[testbed][creative]"
+) {
+    creative_selection selection;
+    selection.sample(color_ids::white);
+    CHECK(selection.slot() == 6);
+    selection.sample(voxel{color_ids::white, material_ids::lamp});
+    CHECK(selection.slot() == 13);
+    const voxel custom{color_ids::white, material_ids::wood};
+    selection.sample(custom);
+    CHECK(selection.slot() == 16);
+    CHECK(selection.selected() == custom);
+    selection.scroll(1.0);
+    CHECK(selection.slot() == 1);
+    selection.sample(color_ids::white);
+    selection.scroll(-6.0);
+    CHECK(selection.selected() == custom);
+    selection.sample(color_ids::black);
+    selection.sample(voxel{});
+    CHECK(selection.slot() == 16);
+    CHECK(selection.selected() == voxel{color_ids::black});
+    selection.select(0);
+    selection.scroll(-1.0);
+    CHECK(selection.selected() == voxel{color_ids::black});
+}
+
+TEST_CASE(
+    "testbed creative cubes grow from every face in the requested direction", "[testbed][creative]"
+) {
+    const vec3i cell{-1, 0, 63};
+    for (const auto face : spatial::cube::faces) {
+        const auto normal = spatial::cube::normal_offset(face);
+        const voxel_pick hit{cell, cell + normal};
+        for (const int32 side : brush_sizes) {
+            const auto placed  = brush_bounds_for(hit, edit_action::place, side);
+            const auto removed = brush_bounds_for(hit, edit_action::remove, side);
+            REQUIRE(placed);
+            REQUIRE(removed);
+            CHECK(placed->cell_count() == static_cast<std::size_t>(side * side * side));
+            CHECK(removed->cell_count() == placed->cell_count());
+            CHECK_FALSE(placed->contains(cell));
+            CHECK_FALSE(removed->contains(cell + normal));
+            CHECK(placed->contains(cell + normal));
+            CHECK(removed->contains(cell));
+            CHECK(placed->contains(cell + normal * side));
+            CHECK(removed->contains(cell - normal * (side - 1)));
+            CHECK(placed->low + placed->high == cell * 2 + normal * (side + 1));
+            CHECK(removed->low + removed->high == cell * 2 - normal * (side - 1));
+        }
+    }
+    CHECK_FALSE(brush_bounds_for({cell, cell}, edit_action::place, 1));
+    const voxel_pick hit{cell, cell + vec3i{0, 1, 0}};
+    CHECK_FALSE(brush_bounds_for(hit, edit_action::torch, 1));
+    CHECK_FALSE(brush_bounds_for(hit, edit_action::remove, 2));
+    creative_selection selection;
+    selection.set_brush_size(7);
+    selection.set_brush_size(9);
+    selection.set_brush_size(4);
+    CHECK(selection.brush_size() == 7);
+}
+
+TEST_CASE(
+    "testbed creative ray uses distance in voxels and respects unknown terrain",
+    "[testbed][creative]"
+) {
+    ecs::world world;
+    ecs::world_grid grid{world, 8};
+    grid.register_column({-1, 0}, {});
+    grid.register_column({1, 0}, {});
+    const voxel lamp{color_ids::white, material_ids::lamp};
+    put(grid, {-3, 5, 5}, lamp);
+    put(grid, {65, 5, 5});
+    const vec3f eye{-4.0F, 44.0F, 44.0F};
+    CHECK_FALSE(pick_voxel(grid, eye, {}, 2));
+    CHECK_FALSE(pick_voxel(grid, eye, {-1.0F, 0.0F, 0.0F}, 1));
+    const auto hit = pick_voxel(grid, eye, {-4.0F, 0.0F, 0.0F}, 2);
+    REQUIRE(hit);
+    CHECK(hit->solid_voxel_pos == vec3i{-3, 5, 5});
+    CHECK(hit->empty_voxel_pos == vec3i{-2, 5, 5});
+    creative_selection selection;
+    selection.sample(grid.matter_at(hit->solid_voxel_pos));
+    CHECK(selection.selected() == lamp);
+    CHECK_FALSE(pick_voxel(grid, {-20.0F, 44.0F, 44.0F}, {1.0F, 0.0F, 0.0F}, 3));
+    CHECK_FALSE(pick_voxel(grid, eye, {1.0F, 0.0F, 0.0F}, 66));
+    grid.register_column({0, 0}, {});
+    const auto across = pick_voxel(grid, eye, {1.0F, 0.0F, 0.0F}, 66);
+    REQUIRE(across);
+    CHECK(across->solid_voxel_pos == vec3i{65, 5, 5});
+    CHECK(across->empty_voxel_pos == vec3i{64, 5, 5});
+    put(grid, {3, 5, 3});
+    const auto diagonal = pick_voxel(grid, {4.0F, 44.0F, 4.0F}, {1.0F, 0.0F, 1.0F}, 4);
+    REQUIRE(diagonal);
+    CHECK(diagonal->solid_voxel_pos == vec3i{3, 5, 3});
+    CHECK(brush_bounds_for(*diagonal, edit_action::place, 1));
+}
+
+TEST_CASE(
+    "testbed creative edits only vacant cells across chunks and removes inward",
+    "[testbed][creative]"
+) {
+    ecs::world world;
+    ecs::world_grid grid{world, 8};
+    grid.register_column({0, 0}, {});
+    grid.register_column({1, 0}, {});
+    const voxel_pick hit{{63, 2, 8}, {63, 3, 8}};
+    const vec3i eye{63, 9, 8};
+    put(grid, hit.solid_voxel_pos);
+    put(grid, {64, 4, 8}, color_ids::black);
+    creative_selection selection;
+    selection.select(8);
+    selection.set_brush_size(3);
+    const auto placed = apply_brush(grid, hit, edit_action::place, selection, eye);
+    REQUIRE(placed);
+    CHECK(placed->voxels == 26);
+    CHECK(placed->chunks == 2);
+    CHECK(grid.matter_at({64, 4, 8}) == voxel{color_ids::black});
+    CHECK(grid.matter_at({64, 5, 9}) == *selection.selected());
+    CHECK(grid.matter_at({62, 3, 7}) == *selection.selected());
+    CHECK(grid.matter_at(hit.solid_voxel_pos) == voxel{color_ids::white});
+    CHECK(grid.matter_at({62, 2, 7}).is_empty());
+    const auto top = pick_voxel(grid, {508.0F, 76.0F, 68.0F}, {0.0F, -1.0F, 0.0F}, 5);
+    REQUIRE(top);
+    const auto removed = apply_brush(grid, *top, edit_action::remove, selection, eye);
+    REQUIRE(removed);
+    CHECK(removed->voxels == 27);
+    CHECK(grid.matter_at({64, 4, 8}).is_empty());
+    CHECK(grid.matter_at(hit.solid_voxel_pos) == voxel{color_ids::white});
+    CHECK_FALSE(apply_brush(grid, *top, edit_action::place, selection, eye));
+}
+
+TEST_CASE(
+    "testbed creative refuses disabled or unsafe edits without partial writes",
+    "[testbed][creative]"
+) {
+    ecs::world world;
+    ecs::world_grid grid{world, 8};
+    grid.register_column({0, 0}, {});
+    const voxel_pick hit{{63, 2, 8}, {63, 3, 8}};
+    const vec3i eye{63, 9, 8};
+    put(grid, hit.solid_voxel_pos);
+    const auto serial = grid.occupancy_serial();
+    creative_selection selection;
+    CHECK_FALSE(apply_brush(grid, hit, edit_action::remove, selection, eye));
+    CHECK_FALSE(apply_brush(grid, hit, edit_action::place, selection, eye));
+    selection.select(1);
+    CHECK_FALSE(apply_brush(grid, hit, edit_action::place, selection, hit.empty_voxel_pos));
+    selection.set_brush_size(3);
+    const auto refused = apply_brush(grid, hit, edit_action::place, selection, eye);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error() == ecs::world_edit_error::unknown_column);
+    CHECK(grid.occupancy_serial() == serial);
+    CHECK(grid.matter_at(hit.solid_voxel_pos) == voxel{color_ids::white});
+    CHECK(grid.matter_at({62, 4, 8}).is_empty());
+    selection.set_brush_size(1);
+    REQUIRE(apply_brush(grid, hit, edit_action::place, selection, eye));
+    CHECK(grid.matter_at(hit.empty_voxel_pos) == *selection.selected());
+    REQUIRE(
+        apply_brush(grid, {hit.empty_voxel_pos, {63, 4, 8}}, edit_action::remove, selection, eye)
+    );
+    CHECK(grid.matter_at(hit.empty_voxel_pos).is_empty());
+}
+
+TEST_CASE(
+    "testbed creative can break the world edge but cannot extend it", "[testbed][creative]"
+) {
+    ecs::world world;
+    ecs::world_grid grid{world, 8};
+    grid.register_column({0, 0}, {});
+    constexpr int32 top = (content::world_chunk_max_y + 1) * ecs::chunk::size - 1;
+    const voxel_pick hit{{2, top, 2}, {2, top + 1, 2}};
+    const vec3i eye{2, top + 3, 2};
+    put(grid, hit.solid_voxel_pos);
+    creative_selection selection;
+    selection.select(1);
+    const auto refused = apply_brush(grid, hit, edit_action::place, selection, eye);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error() == ecs::world_edit_error::outside_world);
+    REQUIRE(apply_brush(grid, hit, edit_action::remove, selection, eye));
+    CHECK(grid.matter_at(hit.solid_voxel_pos).is_empty());
+}
