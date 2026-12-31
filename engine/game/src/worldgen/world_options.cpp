@@ -1,13 +1,13 @@
-module vw.world_options;
+module vw.game.world_options;
 
 import std;
 import vw.core;
 import vw.game.worldgen;
 
-namespace vw {
+namespace vw::game {
 
-auto world_options::base() const -> game::terrain_params {
-    return settings.prototype ? game::prototype_terrain() : game::terrain_params{};
+auto world_options::base() const -> terrain_params {
+    return settings.prototype ? prototype_terrain() : terrain_params{};
 }
 
 auto world_options_from(
@@ -41,7 +41,7 @@ auto world_options_from(
             return std::unexpected(std::format("Invalid {}", arg));
         if (key == "--seed")
             settings.seed = number;
-        else if (number <= static_cast<uint32>(game::region_registry::cell_reach))
+        else if (number <= static_cast<uint32>(region_registry::cell_reach))
             settings.region_radius = static_cast<int32>(number);
         else
             return std::unexpected(std::format("Invalid region radius {}", number));
@@ -49,4 +49,4 @@ auto world_options_from(
     return defaults;
 }
 
-}  // namespace vw
+}  // namespace vw::game

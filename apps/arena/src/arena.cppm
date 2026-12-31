@@ -7,7 +7,7 @@ import vw.gfx.window;
 import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
-import vw.world_options;
+import vw.game.world_options;
 import vw.game;
 import vw.game.client;
 import vw.gfx;
@@ -78,8 +78,9 @@ auto add_arena_fixtures(
     ecs::generation_levels& levels, std::shared_ptr<const game::relief_noise> relief, vec2i centre
 ) -> void;
 
-auto setup_world_grid(ecs::world& world, task_executor& executor, const world_options& options = {})
-    -> world_setup_result;
+auto setup_world_grid(
+    ecs::world& world, task_executor& executor, const game::world_options& options = {}
+) -> world_setup_result;
 
 }  // namespace vw::arena
 
@@ -119,9 +120,9 @@ public:
     arena_app(
         gfx::engine& eng,
         task_executor& executor,
-        std::optional<arena_shot> shot = std::nullopt,
-        const world_options& options   = {},
-        bool* dungeon_passed           = nullptr
+        std::optional<arena_shot> shot     = std::nullopt,
+        const game::world_options& options = {},
+        bool* dungeon_passed               = nullptr
     );
     ~arena_app() override = default;
 

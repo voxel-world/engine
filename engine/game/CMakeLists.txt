@@ -17,6 +17,7 @@ target_sources(vw_game_worldgen
             src/worldgen/dungeon_layout.cppm
             src/worldgen/dungeon_builder.cppm
             src/worldgen/world_settings.cppm
+            src/worldgen/world_options.cppm
             src/worldgen/overworld.cppm
             src/worldgen/terrain_settings.cppm
     PRIVATE
@@ -35,6 +36,7 @@ target_sources(vw_game_worldgen
         src/worldgen/biome_landforms.cpp
         src/worldgen/overworld.cpp
         src/worldgen/terrain_settings.cpp
+        src/worldgen/world_options.cpp
 )
 target_link_libraries(vw_game_worldgen PUBLIC vw_core vw_world_content vw_world)
 target_compile_features(vw_game_worldgen PUBLIC cxx_std_23)

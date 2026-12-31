@@ -8,7 +8,7 @@ import std;
 import vw.core;
 import vw.world;
 import vw.game.worldgen;
-import vw.world_options;
+import vw.game.world_options;
 import vw.gfx;
 
 namespace vw::testbed {

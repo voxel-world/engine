@@ -12,15 +12,12 @@ import vw.game.worldgen;
 import vw.gfx;
 import vw.gfx.window;
 import vw.atlas;
-import vw.world_options;
+import vw.game.world_options;
 
 namespace vw::atlas {
 namespace {
 
 using clock_type = std::chrono::steady_clock;
-constexpr ImVec4 accent{0.51F, 0.87F, 0.75F, 1.0F};
-constexpr ImVec4 muted{0.64F, 0.72F, 0.79F, 1.0F};
-constexpr ImVec4 alert{1.0F, 0.62F, 0.46F, 1.0F};
 
 auto swatch(
     color tint
@@ -73,19 +70,7 @@ public:
         , file_name_{args_.world.file.filename().string()} {
         engine.get_debug_tool().set_visible(false);
         engine.get_renderer().set_clear_color(0.005F, 0.012F, 0.023F, 1.0F);
-        auto& io                             = ImGui::GetIO();
-        io.IniFilename                       = nullptr;
-        auto& style                          = ImGui::GetStyle();
-        style.WindowPadding                  = {19, 18};
-        style.ItemSpacing                    = {9, 7};
-        style.FramePadding                   = {8, 5};
-        style.FrameRounding                  = 4;
-        style.Colors[ImGuiCol_WindowBg]      = {0.068F, 0.105F, 0.143F, 1.0F};
-        style.Colors[ImGuiCol_Text]          = {0.89F, 0.92F, 0.94F, 1.0F};
-        style.Colors[ImGuiCol_Button]        = {0.15F, 0.23F, 0.29F, 1.0F};
-        style.Colors[ImGuiCol_CheckMark]     = accent;
-        style.Colors[ImGuiCol_Header]        = {0.13F, 0.32F, 0.32F, 1.0F};
-        style.Colors[ImGuiCol_HeaderHovered] = {0.18F, 0.38F, 0.39F, 1.0F};
+        ImGui::GetIO().IniFilename = nullptr;
     }
 
     auto render(
@@ -234,7 +219,7 @@ private:
         if (data.region) {
             const auto name = game::biome_name(shown_->relief->biomes()[data.biome]);
             ImGui::Text("Region %u   Y %d", static_cast<uint32>(data.region), data.height);
-            ImGui::TextColored(accent, "%.*s", static_cast<int32>(name.size()), name.data());
+            ImGui::TextUnformatted(name.data(), name.data() + name.size());
             if (!data.surface.is_empty())
                 ImGui::TextUnformatted(
                     default_voxel_catalog().materials.get(data.surface.material).name.c_str()
@@ -252,27 +237,25 @@ private:
         ImGui::Begin(
             "Atlas",
             nullptr,
-            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysVerticalScrollbar
+            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                ImGuiWindowFlags_NoSavedSettings
         );
-        ImGui::TextColored(accent, "A T L A S");
+        ImGui::TextUnformatted("Atlas");
         ImGui::SameLine();
-        ImGui::TextColored(muted, " /  Seed %u", args_.world.settings.seed);
+        ImGui::Text("Seed %u", args_.world.settings.seed);
         ImGui::Text("%s", file_name_.c_str());
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", args_.world.file.string().c_str());
         if (!error_.empty()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, alert);
-            ImGui::TextWrapped("%s", error_.c_str());
-            ImGui::PopStyleColor();
+            ImGui::TextWrapped("Error: %s", error_.c_str());
         } else if (pending_ || dirty_)
-            ImGui::TextColored(accent, "Building map...");
+            ImGui::TextUnformatted("Building map...");
         else
-            ImGui::TextColored(muted, "Revision %u  /  %.0f ms", revision_, duration_);
+            ImGui::TextDisabled("Revision %u  /  %.0f ms", revision_, duration_);
         ImGui::SeparatorText("Layer");
         for (std::size_t i = 0; i < layer_names.size(); ++i) {
             const auto layer = static_cast<map_layer>(i);
-            if (ImGui::Selectable(layer_names[i].data(), request_.layer == layer, 0, {0, 18}) ||
+            if (ImGui::Selectable(layer_names[i].data(), request_.layer == layer) ||
                 (!ImGui::GetIO().WantTextInput &&
                  ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_1 + i), false))) {
                 request_.layer = layer;
@@ -303,8 +286,8 @@ private:
         }
         ImGui::SeparatorText("View");
         ImGui::Text("X %d   Z %d", request_.centre.x, request_.centre.y);
-        ImGui::TextColored(
-            muted, "%d x %d   /   %d vox/px", request_.size.x, request_.size.y, request_.scale
+        ImGui::TextDisabled(
+            "%d x %d   /   %d vox/px", request_.size.x, request_.size.y, request_.scale
         );
         if (ImGui::Button("Overview") && terrain_) {
             move_({}, vec2i{overview_size(*terrain_, args_.world.settings)});
@@ -315,7 +298,7 @@ private:
         ImGui::SameLine();
         if (ImGui::Button("64 x 64 tiles"))
             move_({}, vec2i{world_side});
-        ImGui::TextColored(muted, "Wheel to zoom, drag to pan");
+        ImGui::TextDisabled("Wheel to zoom, drag to pan");
         dirty_ |= ImGui::Checkbox("Object statistics", &request_.statistics);
         if (shown_)
             legend_();
@@ -335,7 +318,7 @@ private:
                 ImGui::Text("%s  %u", kind.c_str(), count);
                 if (map.request.statistics) {
                     ImGui::SameLine(162);
-                    ImGui::TextColored(muted, "%.2f/tile", count / stats.area_tiles);
+                    ImGui::Text("%.2f/tile", count / stats.area_tiles);
                 }
             }
             if (map.request.statistics) {
@@ -362,9 +345,7 @@ private:
                 swatch(biome_color(name));
                 ImGui::TextUnformatted(name.data(), name.data() + name.size());
                 ImGui::SameLine(180);
-                ImGui::TextColored(
-                    muted, "%5.1f%%", 100.0 * stats.biomes[i] / std::max(1U, stats.land)
-                );
+                ImGui::Text("%5.1f%%", 100.0 * stats.biomes[i] / std::max(1U, stats.land));
             }
         } else if (map.request.layer == map_layer::height) {
             ImGui::SeparatorText("Surface Y");

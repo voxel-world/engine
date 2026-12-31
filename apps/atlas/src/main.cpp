@@ -1,7 +1,7 @@
 import std;
 import vw.core;
 import vw.game.worldgen;
-import vw.world_options;
+import vw.game.world_options;
 import vw.atlas;
 #ifdef VW_ATLAS_WINDOW
 import vw.atlas.window;

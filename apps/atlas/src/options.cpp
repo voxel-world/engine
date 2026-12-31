@@ -4,7 +4,7 @@ import std;
 import vw.core;
 import vw.game.worldgen;
 import vw.world.content;
-import vw.world_options;
+import vw.game.world_options;
 
 namespace vw::atlas {
 
@@ -60,7 +60,7 @@ auto overlays(
 auto parse_options(
     std::span<char*> arguments
 ) -> std::expected<options, std::string> {
-    auto world = world_options_from(
+    auto world = game::world_options_from(
         arguments, {.settings = {.region_radius = 1, .prototype = true}, .file = VW_ATLAS_SETTINGS}
     );
     if (!world)
@@ -162,7 +162,7 @@ auto fit_request(
 }
 
 auto read_settings(
-    const world_options& world
+    const game::world_options& world
 ) -> std::expected<game::terrain_params, std::string> {
     return game::load_terrain_settings(world.file, default_voxel_catalog(), world.base());
 }

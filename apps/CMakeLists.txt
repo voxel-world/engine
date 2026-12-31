@@ -7,16 +7,6 @@ if(NOT vw_app_build_type)
 endif()
 string(TOLOWER "${vw_app_build_type}" vw_app_build_type)
 
-add_library(vw_world_options STATIC)
-target_sources(vw_world_options
-    PUBLIC FILE_SET CXX_MODULES BASE_DIRS shared/src FILES shared/src/world_options.cppm
-    PRIVATE shared/src/world_options.cpp
-)
-target_link_libraries(vw_world_options PUBLIC vw_game_worldgen)
-target_compile_features(vw_world_options PUBLIC cxx_std_23)
-vw_use_std_module(vw_world_options)
-vw_set_warnings(vw_world_options)
-
 add_subdirectory(atlas)
 
 if(VW_BUILD_GFX)

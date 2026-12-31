@@ -6,7 +6,7 @@ import vw.game.worldgen;
 import vw.world;
 import vw.world.content;
 import vw.gfx.image;
-import vw.world_options;
+import vw.game.world_options;
 
 export namespace vw::atlas {
 
@@ -37,7 +37,7 @@ struct map_request {
 };
 
 struct options {
-    world_options world;
+    game::world_options world;
     map_request request;
     std::filesystem::path png;
     std::vector<vec2i> probes;
@@ -50,7 +50,7 @@ struct options {
     -> int32;
 [[nodiscard]] auto fit_request(const options& args, const game::terrain_params& terrain)
     -> std::expected<map_request, std::string>;
-[[nodiscard]] auto read_settings(const world_options& world)
+[[nodiscard]] auto read_settings(const game::world_options& world)
     -> std::expected<game::terrain_params, std::string>;
 
 struct map_sample {

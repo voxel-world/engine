@@ -5,7 +5,7 @@ import vw.core;
 import vw.gfx.window;
 import vw.world;
 import vw.game.worldgen;
-import vw.world_options;
+import vw.game.world_options;
 import vw.gfx;
 
 namespace vw::testbed {
@@ -16,7 +16,7 @@ testbed_app::testbed_app(
     const arg_reader& args,
     const scene_factory& make_scene,
     const camera_factory& make_camera,
-    world_options options,
+    game::world_options options,
     game::terrain_params params
 )
     : app{eng}

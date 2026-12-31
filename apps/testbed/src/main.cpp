@@ -4,7 +4,7 @@ import vw.core;
 import vw.gfx;
 import vw.world;
 import vw.game.worldgen;
-import vw.world_options;
+import vw.game.world_options;
 import vw.testbed;
 
 using namespace vw;
@@ -80,14 +80,14 @@ auto main(
     const auto wanted_scene = args.text("--scene").value_or("terrain");
     const bool probe        = args.flag("--map-probe");
     const bool lab          = wanted_scene == "terrain-lab";
-    world_options defaults;
+    game::world_options defaults;
     if (!lab) {
         defaults.settings.region_radius.reset();
     }
     if (lab || args.flag("--prototype")) {
         defaults.file = std::filesystem::path{VW_TESTBED_ASSET_ROOT} / "data" / "world_gen.json";
     }
-    auto options = world_options_from(
+    auto options = game::world_options_from(
         std::span{argv, static_cast<std::size_t>(argc)}.subspan(1), std::move(defaults)
     );
     if (!options) {

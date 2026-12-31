@@ -3,7 +3,7 @@ target_sources(vw_atlas
     PUBLIC FILE_SET CXX_MODULES BASE_DIRS src FILES src/map.cppm
     PRIVATE src/map.cpp src/render.cpp src/options.cpp
 )
-target_link_libraries(vw_atlas PUBLIC vw_game_worldgen vw_gfx_image vw_world_options)
+target_link_libraries(vw_atlas PUBLIC vw_game_worldgen vw_gfx_image)
 target_compile_definitions(vw_atlas PRIVATE VW_ATLAS_SETTINGS="${CMAKE_SOURCE_DIR}/assets/data/world_gen.json")
 target_compile_features(vw_atlas PUBLIC cxx_std_23)
 vw_use_std_module(vw_atlas)

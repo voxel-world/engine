@@ -6,7 +6,7 @@ import vw.core;
 import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
-import vw.world_options;
+import vw.game.world_options;
 import vw.game;
 import vw.gfx.window;
 import vw.gfx;
@@ -175,7 +175,7 @@ auto add_arena_fixtures(
 }
 
 auto setup_world_grid(
-    ecs::world& world, task_executor& executor, const world_options& options
+    ecs::world& world, task_executor& executor, const game::world_options& options
 ) -> world_setup_result {
     constexpr log::log_category lc{"arena"};
 

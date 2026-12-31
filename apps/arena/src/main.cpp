@@ -4,7 +4,7 @@ import vw.core;
 import vw.gfx;
 import vw.world;
 import vw.game.worldgen;
-import vw.world_options;
+import vw.game.world_options;
 import vw.arena;
 
 namespace {
@@ -160,7 +160,7 @@ auto main(
     try {
         vw::log::add_file_sink("arena.log");
         const std::span<char*> arguments{argv, static_cast<std::size_t>(argc)};
-        const auto options = vw::world_options_from(arguments.subspan(1));
+        const auto options = vw::game::world_options_from(arguments.subspan(1));
         if (!options) {
             vw::log::error("{}", options.error());
             return 1;

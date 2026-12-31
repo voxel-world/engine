@@ -7,7 +7,7 @@ import vw.gfx.window;
 import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
-import vw.world_options;
+import vw.game.world_options;
 import vw.game;
 import vw.game.client;
 import vw.gfx;
@@ -96,7 +96,7 @@ arena_app::arena_app(
     gfx::engine& eng,
     task_executor& executor,
     std::optional<arena_shot> shot,
-    const world_options& options,
+    const game::world_options& options,
     bool* dungeon_passed
 )
     : app{eng}
