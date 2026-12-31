@@ -37,6 +37,28 @@ auto floor_div(
     return a >= 0 ? a / b : ((a - b) + 1) / b;
 }
 
+auto crowded(
+    vec2i cell, const auto& candidate, const auto& candidate_at
+) -> bool {
+    for (int32 dz = -1; dz <= 1; ++dz) {
+        for (int32 dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dz == 0) {
+                continue;
+            }
+            const auto& other = candidate_at(cell.x + dx, cell.y + dz);
+            if (!other || other->id < candidate.id) {
+                continue;
+            }
+            const auto ox = static_cast<float32>(other->root.x - candidate.root.x);
+            const auto oz = static_cast<float32>(other->root.z - candidate.root.z);
+            if (((ox * ox) + (oz * oz)) < trunk_gap_voxels * trunk_gap_voxels) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 flora::flora(
@@ -50,7 +72,7 @@ auto flora::plant_candidate_(
 ) const -> std::optional<plant_candidate> {
     constexpr int32 side = plant_cell_voxels;
 
-    const uint64 h = placement_hash(relief_->params().seed, cell, 0x7265736964ULL);
+    const uint64 h = placement_hash(relief_->settings().seed, cell, 0x7265736964ULL);
     const int32 x  = (cell.x * side) + static_cast<int32>(h % side);
     const int32 z  = (cell.y * side) + static_cast<int32>((h >> 8U) % side);
 
@@ -92,10 +114,24 @@ auto flora::plant_candidate_(
 
     return plant_candidate{
         .root  = {x, shape.surface + 1, z},
-        .id    = (placement_hash(relief_->params().seed, cell, 0x74726565ULL) | 1U),
+        .id    = (placement_hash(relief_->settings().seed, cell, 0x74726565ULL) | 1U),
         .biome = shape.biome,
         .turns = static_cast<uint8>((h >> 48U) & 3U),
     };
+}
+
+auto flora::tree_root(
+    vec2i cell, ground_patches cleared
+) const -> std::optional<vec3i> {
+    if (!relief_->params().plants) {
+        return std::nullopt;
+    }
+    const auto candidate    = plant_candidate_(cell, cleared);
+    const auto candidate_at = [&](int32 x, int32 z) { return plant_candidate_({x, z}, cleared); };
+    if (!candidate || crowded(cell, *candidate, candidate_at)) {
+        return std::nullopt;
+    }
+    return candidate->root;
 }
 
 auto flora::grow_plant_(
@@ -192,22 +228,7 @@ auto flora::plants_near(
                 continue;
             }
 
-            bool crowded = false;
-            for (int32 dz = -1; dz <= 1 && !crowded; ++dz) {
-                for (int32 dx = -1; dx <= 1 && !crowded; ++dx) {
-                    if (dx == 0 && dz == 0) {
-                        continue;
-                    }
-                    const auto& other = candidate_at(gx + dx, gz + dz);
-                    if (!other || other->id < candidate->id) {
-                        continue;
-                    }
-                    const auto ox = static_cast<float32>(other->root.x - candidate->root.x);
-                    const auto oz = static_cast<float32>(other->root.z - candidate->root.z);
-                    crowded       = ((ox * ox) + (oz * oz)) < trunk_gap_voxels * trunk_gap_voxels;
-                }
-            }
-            if (crowded) {
+            if (crowded({gx, gz}, *candidate, candidate_at)) {
                 continue;
             }
 

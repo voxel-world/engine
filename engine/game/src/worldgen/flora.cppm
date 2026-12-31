@@ -25,6 +25,8 @@ class flora {
 public:
     explicit flora(std::shared_ptr<const relief_noise> relief);
 
+    [[nodiscard]] auto tree_root(vec2i cell, ground_patches cleared) const -> std::optional<vec3i>;
+
     [[nodiscard]] auto plants_near(int32 cx, int32 cz, ground_patches cleared) const
         -> std::vector<placed_plant>;
 

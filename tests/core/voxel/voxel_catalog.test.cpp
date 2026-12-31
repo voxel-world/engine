@@ -290,6 +290,38 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "terrain materials append to the existing catalog without changing its old ids",
+    "[voxels][material]"
+) {
+    const material_catalog table;
+    constexpr std::array names{
+        "inert",
+        "wood",
+        "leaves",
+        "glow",
+        "lamp",
+        "fire",
+        "lava",
+        "grass",
+        "dirt",
+        "stone",
+        "sand",
+        "sandstone",
+        "peat",
+        "clay",
+        "dry_grass",
+        "gravel",
+        "snow",
+        "ice"
+    };
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        CHECK(table.find(names[i]) == material_id{static_cast<uint8>(i)});
+    }
+    CHECK(can_read({1, 0}, material_catalog_version));
+    CHECK_FALSE(can_read(material_catalog_version, {1, 0}));
+}
+
+TEST_CASE(
     "the three glowing materials differ in light range and glow", "[voxels][material]"
 ) {
     const material_catalog table;

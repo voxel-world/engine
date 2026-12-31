@@ -1,5 +1,6 @@
 export module vw.game.worldgen:relief;
 import :params;
+import :world_settings;
 import :biomes;
 import :noise;
 import :regions;
@@ -27,7 +28,7 @@ struct column_shape {
 
 class relief_noise {
 public:
-    explicit relief_noise(terrain_params p);
+    explicit relief_noise(terrain_params p, world_settings settings = {});
 
     [[nodiscard]] auto surface_height_at(int32 wx, int32 wz) const -> std::optional<int32>;
     [[nodiscard]] auto biome_at(int32 wx, int32 wz) const -> const terrain_biome&;
@@ -53,6 +54,10 @@ public:
         return params_;
     }
 
+    [[nodiscard]] auto settings() const -> const world_settings& {
+        return settings_;
+    }
+
     [[nodiscard]] auto biomes() const -> std::span<const terrain_biome> {
         return biomes_;
     }
@@ -73,6 +78,7 @@ private:
     [[nodiscard]] auto relief_at(float64 x, float64 z) const -> relief_sample;
 
     terrain_params params_;
+    world_settings settings_;
     std::vector<terrain_biome> biomes_;
     perlin_noise noise_;
     region_layout regions_;

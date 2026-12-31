@@ -36,6 +36,7 @@ cmake -S . -B build/ci-headless -G Ninja -DCMAKE_BUILD_TYPE=Release -DVW_BUILD_G
 | `core_tests`, `core_task_tests`, `core_data_tests`, `content_tests`, `net_tests`, `physics_tests`, `ecs_tests`, `world_tests`, `game_tests` | Catch2 test executables. |
 | `window_tests`, `ui_tests`, `gfx_tests`, `game_client_tests` | Клиентские проверки; targets существуют только при `VW_BUILD_GFX=ON`. |
 | `vw_compile_shaders` | Компиляция GLSL через glslc. |
+| `atlas`, `atlas_tests` | Карта мира при `VW_BUILD_APPS=ON`, тесты при включённых приложениях и тестах. Для PNG достаточно `vw_gfx_image` и CPU. |
 | `sculptor`, `arena`, `testbed` | Приложения графической конфигурации. |
 | `view_bench`, `physics_bench` | Общие диагностические CPU-стенды; timing снимай в Release. |
 | `particle_bench` | CPU-стенд декоративных частиц; требует графической конфигурации. |
@@ -54,7 +55,7 @@ CTest regex выбирает cases, а не эти targets. Для сложно�
 `VW_BUILD_GFX`, `VW_BUILD_NET`, `VW_BUILD_GAME`, `VW_BUILD_GAME_CLIENT`,
 `VW_BUILD_APPS`, `VW_BUILD_TESTS` управляют составом. Сетевой модуль не
 реэкспортируется из vw.core. Клиент игры требует включённых game и gfx.
-При GFX=OFF графические приложения пропускаются даже при APPS=ON. `VW_WARNINGS_AS_ERRORS` включает строгие warnings.
+При GFX=OFF и APPS=ON собирается Atlas без окна. При включённых приложениях или графике vcpkg-фича image добавляет stb. `VW_WARNINGS_AS_ERRORS` включает строгие warnings.
 `VW_AVX2` задаёт согласованные ISA flags до std module; разные `/arch` несовместимы.
 `VW_SCULPTOR_MCP` требует сетевого компонента и управляет включением реализации MCP, `--mcp` — запуском сервера.
 `VW_LOG_MIN_LEVEL` задаёт compiled logging. Фаззеры включаются отдельно.

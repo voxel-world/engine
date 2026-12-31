@@ -7,6 +7,7 @@ import vw.gfx.window;
 import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
+import vw.world_options;
 import vw.gfx;
 import vw.testbed.creative;
 
@@ -26,7 +27,9 @@ public:
         task_executor& executor,
         const arg_reader& args,
         const scene_factory& make_scene,
-        const camera_factory& make_camera
+        const camera_factory& make_camera,
+        world_options options,
+        game::terrain_params params
     );
     ~testbed_app() override;
 
@@ -65,6 +68,12 @@ public:
     [[nodiscard]] auto terrain_params() const -> const game::terrain_params& {
         return generator_params_;
     }
+
+    [[nodiscard]] auto world_config() const -> const world_options& {
+        return options_;
+    }
+
+    [[nodiscard]] auto probe_map() const -> std::expected<bool, std::string>;
 
     auto rebuild_terrain(game::terrain_params params) -> void;
 
@@ -108,7 +117,7 @@ public:
     }
 
 private:
-    auto setup_world_grid() -> void;
+    auto setup_world_grid(game::terrain_params params) -> void;
     auto install_terrain_(game::terrain_params params) -> void;
     [[nodiscard]] auto open_store_() -> std::shared_ptr<::vw::content::world_store>;
     auto dig_pit_() -> void;
@@ -148,6 +157,7 @@ private:
     std::unique_ptr<gfx::free_camera_controller> camera_controller_;
     ecs::world_grid* world_grid_ = nullptr;
     ecs::entity viewer_          = ecs::invalid_entity;
+    world_options options_;
     game::terrain_params generator_params_;
     std::unique_ptr<const game::overworld_tile_builder> reference_terrain_;
     std::shared_ptr<::vw::content::world_store> store_;
@@ -177,7 +187,6 @@ private:
     gfx::quality_tier quality_ = gfx::default_quality;
     uint32 view_distance_      = ecs::default_view_distance;
     ecs::residency_shells shells_{};
-    bool islands_         = false;
     bool landmarks_       = false;
     float32 lod_distance_ = gfx::lod_base_chunks_behind_fog(ecs::default_view_distance);
     int32 lod_level_      = -1;

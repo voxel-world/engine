@@ -8,45 +8,29 @@ import std;
 import vw.core;
 import vw.world;
 import vw.game.worldgen;
+import vw.world_options;
 import vw.gfx;
 
 namespace vw::testbed {
 
-namespace {
-
-constexpr std::string_view asset_root = VW_TESTBED_ASSET_ROOT;
-
-auto settings_file(
-    const arg_reader& args
-) -> std::filesystem::path {
-    if (const auto given = args.text("--settings")) {
-        return std::filesystem::path{*given};
-    }
-    return std::filesystem::path{asset_root} / "data" / "world_gen.json";
-}
-
-auto lab_base() -> game::terrain_params {
-    return game::terrain_params{};
-}
-
-}  // namespace
-
 terrain_lab_scene::terrain_lab_scene(
-    testbed_app& stand, const arg_reader& args
+    testbed_app& stand, const arg_reader&
 )
-    : scene{stand}, file_{settings_file(args)} {
-    reload_();
-}
+    : scene{stand}
+    , file_{stand.world_config().file}
+    , params_{stand.terrain_params()}
+    , status_{std::format("loaded {}", file_.generic_string())} {}
 
 auto terrain_lab_scene::reload_() -> void {
-    auto loaded = game::load_terrain_settings(file_, stand().world().catalog(), lab_base());
+    auto loaded = game::load_terrain_settings(
+        file_, stand().world().catalog(), stand().world_config().base()
+    );
     if (!loaded) {
         status_ = loaded.error();
-        params_ = lab_base();
-    } else {
-        status_ = std::format("loaded {}", file_.generic_string());
-        params_ = std::move(*loaded);
+        return;
     }
+    status_ = std::format("loaded {}", file_.generic_string());
+    params_ = std::move(*loaded);
     rebuild_();
 }
 
@@ -92,11 +76,7 @@ auto terrain_lab_scene::voxel_combo_(
 auto terrain_lab_scene::world_ui_() -> bool {
     bool changed = false;
 
-    int32 seed = static_cast<int32>(params_.seed);
-    if (ImGui::InputInt("seed", &seed)) {
-        params_.seed = static_cast<uint32>(seed);
-        changed      = true;
-    }
+    ImGui::Text("seed %u", stand().world_config().settings.seed);
 
     for (std::size_t at = 0; at < game::terrain_flag_count(); ++at) {
         const std::string label{game::terrain_flag_key(at)};
@@ -143,12 +123,7 @@ auto terrain_lab_scene::biome_ui_(
     });
 
     if (ImGui::Button("back to the code values")) {
-        biome = std::visit(
-            [](const auto& tuned) -> game::terrain_biome {
-                return std::remove_cvref_t<decltype(tuned)>{};
-            },
-            biome
-        );
+        biome   = game::stock_biome(biome);
         changed = true;
     }
     return changed;

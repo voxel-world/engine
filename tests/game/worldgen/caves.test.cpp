@@ -34,11 +34,8 @@ auto in_parallel(
 
 auto open_land(
     uint32 seed
-) -> terrain_params {
-    terrain_params params{};
-    params.seed   = seed;
-    params.island = false;
-    return params;
+) -> world_settings {
+    return {.seed = seed, .region_radius = std::nullopt};
 }
 
 auto networks_of(
@@ -81,14 +78,15 @@ public:
                 if (!inside_chunk_(held)) {
                     continue;
                 }
-                const auto view = chunk.voxels.read();
+                const auto view  = chunk.voxels.read();
                 const vec3i base = held * side;
                 for (int32 y = 0; y < side; ++y) {
                     for (int32 z = 0; z < side; ++z) {
                         uint8* row = solid_.data() + index_(base + vec3i{0, y, z});
                         for (int32 x = 0; x < side; ++x) {
                             const voxel here = view.voxel_at({x, y, z});
-                            row[x] = here.is_empty() || here.material == material_ids::leaves ? 0 : 1;
+                            row[x] =
+                                here.is_empty() || here.material == material_ids::leaves ? 0 : 1;
                         }
                     }
                 }
@@ -173,7 +171,8 @@ private:
 
     auto measure_headroom_() -> void {
         headroom_.assign(solid_.size(), 0);
-        const std::size_t layer = static_cast<std::size_t>(size_.x) * static_cast<std::size_t>(size_.z);
+        const std::size_t layer =
+            static_cast<std::size_t>(size_.x) * static_cast<std::size_t>(size_.z);
         for (std::size_t at = solid_.size(); at-- > 0;) {
             if (solid_[at] != 0) {
                 continue;
@@ -346,7 +345,7 @@ TEST_CASE(
 ) {
     std::size_t checked = 0;
     for (const uint32 seed : {42U}) {
-        testing::planned_terrain terrain{open_land(seed)};
+        testing::planned_terrain terrain{terrain_params{}, open_land(seed)};
         for (const vec2i cell : {vec2i{0, 0}, vec2i{2, -1}}) {
             const auto region = terrain.region(region_registry::id_of(cell));
             for (const auto& network : networks_of(*region->plan)) {
@@ -362,7 +361,7 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "a home island has caves too and they keep away from its edge", "[world][caves]"
+    "a single region has caves too and they keep away from its edge", "[world][caves]"
 ) {
     testing::planned_terrain terrain{terrain_params{}};
     const auto region   = terrain.region(region_registry::id_of({0, 0}));
@@ -381,8 +380,8 @@ TEST_CASE(
 TEST_CASE(
     "a cave stays inside its region, under a roof and above the dungeon floor", "[world][caves]"
 ) {
-    const auto params = open_land(42);
-    testing::planned_terrain terrain{params};
+    const terrain_params params{};
+    testing::planned_terrain terrain{params, open_land(42)};
     const auto id     = region_registry::id_of({1, 1});
     const auto region = terrain.region(id);
     REQUIRE_FALSE(region->plan->objects.empty());
@@ -409,8 +408,8 @@ TEST_CASE(
     "a region plan with caves is the same every time and survives packing", "[world][caves]"
 ) {
     const auto id = region_registry::id_of({-1, 2});
-    testing::planned_terrain first{open_land(9)};
-    testing::planned_terrain second{open_land(9)};
+    testing::planned_terrain first{terrain_params{}, open_land(9)};
+    testing::planned_terrain second{terrain_params{}, open_land(9)};
     const auto plan = first.region(id)->plan;
     REQUIRE(*plan == *second.region(id)->plan);
     REQUIRE_FALSE(plan->objects.empty());
@@ -429,9 +428,37 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "cave plans protect existing structures and skip patches of rejected mouths", "[world][caves]"
+) {
+    const relief_noise relief{terrain_params{}, open_land(42)};
+    const cave_planner planner{relief};
+    content::region_plan plain{.region = region_registry::id_of({0, 0})};
+    planner.plan(plain);
+    REQUIRE_FALSE(plain.objects.empty());
+    const auto protected_box = plain.objects.front().bounds;
+    content::region_plan built{.region = plain.region};
+    built.objects.push_back({.kind = "test.building", .bounds = protected_box});
+    planner.plan(built);
+    REQUIRE_FALSE(built.objects.empty());
+    REQUIRE(built.objects.front().kind == "test.building");
+    built.objects.erase(built.objects.begin());
+    const auto survivors = networks_of(built);
+    REQUIRE(survivors.size() < plain.objects.size());
+    std::size_t mouths = 0;
+    for (const auto& network : survivors) {
+        const auto bounds = network.bounds();
+        REQUIRE_FALSE(protected_box.meets(bounds.low - vec3i{8}, bounds.high + vec3i{8}));
+        mouths += static_cast<std::size_t>(
+            std::ranges::count(network.passages, cave_passage::open_sky, &cave_passage::from)
+        );
+    }
+    REQUIRE(built.ground.size() == mouths);
+}
+
+TEST_CASE(
     "the rock outside caves and the surface is never a chunk of its own", "[world][caves]"
 ) {
-    testing::planned_terrain terrain{open_land(42)};
+    testing::planned_terrain terrain{terrain_params{}, open_land(42)};
     const auto region  = terrain.region(region_registry::id_of({0, 0}));
     std::size_t hidden = 0;
     for (int32 cz = 0; cz < 4; ++cz) {
@@ -464,7 +491,7 @@ TEST_CASE(
     "how long a region plan takes and what it holds", "[.][measure][caves]"
 ) {
     for (const vec2i cell : {vec2i{0, 0}, vec2i{1, 0}, vec2i{-2, 3}, vec2i{5, 5}}) {
-        testing::planned_terrain terrain{open_land(42)};
+        testing::planned_terrain terrain{terrain_params{}, open_land(42)};
         const auto started = std::chrono::steady_clock::now();
         const auto region  = terrain.region(region_registry::id_of(cell));
         const float64 ms =

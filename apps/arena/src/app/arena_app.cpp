@@ -6,6 +6,8 @@ import vw.core;
 import vw.gfx.window;
 import vw.world.content;
 import vw.world;
+import vw.game.worldgen;
+import vw.world_options;
 import vw.game;
 import vw.game.client;
 import vw.gfx;
@@ -17,10 +19,85 @@ namespace {
 constexpr float32 day_length_seconds = 300.0f;
 constexpr uint64 arena_seed          = 0x5EED0A2E4AULL;
 
+auto standing_point(
+    vec3i cell, int32 units_per_voxel
+) -> vec3f {
+    const auto unit = static_cast<float32>(units_per_voxel);
+    return {
+        (static_cast<float32>(cell.x) + 0.5f) * unit,
+        static_cast<float32>(cell.y) * unit,
+        (static_cast<float32>(cell.z) + 0.5f) * unit,
+    };
+}
+
+auto check_dungeon(
+    const ecs::world& world, ecs::entity player, const game::dungeon_layout& dungeon
+) -> bool {
+    const auto* grid = world.system<ecs::world_grid_system>().grid();
+    const auto* box  = ecs::body_box_of(world, player);
+    if (!grid || !box) {
+        log::error("dungeon check requires a loaded grid and a player collider");
+        return false;
+    }
+    const game::walker_shape walker{
+        .half_width = box->size.x * 0.5f,
+        .height     = box->size.y,
+        .leg_voxels = world.get<ecs::walker_gait_component>(player).gait.leg_voxels,
+    };
+    const auto feet = [&](vec3i cell) {
+        return standing_point(cell, grid->world_units_per_voxel());
+    };
+    std::vector<vec3f> stops{
+        world.get<ecs::transform_component>(player).get_position(), feet(dungeon.entrance)
+    };
+    for (const auto& room : dungeon.rooms) {
+        if (room.kind == game::room_kind::landing || room.kind == game::room_kind::junction) {
+            const auto& bounds = room.bounds;
+            stops.push_back(feet(
+                {std::midpoint(bounds.low.x, bounds.high.x),
+                 bounds.low.y,
+                 std::midpoint(bounds.low.z, bounds.high.z)}
+            ));
+        }
+    }
+    stops.push_back(feet(dungeon.heart));
+    game::path_search search;
+    std::vector<vec3f> path;
+    for (const std::string_view direction : {"to heart", "back to spawn"}) {
+        std::size_t steps = 0;
+        for (std::size_t index = 1; index < stops.size(); ++index) {
+            if (search.find(*grid, walker, stops[index - 1], stops[index], path) !=
+                game::path_outcome::reached) {
+                log::error(
+                    "dungeon route {} failed at segment {}/{} after {} nodes",
+                    direction,
+                    index,
+                    stops.size() - 1,
+                    search.get_last_expanded()
+                );
+                return false;
+            }
+            steps += path.size();
+        }
+        log::info(
+            "dungeon route {} reached in {} steps across {} segments",
+            direction,
+            steps,
+            stops.size() - 1
+        );
+        std::ranges::reverse(stops);
+    }
+    return true;
+}
+
 }  // namespace
 
 arena_app::arena_app(
-    gfx::engine& eng, task_executor& executor, std::optional<arena_shot> shot
+    gfx::engine& eng,
+    task_executor& executor,
+    std::optional<arena_shot> shot,
+    const world_options& options,
+    bool* dungeon_passed
 )
     : app{eng}
     , executor_{&executor}
@@ -28,13 +105,14 @@ arena_app::arena_app(
           eng.get_world().system<vw::ecs::model_system>().store(), eng.get_catalog(), "assets"
       )
     , assets_(parser_, model_library_)
+    , dungeon_passed_{dungeon_passed}
     , shot_{std::move(shot)} {
     if (auto layers = ecs::layer_table::load("assets/data/layers.json")) {
         eng.get_world().resource<ecs::layer_table>() = std::move(*layers);
     } else {
         log::warn("the layer table is refused: {}", layers.error());
     }
-    get_engine().get_debug_tool().set_visible(true);
+    get_engine().get_debug_tool().set_visible(!(options.settings.prototype && shot_));
     load_interface_();
     day_night_.set_day_length_seconds(day_length_seconds);
     if (shot_) {
@@ -78,6 +156,13 @@ arena_app::arena_app(
     log::info("the arena rolls its dice from seed {:#x}", arena_seed);
 
     load_input_bindings_();
+    if (options.settings.prototype) {
+        auto& mapper = world.system<client::local_control_system>().mapper();
+        mapper       = client::input_mapper{
+            mapper.bindings(),
+                  {.initial_look_yaw_degrees = 0.0F, .initial_look_pitch_degrees = -8.0F}
+        };
+    }
     forward_input_();
     set_mouse_captured_(true);
     screen_hooks_ = {
@@ -126,16 +211,35 @@ arena_app::arena_app(
          [this] { return skeletons_think_; }},
     };
 
-    const auto result = setup_world_grid(get_engine().get_world(), *executor_);
-    generator_params_ = result.generator_params;
-    register_fixture_kinds_();
-
-    ground_.emplace(world, vec2i{0, 0});
-    const vec2f post = ground_->player_post();
+    auto result       = setup_world_grid(world, *executor_, options);
+    generator_params_ = std::move(result.generator_params);
+    dungeon_          = std::move(result.dungeon);
+    if (dungeon_) {
+        const vec3i at   = dungeon_->entrance - vec3i{0, 0, 3};
+        const vec3f post = standing_point(at, generator_params_.world_units_per_voxel);
+        player_post_     = {post.x, post.z};
+        log::info(
+            "home dungeon spawn ({}, {}, {}), heart ({}, {}, {})",
+            at.x,
+            at.y,
+            at.z,
+            dungeon_->heart.x,
+            dungeon_->heart.y,
+            dungeon_->heart.z
+        );
+        std::erase_if(debug_keys_, [](const debug_key& binding) {
+            return binding.key == plat::keyboard::keys::F6 ||
+                binding.key == plat::keyboard::keys::F9;
+        });
+    } else {
+        register_fixture_kinds_();
+        ground_.emplace(world, vec2i{0, 0});
+        player_post_ = ground_->player_post();
+    }
 
     session_.emplace(
         world,
-        world.system<game::fighter_system>().spawn_at({}, post),
+        world.system<game::fighter_system>().spawn_at({}, player_post_, dungeon_ ? 1.0F : 0.0F),
         client::third_person_camera_params{
             .arm_length            = 80.0f,
             .arm_length_min        = 10.0f,
@@ -335,12 +439,7 @@ constexpr std::array<prop_spot, 2> prop_spots{{
 auto fixture_position(
     const ecs::fixture_spawn& spawn
 ) -> vec3f {
-    const auto unit = static_cast<float32>(spawn.world_units_per_voxel);
-    return {
-        (static_cast<float32>(spawn.cell.x) + 0.5f) * unit,
-        static_cast<float32>(spawn.cell.y) * unit,
-        (static_cast<float32>(spawn.cell.z) + 0.5f) * unit,
-    };
+    return standing_point(spawn.cell, spawn.world_units_per_voxel);
 }
 
 auto ally_class(
@@ -578,12 +677,14 @@ auto arena_app::update(
     auto& world = get_engine().get_world();
 
     day_night_.tick(delta_time, get_engine().get_renderer());
-    ground_->build_some();
-    if (ground_->is_built() && !ground_staffed_) {
-        staff_ground_();
-    }
-    if (ground_->is_built() && !props_placed_) {
-        place_props_();
+    if (ground_) {
+        ground_->build_some();
+        if (ground_->is_built() && !ground_staffed_) {
+            staff_ground_();
+        }
+        if (ground_->is_built() && !props_placed_) {
+            place_props_();
+        }
     }
 
     if (session_->is_placed()) {
@@ -591,6 +692,13 @@ auto arena_app::update(
         const auto& shown = session_->shown_pose();
         get_engine().get_camera().set_position(shown.position);
         get_engine().get_camera().set_rotation(shown.pitch_degrees, shown.yaw_degrees);
+        if (dungeon_passed_ && dungeon_ && world.system<ecs::world_grid_system>().light_settled()) {
+            *dungeon_passed_ = check_dungeon(world, session_->body(), *dungeon_);
+            dungeon_passed_  = nullptr;
+            if (!shot_) {
+                get_engine().shutdown();
+            }
+        }
     }
     if (shot_) {
         aim_shot_();
@@ -607,7 +715,7 @@ auto arena_app::update(
         revive_allies_();
     }
     was_dead_ = dead;
-    if (!started_ && world.has<game::class_component>(session_->body())) {
+    if (ground_ && !started_ && world.has<game::class_component>(session_->body())) {
         start_ground_();
     }
 
@@ -734,6 +842,9 @@ auto arena_app::draw_screens_() -> void {
 auto arena_app::render(
     float
 ) -> void {
+    if (dungeon_ && shot_) {
+        return;
+    }
     auto& world = get_engine().get_world();
 
     if (show_colliders_) {
@@ -786,7 +897,9 @@ auto arena_app::render(
 
     draw_interface_();
 
-    render_debug_hud(get_engine(), debug_keys_, mouse_captured_, ground_->built_share());
+    render_debug_hud(
+        get_engine(), debug_keys_, mouse_captured_, ground_ ? ground_->built_share() : 1.0F
+    );
 }
 
 auto arena_app::load_assets() -> game::item_catalog {
@@ -1019,13 +1132,13 @@ auto arena_app::toggle_brains_() -> void {
 
 auto arena_app::aim_shot_() -> void {
     const auto* grid = get_engine().get_world().system<ecs::world_grid_system>().grid();
-    if (grid == nullptr || !ground_) {
+    if (grid == nullptr) {
         return;
     }
 
     const shot_pose& pose = shot_->pose;
     const auto unit       = static_cast<float32>(grid->world_units_per_voxel());
-    const vec2f post      = ground_->player_post();
+    const vec2f post      = player_post_;
     const vec2f eye{
         post.x + (pose.from_post_voxels.x * unit), post.y + (pose.from_post_voxels.y * unit)
     };
@@ -1051,7 +1164,8 @@ auto arena_app::tick_shot_() -> void {
     const auto backlog = renderer.get_mesh_backlog();
     const bool meshing =
         !backlog.waiting.empty() || !backlog.meshing.empty() || !backlog.writing.empty();
-    if (!model_memory_scene_ready() || renderer.has_pending_meshes() || meshing ||
+    const bool ready = dungeon_ ? session_->is_placed() : model_memory_scene_ready();
+    if (!ready || renderer.has_pending_meshes() || meshing ||
         !get_engine().get_world().system<ecs::world_grid_system>().light_settled()) {
         shot_frames_ = 0;
         return;

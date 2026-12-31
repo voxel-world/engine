@@ -17,7 +17,7 @@ target_compile_definitions(vw_core PRIVATE
 )
 add_subdirectory(world)
 
-if(VW_BUILD_GFX)
+if(VW_BUILD_GFX OR VW_BUILD_APPS)
     add_subdirectory(gfx)
 endif()
 

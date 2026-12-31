@@ -1,5 +1,6 @@
 export module vw.game.worldgen:overworld;
 import :params;
+import :world_settings;
 import :relief;
 import :caves;
 
@@ -32,6 +33,8 @@ public:
 
     [[nodiscard]] auto plan(::vw::content::region_id region) const
         -> ::vw::content::region_plan override;
+    [[nodiscard]] auto plan_with_stats(::vw::content::region_id region, uint32& rejected) const
+        -> ::vw::content::region_plan;
 
 private:
     std::shared_ptr<const relief_noise> relief_;
@@ -39,6 +42,8 @@ private:
 
 [[nodiscard]] auto overworld_levels(std::shared_ptr<const relief_noise> relief)
     -> ecs::generation_levels;
-[[nodiscard]] auto overworld_levels(terrain_params params) -> ecs::generation_levels;
+[[nodiscard]] auto prototype_terrain() -> terrain_params;
+[[nodiscard]] auto overworld_levels(terrain_params params, world_settings settings = {})
+    -> ecs::generation_levels;
 
 }  // namespace vw::game

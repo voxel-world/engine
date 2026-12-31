@@ -340,6 +340,8 @@ vw_set_warnings(testbed_tests)
 catch_discover_tests(testbed_tests)
 
 add_executable(worldgen_tests
+    game/worldgen/biomes.test.cpp
+    game/worldgen/structures.test.cpp
     game/worldgen/caves.test.cpp
     game/worldgen/cover.test.cpp
     game/worldgen/regions.test.cpp
@@ -497,6 +499,14 @@ if(VW_BUILD_GFX)
     vw_use_std_module(gfx_tests)
 
     catch_discover_tests(gfx_tests)
+endif()
+
+if(TARGET vw_atlas)
+    add_executable(atlas_tests atlas/map.test.cpp)
+    target_link_libraries(atlas_tests PRIVATE vw_atlas Catch2::Catch2WithMain)
+    target_compile_features(atlas_tests PRIVATE cxx_std_23)
+    vw_use_std_module(atlas_tests)
+    catch_discover_tests(atlas_tests)
 endif()
 
 add_executable(view_bench ecs/view_bench.cpp)

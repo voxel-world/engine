@@ -1,0 +1,131 @@
+import std;
+import vw.core;
+import vw.game.worldgen;
+import vw.world_options;
+import vw.atlas;
+#ifdef VW_ATLAS_WINDOW
+import vw.atlas.window;
+#endif
+
+namespace {
+
+using namespace vw;
+
+auto snapshot(
+    const atlas::options& args
+) -> std::expected<void, std::string> {
+    auto params = atlas::read_settings(args.world);
+    if (!params)
+        return std::unexpected(params.error());
+    auto view = atlas::fit_request(args, *params);
+    if (!view)
+        return std::unexpected(view.error());
+
+    task_executor executor;
+    const auto start = std::chrono::steady_clock::now();
+    auto map         = atlas::build_map(executor, *view, std::move(*params), args.world.settings);
+    if (!map)
+        return std::unexpected(map.error());
+    const auto image = atlas::render_map(*map);
+    const auto elapsed =
+        std::chrono::duration<float64, std::milli>(std::chrono::steady_clock::now() - start)
+            .count();
+    if (const auto saved = atlas::save_map(args.png, image); !saved)
+        return saved;
+    std::println(
+        "seed={} size={}x{} scale={} pixels={}x{} build_ms={:.3f} png={}",
+        args.world.settings.seed,
+        view->size.x,
+        view->size.y,
+        view->scale,
+        image.width,
+        image.height,
+        elapsed,
+        args.png.string()
+    );
+    for (const auto point : args.probes) {
+        const auto value = atlas::sample_at(*map->relief, point, view->layer);
+        const auto biome = value.region == 0 ?
+            std::string_view{"void"} :
+            game::biome_name(map->relief->biomes()[value.biome]);
+        std::println(
+            "map-probe x={} z={} region={} biome={}", point.x, point.y, value.region, biome
+        );
+    }
+    if (view->statistics) {
+        const auto& stats = map->stats;
+        std::println(
+            "land_samples={} area_tiles={:.4f} overlaps_xz={} intersections_xyz={} rejected={}",
+            stats.land,
+            stats.area_tiles,
+            stats.overlaps,
+            stats.intersections,
+            stats.rejected
+        );
+        for (std::size_t i = 0; i < stats.biomes.size(); ++i)
+            std::println(
+                "biome={} samples={}", game::biome_name(map->relief->biomes()[i]), stats.biomes[i]
+            );
+        for (const auto& [kind, count] : stats.counts)
+            std::println(
+                "object={} count={} per_tile={:.4f}", kind, count, count / stats.area_tiles
+            );
+        for (const auto& obj : map->objects) {
+            if (const auto layout = game::unpack_dungeon(obj)) {
+                std::println(
+                    "dungeon entrance={},{},{} heart={},{},{} rooms={}",
+                    layout->entrance.x,
+                    layout->entrance.y,
+                    layout->entrance.z,
+                    layout->heart.x,
+                    layout->heart.y,
+                    layout->heart.z,
+                    layout->rooms.size()
+                );
+            }
+        }
+    }
+    return {};
+}
+
+auto run(
+    std::span<char*> arguments
+) -> std::expected<void, std::string> {
+    if (std::ranges::contains(arguments, std::string_view{"--help"})) {
+        std::println(
+            R"(atlas [--png=FILE] [--settings=FILE] [--seed=N] [--region-radius=all|N]
+      [--layer=regions|biomes|height|materials|vegetation]
+      [--overlays=structures,caves,grid,start] [--slice-y=Y]
+      [--center=X,Z] [--size=WIDTHxHEIGHT] [--scale=VOXELS_PER_PIXEL]
+      [--probe=X,Z ...] [--stats]
+Coordinates and extents are in voxels. Default radius 1. Use --region-radius=all for 64x64 tiles.)"
+        );
+        return {};
+    }
+    auto args = atlas::parse_options(arguments);
+    if (!args)
+        return std::unexpected(args.error());
+    if (!args->png.empty())
+        return snapshot(*args);
+#ifdef VW_ATLAS_WINDOW
+    return atlas::run_window(*args);
+#else
+    return std::unexpected("Headless Atlas requires --png=FILE");
+#endif
+}
+}  // namespace
+
+auto main(
+    int argc, char** argv
+) -> int {
+    try {
+        if (auto result = run({argv + 1, static_cast<std::size_t>(argc - 1)}); !result) {
+            std::println(std::cerr, "atlas: {}", result.error());
+            return 1;
+        }
+        return 0;
+    } catch (const std::exception& e) {
+        std::println(std::cerr, "atlas: {}", e.what());
+        return 1;
+    }
+}

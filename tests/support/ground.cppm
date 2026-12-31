@@ -28,7 +28,7 @@ struct terrain_ground {
 
 class planned_terrain {
 public:
-    explicit planned_terrain(game::terrain_params params);
+    explicit planned_terrain(game::terrain_params params, game::world_settings settings = {});
 
     [[nodiscard]] auto column(vec2i coord) -> ecs::terrain_column_draft;
     [[nodiscard]] auto region(content::region_id id) -> std::shared_ptr<const ecs::planned_region>;

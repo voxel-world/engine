@@ -1016,7 +1016,7 @@ auto cave_planner::plan(
     for (int32 gz = -rings; gz <= rings; ++gz) {
         for (int32 gx = -rings; gx <= rings; ++gx) {
             dice pick{
-                (static_cast<uint64>(relief_->params().seed) << 32U) ^
+                (static_cast<uint64>(relief_->settings().seed) << 32U) ^
                 (static_cast<uint64>(plan.region) << 16U) ^
                 static_cast<uint64>(((gz + rings) * ((2 * rings) + 1)) + gx + rings)
             };
@@ -1036,6 +1036,13 @@ auto cave_planner::plan(
             const ground_grid ground{*relief_, centre, plan.region};
             auto network = network_growth{*relief_, ground, centre, seed}.grow();
             if (!network) {
+                continue;
+            }
+            const auto bounds = network->bounds();
+            if (std::ranges::any_of(plan.objects, [&](const placed_object& other) {
+                    return other.kind != cave_object &&
+                        other.bounds.meets(bounds.low - vec3i{8}, bounds.high + vec3i{8});
+                })) {
                 continue;
             }
             for (const auto& passage : network->passages) {

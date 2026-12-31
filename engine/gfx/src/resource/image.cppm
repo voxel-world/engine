@@ -1,4 +1,4 @@
-export module vw.gfx:resource.image;
+export module vw.gfx.image;
 
 import std;
 

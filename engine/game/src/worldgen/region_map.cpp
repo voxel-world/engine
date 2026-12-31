@@ -48,8 +48,20 @@ auto region_map::site_of(
     };
 }
 
+auto region_map::cell_at(
+    float64 x, float64 z
+) const -> vec2i {
+    return nearest_(x, z, false).cell;
+}
+
 auto region_map::sample(
     float64 x, float64 z
+) const -> region_sample {
+    return nearest_(x, z, true);
+}
+
+auto region_map::nearest_(
+    float64 x, float64 z, bool measure_edge
 ) const -> region_sample {
     const float64 f  = params_.warp_frequency;
     const float64 wx = x + (warp_.fractal((x * f) + 11.0, (z * f) + 3.0, 3) * params_.warp_voxels);
@@ -60,53 +72,44 @@ auto region_map::sample(
         static_cast<int32>(std::lround(wz / params_.spacing_voxels)),
     };
 
-    constexpr int32 side  = (search_reach * 2) + 1;
-    constexpr int32 count = side * side;
-
-    std::array<vec2i, count> cells{};
-    std::array<std::pair<float64, float64>, count> sites{};
-
-    int32 nearest      = 0;
+    constexpr int32 side = (search_reach * 2) + 1;
+    region_sample nearest;
     float64 nearest_sq = std::numeric_limits<float64>::max();
-
-    for (int32 i = 0; i < count; ++i) {
-        cells[i] = around + vec2i{(i % side) - search_reach, (i / side) - search_reach};
-        sites[i] = site_of(cells[i]);
-
-        const float64 dx = wx - sites[i].first;
-        const float64 dz = wz - sites[i].second;
-        const float64 sq = (dx * dx) + (dz * dz);
+    for (int32 i = 0; i < side * side; ++i) {
+        const vec2i cell    = around + vec2i{(i % side) - search_reach, (i / side) - search_reach};
+        const auto [sx, sz] = site_of(cell);
+        const float64 dx    = wx - sx;
+        const float64 dz    = wz - sz;
+        const float64 sq    = (dx * dx) + (dz * dz);
         if (sq < nearest_sq) {
             nearest_sq = sq;
-            nearest    = i;
+            nearest    = {.cell = cell, .site_x = sx, .site_z = sz};
         }
     }
 
-    const auto [ax, az] = sites[nearest];
-
-    float64 edge = std::numeric_limits<float64>::max();
-    for (int32 i = 0; i < count; ++i) {
-        if (i == nearest) {
+    if (!measure_edge) {
+        return nearest;
+    }
+    nearest.edge_distance = std::numeric_limits<float64>::max();
+    for (int32 i = 0; i < side * side; ++i) {
+        const vec2i cell = around + vec2i{(i % side) - search_reach, (i / side) - search_reach};
+        if (cell == nearest.cell) {
             continue;
         }
-        const auto [bx, bz] = sites[i];
-        const float64 gap   = std::sqrt(((bx - ax) * (bx - ax)) + ((bz - az) * (bz - az)));
-        const float64 to_b  = ((wx - bx) * (wx - bx)) + ((wz - bz) * (wz - bz));
-        edge                = std::min(edge, (to_b - nearest_sq) / (2.0 * gap));
+        const auto [bx, bz]   = site_of(cell);
+        const float64 dx      = bx - nearest.site_x;
+        const float64 dz      = bz - nearest.site_z;
+        const float64 gap     = std::sqrt((dx * dx) + (dz * dz));
+        const float64 to_b    = ((wx - bx) * (wx - bx)) + ((wz - bz) * (wz - bz));
+        nearest.edge_distance = std::min(nearest.edge_distance, (to_b - nearest_sq) / (2.0 * gap));
     }
-
-    return region_sample{
-        .cell          = cells[nearest],
-        .site_x        = ax,
-        .site_z        = az,
-        .edge_distance = edge,
-    };
+    return nearest;
 }
 
 region_registry::region_registry(
-    region_rule rule
+    std::optional<int32> region_radius
 )
-    : rule_{rule} {}
+    : region_radius_{region_radius} {}
 
 auto region_registry::id_of(
     vec2i cell
@@ -134,13 +137,10 @@ auto region_registry::cell_of(
 auto region_registry::kind_of(
     vec2i cell
 ) const -> region_kind {
-    switch (rule_) {
-        case region_rule::seamless_land:
-            return region_kind::land;
-        case region_rule::home_island:
-            return region_map::is_home(cell) ? region_kind::island : region_kind::empty;
+    if (region_radius_ && std::max(std::abs(cell.x), std::abs(cell.y)) > *region_radius_) {
+        return region_kind::empty;
     }
-    return region_kind::empty;
+    return region_kind::land;
 }
 
 auto region_registry::describe(
@@ -161,39 +161,6 @@ auto field_index(
     return static_cast<std::size_t>((z * region_field::side) + x);
 }
 
-auto chamfer(
-    std::vector<float32>& distance
-) -> void {
-    constexpr int32 n          = region_field::side;
-    constexpr float32 step     = 1.0F;
-    constexpr float32 diagonal = 1.41421356F;
-    const auto relax           = [&](int32 x, int32 z, int32 dx, int32 dz, float32 cost) {
-        const int32 nx = x + dx;
-        const int32 nz = z + dz;
-        if (nx < 0 || nz < 0 || nx >= n || nz >= n) {
-            return;
-        }
-        auto& here = distance[field_index(x, z)];
-        here       = std::min(here, distance[field_index(nx, nz)] + cost);
-    };
-    for (int32 z = 0; z < n; ++z) {
-        for (int32 x = 0; x < n; ++x) {
-            relax(x, z, -1, 0, step);
-            relax(x, z, 0, -1, step);
-            relax(x, z, -1, -1, diagonal);
-            relax(x, z, 1, -1, diagonal);
-        }
-    }
-    for (int32 z = n - 1; z >= 0; --z) {
-        for (int32 x = n - 1; x >= 0; --x) {
-            relax(x, z, 1, 0, step);
-            relax(x, z, 0, 1, step);
-            relax(x, z, 1, 1, diagonal);
-            relax(x, z, -1, 1, diagonal);
-        }
-    }
-}
-
 }  // namespace
 
 auto region_field::region_at(
@@ -207,24 +174,6 @@ auto region_field::region_at(
     return ids[field_index(x, z)];
 }
 
-auto region_field::edge_distance(
-    float64 x, float64 z
-) const -> float64 {
-    const float64 cell = static_cast<float64>(region_cell_voxels);
-    const float64 fx   = (x / cell) - 0.5 - static_cast<float64>(first_cell.x);
-    const float64 fz   = (z / cell) - 0.5 - static_cast<float64>(first_cell.y);
-    const int32 x0     = std::clamp(static_cast<int32>(std::floor(fx)), 0, side - 2);
-    const int32 z0     = std::clamp(static_cast<int32>(std::floor(fz)), 0, side - 2);
-    const float64 tx   = std::clamp(fx - static_cast<float64>(x0), 0.0, 1.0);
-    const float64 tz   = std::clamp(fz - static_cast<float64>(z0), 0.0, 1.0);
-    const auto at      = [&](int32 dx, int32 dz) -> float64 {
-        return static_cast<float64>(signed_voxels[field_index(x0 + dx, z0 + dz)]);
-    };
-    const float64 low  = (at(0, 0) * (1.0 - tx)) + (at(1, 0) * tx);
-    const float64 high = (at(0, 1) * (1.0 - tx)) + (at(1, 1) * tx);
-    return (low * (1.0 - tz)) + (high * tz);
-}
-
 auto region_field::raster() const -> region_raster {
     region_raster inner;
     for (int32 z = 0; z < region_raster_side; ++z) {
@@ -236,13 +185,23 @@ auto region_field::raster() const -> region_raster {
 }
 
 region_layout::region_layout(
-    region_map::params map, region_rule rule
+    region_map::params map, std::optional<int32> region_radius
 )
-    : map_{map}, registry_{rule} {}
+    : map_{map}
+    , registry_{region_radius}
+    , reach_voxels_{
+          region_radius ?
+              (static_cast<float64>(*region_radius) + search_reach + 0.5) * map.spacing_voxels +
+                  2.0 * std::abs(map.warp_voxels) :
+              std::numeric_limits<float64>::max()
+      } {}
 
 auto region_layout::region_at(
     float64 x, float64 z
 ) const -> region_id {
+    if (std::max(std::abs(x), std::abs(z)) > reach_voxels_) {
+        return void_region;
+    }
     const vec2i column{
         ::vw::content::tile_floor_div(
             static_cast<int32>(std::floor(x)), ::vw::content::stored_chunk_side
@@ -254,7 +213,7 @@ auto region_layout::region_at(
     if (!::vw::content::inside_world_columns(column)) {
         return void_region;
     }
-    const vec2i cell = map_.sample(x, z).cell;
+    const vec2i cell = map_.cell_at(x, z);
     return registry_.kind_of(cell) == region_kind::empty ?
         void_region :
         region_registry::id_of(cell);
@@ -303,24 +262,6 @@ auto region_layout::field(
         }
     }
 
-    constexpr float32 far = static_cast<float32>(n * 2);
-    std::vector<float32> to_empty(all, far);
-    std::vector<float32> to_ground(all, far);
-    for (std::size_t i = 0; i < all; ++i) {
-        (field.ids[i] == void_region ? to_empty : to_ground)[i] = 0.0F;
-    }
-    chamfer(to_empty);
-    chamfer(to_ground);
-
-    const auto half = static_cast<float32>(region_cell_voxels) * 0.5F;
-    field.signed_voxels.resize(all);
-    for (std::size_t i = 0; i < all; ++i) {
-        const float32 voxels = field.ids[i] == void_region ?
-            -((to_ground[i] * static_cast<float32>(region_cell_voxels)) - half) :
-            (to_empty[i] * static_cast<float32>(region_cell_voxels)) - half;
-        field.signed_voxels[i] =
-            std::clamp(voxels, -region_field::reach_voxels, region_field::reach_voxels);
-    }
     return field;
 }
 

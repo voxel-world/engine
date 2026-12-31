@@ -1,7 +1,22 @@
+find_package(Stb REQUIRED)
+add_library(vw_gfx_image STATIC)
+target_sources(vw_gfx_image
+    PUBLIC FILE_SET CXX_MODULES BASE_DIRS src FILES src/resource/image.cppm
+    PRIVATE src/resource/image.cpp
+)
+target_link_libraries(vw_gfx_image PUBLIC vw_core)
+target_include_directories(vw_gfx_image SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
+target_compile_features(vw_gfx_image PUBLIC cxx_std_23)
+vw_use_std_module(vw_gfx_image)
+vw_set_warnings(vw_gfx_image)
+
+if(NOT VW_BUILD_GFX)
+    return()
+endif()
+
 find_package(Vulkan REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
-find_package(Stb REQUIRED)
 
 add_library(vw_gfx_window STATIC)
 
@@ -62,7 +77,6 @@ target_sources(vw_gfx
             src/resource/combined_buffer.cppm
             src/resource/motion_ledger.cppm
             src/resource/combined_buffer_pool.cppm
-            src/resource/image.cppm
             src/resource/occupancy_clipmap.cppm
             src/resource/light_map.cppm
             src/resource/model_occupancy.cppm
@@ -124,7 +138,6 @@ target_sources(vw_gfx
         src/resource/palette_buffer.cpp
         src/resource/combined_buffer.cpp
         src/resource/combined_buffer_pool.cpp
-        src/resource/image.cpp
         src/resource/occupancy_clipmap.cpp
         src/resource/light_map.cpp
         src/resource/model_occupancy.cpp
@@ -161,9 +174,8 @@ target_sources(vw_gfx
 )
 
 target_link_libraries(vw_gfx
-    PUBLIC vw_core vw_world vw_world_content vw_gfx_window VulkanHppModule
+    PUBLIC vw_core vw_world vw_world_content vw_gfx_image vw_gfx_window VulkanHppModule
     PRIVATE glfw imgui::imgui)
 target_compile_features(vw_gfx PUBLIC cxx_std_23)
-target_include_directories(vw_gfx SYSTEM PRIVATE ${Stb_INCLUDE_DIR})
 vw_use_std_module(vw_gfx)
 vw_set_warnings(vw_gfx)

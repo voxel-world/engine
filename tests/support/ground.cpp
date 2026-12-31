@@ -103,7 +103,6 @@ auto place_columns(
 auto level_plains() -> game::terrain_params {
     game::terrain_params terrain{};
     terrain.world_bottom_y = -192;
-    terrain.island         = false;
     game::plains_biome level{};
     level.height   = 0.0F;
     terrain.biomes = {level};
@@ -111,9 +110,9 @@ auto level_plains() -> game::terrain_params {
 }
 
 planned_terrain::planned_terrain(
-    game::terrain_params params
+    game::terrain_params params, game::world_settings settings
 )
-    : relief_{std::make_shared<const game::relief_noise>(std::move(params))}
+    : relief_{std::make_shared<const game::relief_noise>(std::move(params), settings)}
     , levels_{game::overworld_levels(relief_)} {}
 
 auto planned_terrain::region(

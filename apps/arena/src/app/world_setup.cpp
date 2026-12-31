@@ -6,6 +6,7 @@ import vw.core;
 import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
+import vw.world_options;
 import vw.game;
 import vw.gfx.window;
 import vw.gfx;
@@ -174,23 +175,42 @@ auto add_arena_fixtures(
 }
 
 auto setup_world_grid(
-    ecs::world& world, task_executor& executor
+    ecs::world& world, task_executor& executor, const world_options& options
 ) -> world_setup_result {
     constexpr log::log_category lc{"arena"};
 
-    game::terrain_params params{};
-    if (auto loaded =
-            game::load_terrain_settings("assets/data/world_gen.json", world.catalog(), params)) {
+    auto params = options.base();
+    const auto file =
+        options.file.empty() ? std::filesystem::path{"assets/data/world_gen.json"} : options.file;
+    if (auto loaded = game::load_terrain_settings(file, world.catalog(), params)) {
         params = std::move(*loaded);
+    } else if (options.settings.prototype || !options.file.empty()) {
+        throw std::runtime_error(std::format("cannot load {}: {}", file.string(), loaded.error()));
     } else {
         log::warn(
             lc, "world generation settings not loaded, built-in ones are used: {}", loaded.error()
         );
     }
 
-    const auto relief = std::make_shared<const game::relief_noise>(params);
+    const auto relief = std::make_shared<const game::relief_noise>(params, options.settings);
     auto levels       = game::overworld_levels(relief);
-    add_arena_fixtures(levels, relief, vec2i{0, 0});
+    std::optional<game::dungeon_layout> dungeon;
+    if (options.settings.prototype) {
+        const auto home = levels.planner->plan(game::region_registry::id_of({0, 0}));
+        for (const auto& object : home.objects) {
+            if (object.kind == game::dungeon_object) {
+                dungeon = game::unpack_dungeon(object);
+                break;
+            }
+        }
+        if (!dungeon) {
+            throw std::runtime_error(
+                std::format("no home dungeon for seed {}", options.settings.seed)
+            );
+        }
+    } else {
+        add_arena_fixtures(levels, relief, vec2i{0, 0});
+    }
     auto store = ::vw::content::world_store::in_memory(
         {.generator = "perlin", .generator_settings = {}},
         ::vw::content::catalog_versions::engine_defaults()
@@ -211,7 +231,7 @@ auto setup_world_grid(
         gfx::lod_base_chunks_behind_fog(ecs::default_view_distance) * chunk_units
     );
 
-    return {.generator_params = params};
+    return {.generator_params = std::move(params), .dungeon = std::move(dungeon)};
 }
 
 }  // namespace vw::arena

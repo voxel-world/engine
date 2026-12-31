@@ -13,6 +13,10 @@ target_sources(vw_game_worldgen
             src/worldgen/flora.cppm
             src/worldgen/overworld_tile_builder.cppm
             src/worldgen/cave_network.cppm
+            src/worldgen/structure_planner.cppm
+            src/worldgen/dungeon_layout.cppm
+            src/worldgen/dungeon_builder.cppm
+            src/worldgen/world_settings.cppm
             src/worldgen/overworld.cppm
             src/worldgen/terrain_settings.cppm
     PRIVATE
@@ -25,6 +29,10 @@ target_sources(vw_game_worldgen
         src/worldgen/flora.cpp
         src/worldgen/overworld_tile_builder.cpp
         src/worldgen/cave_network.cpp
+        src/worldgen/structure_planner.cpp
+        src/worldgen/dungeon_layout.cpp
+        src/worldgen/dungeon_builder.cpp
+        src/worldgen/biome_landforms.cpp
         src/worldgen/overworld.cpp
         src/worldgen/terrain_settings.cpp
 )

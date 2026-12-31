@@ -47,8 +47,7 @@ constexpr int32 side = 64;
 
 auto forest_params() -> terrain_params {
     terrain_params p{};
-    p.caves  = false;
-    p.island = false;
+    p.caves = false;
 
     hills_biome hills{};
     hills.woods.density = 1.0F;
@@ -63,7 +62,7 @@ public:
     explicit grown_columns(
         const terrain_params& params
     )
-        : gen_{params} {}
+        : gen_{params, {.region_radius = std::nullopt}} {}
 
     auto grow(
         int32 cx, int32 cz
@@ -255,6 +254,35 @@ TEST_CASE(
     });
     REQUIRE(wood_count > 100);
     REQUIRE(leaf_count > wood_count);
+}
+
+TEST_CASE(
+    "sampling tree roots honours spacing and cleared ground like the tile builder", "[world][trees]"
+) {
+    const flora woods{std::make_shared<const relief_noise>(forest_params())};
+    constexpr int32 cells = side / plant_cell_voxels;
+    for (const int32 cx : {-1, 0}) {
+        const auto plants = woods.plants_near(cx, 0, {});
+        int32 present     = 0;
+        for (int32 z = 0; z < cells; ++z) {
+            for (int32 x = cx * cells; x < (cx + 1) * cells; ++x) {
+                const auto tree = std::ranges::find_if(plants, [&](const placed_plant& plant) {
+                    return content::tile_floor_div(plant.root.x, plant_cell_voxels) == x &&
+                        content::tile_floor_div(plant.root.z, plant_cell_voxels) == z;
+                });
+                const auto root = woods.tree_root({x, z}, {});
+                REQUIRE(root.has_value() == (tree != plants.end()));
+                if (root) {
+                    ++present;
+                    REQUIRE(*root == tree->root);
+                    const vec2i ground{root->x, root->z};
+                    const std::array cleared{content::ground_patch{.low = ground, .high = ground}};
+                    REQUIRE_FALSE(woods.tree_root({x, z}, cleared));
+                }
+            }
+        }
+        REQUIRE(present > 0);
+    }
 }
 
 TEST_CASE(

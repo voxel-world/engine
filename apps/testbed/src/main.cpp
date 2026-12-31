@@ -3,6 +3,8 @@ import std;
 import vw.core;
 import vw.gfx;
 import vw.world;
+import vw.game.worldgen;
+import vw.world_options;
 import vw.testbed;
 
 using namespace vw;
@@ -76,6 +78,38 @@ auto main(
     const testbed::arg_reader args{argc, argv};
 
     const auto wanted_scene = args.text("--scene").value_or("terrain");
+    const bool probe        = args.flag("--map-probe");
+    const bool lab          = wanted_scene == "terrain-lab";
+    world_options defaults;
+    if (!lab) {
+        defaults.settings.region_radius.reset();
+    }
+    if (lab || args.flag("--prototype")) {
+        defaults.file = std::filesystem::path{VW_TESTBED_ASSET_ROOT} / "data" / "world_gen.json";
+    }
+    auto options = world_options_from(
+        std::span{argv, static_cast<std::size_t>(argc)}.subspan(1), std::move(defaults)
+    );
+    if (!options) {
+        log::error("{}", options.error());
+        return 1;
+    }
+    if (args.flag("--islands") && !args.text("--region-radius")) {
+        options->settings.region_radius = 0;
+    }
+    if ((probe || options->settings.prototype) &&
+        (args.text("--world") || args.flag("--no-generator"))) {
+        log::error(
+            "--prototype and --map-probe require a fresh in-memory world with generation enabled"
+        );
+        return 1;
+    }
+
+    if (args.text("--world") &&
+        (args.text("--seed") || args.text("--region-radius") || args.text("--settings"))) {
+        log::error("Generator overrides require an in-memory world. Omit --world.");
+        return 1;
+    }
 
     const auto scene = testbed::find_scene(wanted_scene, args);
     if (!scene) {
@@ -114,6 +148,15 @@ auto main(
             args.count("--workers", 0), static_cast<uint32>(std::numeric_limits<int32>::max())
         ))};
         const voxel_catalog catalog;
+        auto params = options->base();
+        if (!options->file.empty()) {
+            auto loaded = game::load_terrain_settings(options->file, catalog, std::move(params));
+            if (!loaded) {
+                log::error("{}", loaded.error());
+                return 1;
+            }
+            params = std::move(*loaded);
+        }
         ecs::world world{catalog};
         const testbed::window_size window = testbed::resolution_of(args);
         gfx::engine graphics{
@@ -125,13 +168,34 @@ auto main(
              .decorated = window.decorated,
              .bench     = bench_from(args)}
         };
-        testbed::testbed_app application{graphics, executor, args, *scene, camera};
+        testbed::testbed_app application{
+            graphics, executor, args, *scene, camera, std::move(*options), std::move(params)
+        };
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{120};
         while (const auto delta_time = graphics.begin_frame()) {
             const gfx::frame_update_stats updates{
                 .world_ms = measure_ms([&] { world.update(*delta_time); }),
                 .app_ms   = measure_ms([&] { application.update(*delta_time); })
             };
             graphics.render_frame(application, *delta_time, updates);
+            if (probe) {
+                const auto done = application.probe_map();
+                if (!done) {
+                    log::error("{}", done.error());
+                    return 1;
+                }
+                if (*done) {
+                    return 0;
+                }
+                if (std::chrono::steady_clock::now() >= deadline) {
+                    log::error("map-probe timed out waiting for the four central tiles");
+                    return 1;
+                }
+            }
+        }
+        if (probe) {
+            log::error("testbed stopped before map-probe finished");
+            return 1;
         }
     } catch (const std::exception& e) {
         log::error("Error: {}", e.what());

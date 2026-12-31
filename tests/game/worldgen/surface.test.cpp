@@ -84,7 +84,6 @@ auto settled_params() -> terrain_params {
     terrain_params p{};
     p.caves  = false;
     p.plants = false;
-    p.island = false;
 
     hills_biome settled{};
     settled.grass           = {.row = color_ids::green, .from = 4.0F, .to = 4.0F};
@@ -109,7 +108,7 @@ TEST_CASE(
 ) {
     const auto p = settled_params();
 
-    overworld_tile_builder gen{p};
+    overworld_tile_builder gen{p, {.region_radius = std::nullopt}};
 
     const sampled_column column{gen, 0, 0};
 
@@ -158,7 +157,7 @@ TEST_CASE(
 ) {
     const auto p = settled_params();
 
-    overworld_tile_builder gen{p};
+    overworld_tile_builder gen{p, {.region_radius = std::nullopt}};
 
     const sampled_column column{gen, 3, 5};
 
@@ -189,8 +188,8 @@ TEST_CASE(
 
     std::get<hills_biome>(p.biomes[0]).stone_slope = 1.0e6F;
 
-    overworld_tile_builder gentle{p};
-    overworld_tile_builder strict{settled_params()};
+    overworld_tile_builder gentle{p, {.region_radius = std::nullopt}};
+    overworld_tile_builder strict{settled_params(), {.region_radius = std::nullopt}};
 
     int32 soft_soil = 0;
     int32 hard_soil = 0;
@@ -260,9 +259,7 @@ TEST_CASE(
     REQUIRE_FALSE(gen.relief().surface_height_at(far, 0).has_value());
     REQUIRE_FALSE(gen.relief().surface_height_at(0, -far).has_value());
 
-    terrain_params endless = p;
-    endless.island         = false;
-    overworld_tile_builder open{endless};
+    overworld_tile_builder open{p, {.region_radius = std::nullopt}};
     REQUIRE(open.relief().surface_height_at(far, 0).has_value());
 }
 

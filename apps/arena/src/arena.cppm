@@ -7,6 +7,7 @@ import vw.gfx.window;
 import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
+import vw.world_options;
 import vw.game;
 import vw.game.client;
 import vw.gfx;
@@ -59,6 +60,7 @@ export namespace vw::arena {
 
 struct world_setup_result {
     game::terrain_params generator_params;
+    std::optional<game::dungeon_layout> dungeon;
 };
 
 inline constexpr std::string_view torch_fixture = "arena.torch";
@@ -76,7 +78,8 @@ auto add_arena_fixtures(
     ecs::generation_levels& levels, std::shared_ptr<const game::relief_noise> relief, vec2i centre
 ) -> void;
 
-auto setup_world_grid(ecs::world& world, task_executor& executor) -> world_setup_result;
+auto setup_world_grid(ecs::world& world, task_executor& executor, const world_options& options = {})
+    -> world_setup_result;
 
 }  // namespace vw::arena
 
@@ -114,7 +117,11 @@ struct debug_key final {
 class arena_app final : public gfx::app {
 public:
     arena_app(
-        gfx::engine& eng, task_executor& executor, std::optional<arena_shot> shot = std::nullopt
+        gfx::engine& eng,
+        task_executor& executor,
+        std::optional<arena_shot> shot = std::nullopt,
+        const world_options& options   = {},
+        bool* dungeon_passed           = nullptr
     );
     ~arena_app() override = default;
 
@@ -163,6 +170,9 @@ private:
 
     std::optional<client::local_player> session_;
     std::optional<training_ground> ground_;
+    std::optional<game::dungeon_layout> dungeon_;
+    vec2f player_post_{};
+    bool* dungeon_passed_;
     std::vector<ecs::entity> skeletons_;
     std::vector<ecs::entity> allies_;
 

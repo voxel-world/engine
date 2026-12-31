@@ -20,7 +20,7 @@ constexpr shot_pose close_pose{
     .time_of_day         = 0.42F,
 };
 
-constexpr std::array<named_pose, 4> named_poses{{
+constexpr std::array<named_pose, 5> named_poses{{
     {"clearing",
      {.from_post_voxels    = {0.0F, 40.0F},
       .above_ground_voxels = 14.0F,
@@ -40,10 +40,20 @@ constexpr std::array<named_pose, 4> named_poses{{
       .yaw_degrees         = close_pose.yaw_degrees,
       .time_of_day         = 0.0F}},
     {"close", close_pose},
+    {"entrance",
+     {.from_post_voxels    = {0.0F, -10.0F},
+      .above_ground_voxels = 4.0F,
+      .pitch_degrees       = -4.0F,
+      .yaw_degrees         = 0.0F,
+      .time_of_day         = 0.42F}},
 }};
 
 constexpr std::array<std::string_view, named_poses.size()> pose_names{
-    named_poses[0].name, named_poses[1].name, named_poses[2].name, named_poses[3].name
+    named_poses[0].name,
+    named_poses[1].name,
+    named_poses[2].name,
+    named_poses[3].name,
+    named_poses[4].name
 };
 
 auto read_numbers(
