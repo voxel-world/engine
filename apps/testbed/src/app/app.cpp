@@ -210,6 +210,10 @@ testbed_app::testbed_app(
     camera_controller_->setup(window, camera);
 
     window.sub<plat::key_press_event>([this](const plat::key_press_event& event) -> bool {
+        if (event.key == plat::keyboard::keys::F12 && event.with(plat::keyboard::mods::CTRL) &&
+            get_engine().get_debug_tool().is_visible()) {
+            set_capture_(false);
+        }
         handle_key_press(event.key);
         return true;
     });
@@ -220,14 +224,25 @@ testbed_app::testbed_app(
     });
 
     window.sub<plat::mouse_press_event>([this](const plat::mouse_press_event& event) -> bool {
-        if (event.button == plat::mouse::buttons::LEFT && camera_controller_->is_mouse_captured()) {
-            apply_tool_();
+        handle_mouse_press_(event.button);
+        return true;
+    });
+
+    window.sub<plat::mouse_scroll_event>([this](const plat::mouse_scroll_event& event) -> bool {
+        if (camera_controller_->is_mouse_captured()) {
+            selection_.scroll(event.offset_y);
         }
         return true;
     });
 
+    window.sub<plat::window_focus_event>([this](const plat::window_focus_event& event) -> bool {
+        if (!event.focused) {
+            set_capture_(false);
+        }
+        return false;
+    });
+
     renderer.set_clear_color(0.4f, 0.6f, 0.9f, 1.0f);
-    get_engine().get_debug_tool().set_visible(true);
 
     if (const auto dir = args.text("--world")) {
         world_dir_ = std::filesystem::path{*dir};
@@ -245,8 +260,13 @@ testbed_app::testbed_app(
 
     camera.set_rotation(0.0f, 0.0f);
 
-    scene_ = make_scene(*this);
-    rig_   = make_camera ? make_camera(*this) : scene_camera_();
+    scene_        = make_scene(*this);
+    rig_          = make_camera ? make_camera(*this) : scene_camera_();
+    interactive_  = !benching_ && !shot_path_ && rig_->name() == "free";
+    scene_window_ = scene_->name() == "terrain-lab" || scene_->name() == "lod-probe";
+    register_debug_panels_();
+    get_engine().get_debug_tool().set_visible(true);
+    set_capture_(interactive_ && !scene_window_);
     if (rig_->name() == "fly") {
         streaming_.set_wanted(true);
     }
@@ -332,16 +352,11 @@ auto testbed_app::render(
     }
 
     scene_->tick(delta_time);
-    pipeline_.collect(get_engine().get_renderer(), !benching_ || bench_ready_);
-    streaming_.collect(
-        get_engine().get_renderer(),
-        get_engine().get_world(),
-        get_engine().get_camera(),
-        reference_terrain_->relief(),
-        view_distance_,
-        world_waiting(),
-        !benching_ || bench_ready_
-    );
+    if (streaming_.wanted()) {
+        streaming_.observe(
+            renderer(), world(), camera(), reference_terrain_->relief(), view_distance_
+        );
+    }
     tick_day_night_(delta_time);
 
     const auto cam_pos = get_engine().get_camera().get_position();
@@ -356,6 +371,7 @@ auto testbed_app::render(
     renderer_ref.draw_line(vec3f{0, 0, 0}, vec3f{0, 100, 0}, colors::green_8);
     renderer_ref.draw_line(vec3f{0, 0, 0}, vec3f{0, 0, 100}, colors::blue_8);
 
+    edit_refused_seconds_ = std::max(0.0F, edit_refused_seconds_ - delta_time);
     update_hovered_();
     draw_hover_();
     mark_lights_();
@@ -435,6 +451,13 @@ auto testbed_app::tick_shot_() -> void {
     shot_path_.reset();
     if (shot_frame_ == 0) {
         get_engine().shutdown();
+    }
+}
+
+auto testbed_app::on_bench_sample() -> void {
+    pipeline_.collect(renderer());
+    if (streaming_.wanted()) {
+        streaming_.record(renderer(), camera(), world_waiting());
     }
 }
 

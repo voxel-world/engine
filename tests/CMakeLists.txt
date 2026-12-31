@@ -325,6 +325,20 @@ vw_use_std_module(world_tests)
 
 catch_discover_tests(world_tests PROPERTIES FIXTURES_REQUIRED prepared_worlds LABELS world)
 
+add_executable(testbed_tests testbed/creative.test.cpp)
+target_sources(testbed_tests
+    PRIVATE
+        FILE_SET CXX_MODULES BASE_DIRS "${CMAKE_SOURCE_DIR}/apps/testbed/src" FILES
+            "${CMAKE_SOURCE_DIR}/apps/testbed/src/creative.cppm"
+    PRIVATE
+        "${CMAKE_SOURCE_DIR}/apps/testbed/src/creative.cpp"
+)
+target_link_libraries(testbed_tests PRIVATE vw_core vw_world Catch2::Catch2WithMain)
+target_compile_features(testbed_tests PRIVATE cxx_std_23)
+vw_use_std_module(testbed_tests)
+vw_set_warnings(testbed_tests)
+catch_discover_tests(testbed_tests)
+
 add_executable(worldgen_tests
     game/worldgen/caves.test.cpp
     game/worldgen/cover.test.cpp

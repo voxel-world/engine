@@ -23,6 +23,7 @@ namespace vw::gfx {
 
 namespace {
 constexpr log::log_category lc_bench_{"bench"};
+constexpr uint64 report_version = 2;
 
 constexpr std::chrono::milliseconds hidden_window_tick{16};
 
@@ -343,7 +344,7 @@ auto engine::note_hitch_() const -> void {
 }
 
 auto engine::bench_tick_(
-    const app& application
+    app& application
 ) -> void {
     if (!application.is_bench_ready()) {
         bench_start_frame_ = frame_index_;
@@ -365,8 +366,10 @@ auto engine::bench_tick_(
     }
 
     recorder_->record(sample_frame_(), get_world().get_system_timings());
+    application.on_bench_sample();
 
     if (recorder_->sample_count() >= bench_.measure_frames) {
+        update_memory_stats_();
         write_bench_report_(application);
         shutdown();
     }
@@ -375,6 +378,7 @@ auto engine::bench_tick_(
 auto engine::sample_frame_() const -> frame_sample {
     const auto& render = renderer_->get_stats();
     const auto& grid   = get_world().system<ecs::world_grid_system>().get_stats();
+    const auto backlog = renderer_->get_mesh_backlog();
 
     return {
         .engine = stats_,
@@ -384,7 +388,10 @@ auto engine::sample_frame_() const -> frame_sample {
         .sky_uploads      = render.light_map.uploaded,
         .sky_waiting      = grid.light_backlog + grid.light_waiting,
         .occupancy_packed = render.occupancy.packed_frame,
-        .meshes_pending   = render.combined_buffers.mesh_pending,
+        .occupancy_queued = render.occupancy.queued,
+        .meshes_waiting   = static_cast<uint32>(backlog.waiting.size()),
+        .meshes_meshing   = static_cast<uint32>(backlog.meshing.size()),
+        .meshes_writing   = static_cast<uint32>(backlog.writing.size()),
     };
 }
 
@@ -404,22 +411,12 @@ auto engine::trace_tick_() -> void {
     trace_extras_.push_back({"elapsed_ms", elapsed_ms});
     trace_extras_.push_back({"since_last_ms", elapsed_ms - trace_last_ms_});
     trace_last_ms_ = elapsed_ms;
-    trace_extras_.push_back({"debug_tool", stats_.debug_tool_ms});
-    trace_extras_.push_back({"app_update", stats_.app_update_ms});
-    trace_extras_.push_back({"poll_events", stats_.poll_events_ms});
-    trace_extras_.push_back({"track", stats_.track_ms});
     trace_extras_.push_back({"between_frames", stats_.between_frames_ms});
     trace_extras_.push_back({"pool_destroyed", pool.destroyed_ms});
     trace_extras_.push_back({"pool_meshes", pool.meshes_ms});
     trace_extras_.push_back({"pool_transforms", pool.transforms_ms});
     trace_extras_.push_back({"pool_staging_flush", pool.staging_flush_ms});
     trace_extras_.push_back({"occupancy_pack", renderer_->get_stats().occupancy.pack_ms});
-    trace_extras_.push_back(
-        {"jobs_terrain",
-         static_cast<float32>(
-             get_world().system<ecs::world_grid_system>().get_stats().pending_count
-         )}
-    );
     trace_extras_.push_back(
         {"jobs_mesh", static_cast<float32>(renderer_->get_mesh_pool().get_task_stats().queued)}
     );
@@ -442,15 +439,18 @@ auto engine::trace_tick_() -> void {
 auto engine::write_bench_report_(
     const app& application
 ) const -> void {
-    const auto props = vulkan_context_->get_physical_device().getProperties();
+    const auto props    = vulkan_context_->get_physical_device().getProperties();
+    const auto& present = renderer_->get_present_settings();
+    const auto pace     = present_pace_names[static_cast<std::size_t>(present.pace)];
 
     std::string report_text = std::format(
-        "gpu: {}\nbuild: {}\npresent mode: {}\nantialiasing: {}\nframes in flight: {}\nwarmup "
-        "frames: "
-        "{}\n{}",
+        "report version: {}\ngpu: {}\nbuild: {}\npresent mode: {}\npresent pace: {}\n"
+        "antialiasing: {}\nframes in flight: {}\nwarmup frames: {}\n{}",
+        report_version,
         static_cast<const char*>(props.deviceName),
         build_info::build_type,
         renderer_->get_present_mode_name(),
+        pace,
         renderer_->get_antialiasing_name(),
         renderer_type::get_frames_in_flight(),
         bench_.warmup_frames,
@@ -516,8 +516,8 @@ auto engine::write_bench_report_(
     constexpr float64 megabyte = 1024.0 * 1024.0;
     std::format_to(
         std::back_inserter(report_text),
-        "world memory: {} resident and {} staged chunks, light {:.0f} MB; {} stored tiles {:.0f} "
-        "MB\n",
+        "world memory: {} resident and {} staged chunks, light {:.0f} MiB; {} stored tiles {:.0f} "
+        "MiB\n",
         world_memory.resident_chunks,
         world_memory.staged_chunks,
         static_cast<float64>(world_memory.light_bytes) / megabyte,
@@ -568,10 +568,10 @@ auto engine::write_bench_report_(
 
     std::format_to(
         std::back_inserter(report_text),
-        "\npages: {} in use, {} free, {:.0f} MB slot highwater, {:.0f} MB blocks\n"
+        "\npages: {} in use, {} free, {:.0f} MiB slot highwater, {:.0f} MiB blocks\n"
         "  dense {} of {} ({:.1f}%)\n"
-        "memory: ram {:.0f} MB now, {:.0f} MB peak; commit {:.0f} MB now, {:.0f} MB peak; "
-        "vram {:.0f} MB now, {:.0f} MB peak\n",
+        "memory: ram {:.0f} MiB now, {:.0f} MiB peak; commit {:.0f} MiB now, {:.0f} MiB peak; "
+        "vram {:.0f} MiB now, {:.0f} MiB peak\n",
         in_use,
         pool.free,
         static_cast<float32>(pool.highwater_bytes) * to_mb,
@@ -590,7 +590,7 @@ auto engine::write_bench_report_(
     const auto blocks = vulkan_context_->get_memory_blocks().get_stats();
     std::format_to(
         std::back_inserter(report_text),
-        "memory blocks: {}, {:.0f} MB reserved, {:.0f} MB of it in buffers\n",
+        "memory blocks: {}, {:.0f} MiB reserved, {:.0f} MiB of it in buffers\n",
         blocks.blocks,
         static_cast<float32>(blocks.reserved) * to_mb,
         static_cast<float32>(blocks.handed_out) * to_mb
@@ -599,7 +599,7 @@ auto engine::write_bench_report_(
     const auto& registry = get_world().registry();
     std::format_to(
         std::back_inserter(report_text),
-        "ecs: {} pools, {:.1f} MB in pools\n",
+        "ecs: {} pools, {:.1f} MiB in pools\n",
         registry.pool_count(),
         static_cast<float32>(registry.memory_bytes()) * to_mb
     );
@@ -609,7 +609,7 @@ auto engine::write_bench_report_(
     float32 slot_mb = 0.0F;
     float32 used_mb = 0.0F;
 
-    report_text += "\nbuffers by size class (quads): slots, load, MB\n";
+    report_text += "\nbuffers by size class (quads): slots, load, MiB\n";
 
     for (const auto& b : buffers.buffers) {
         const auto slot_bytes = static_cast<float32>(b.chunk_size.quad_count) * sizeof(quad);
@@ -622,7 +622,7 @@ auto engine::write_bench_report_(
 
         std::format_to(
             std::back_inserter(report_text),
-            "  {:>8}  {:>5} of {:<6}  peak {:<6}  water {:<6}  load {:.2f}  {:.1f} MB\n",
+            "  {:>8}  {:>5} of {:<6}  peak {:<6}  water {:<6}  load {:.2f}  {:.1f} MiB\n",
             b.chunk_size.quad_count,
             b.mesh_count,
             b.mesh_capacity,
@@ -635,7 +635,7 @@ auto engine::write_bench_report_(
 
     std::format_to(
         std::back_inserter(report_text),
-        "  total {:.0f} MB of slots, about {:.0f} MB of it geometry\n",
+        "  total {:.0f} MiB of slots, about {:.0f} MiB of it geometry\n",
         slot_mb,
         used_mb
     );
@@ -643,9 +643,9 @@ auto engine::write_bench_report_(
     const auto& occupancy = renderer_->get_stats().occupancy;
     std::format_to(
         std::back_inserter(report_text),
-        "\noccupancy: {} of {} slots known, {} queued; {} chunks packed, {:.1f} MB sent\n"
+        "\noccupancy: {} of {} slots known, {} queued; {} chunks packed, {:.1f} MiB sent\n"
         "  packing peak {:.3f} ms in a frame\n"
-        "  model volumes: {}, {:.1f} KB, {} refused\n",
+        "  model volumes: {}, {:.1f} KiB, {} refused\n",
         occupancy.valid_slots,
         occupancy.slot_count,
         occupancy.queued,
@@ -758,10 +758,12 @@ auto engine::write_bench_report_(
     const std::string gbuffer    = std::format("{}x{}", targets.x, targets.y);
 
     report structured;
-    structured.section("run")
+    auto& run = structured.section("run");
+    run.value("report_version", report_version)
         .value("gpu", std::string_view{static_cast<const char*>(props.deviceName)})
         .value("build", build_info::build_type)
         .value("present_mode", std::string_view{renderer_->get_present_mode_name()})
+        .value("present_pace", pace)
         .value("resolution", std::string_view{resolution})
         .value("gbuffer", std::string_view{gbuffer})
         .value("antialiasing", renderer_->get_antialiasing_name())
@@ -771,8 +773,53 @@ auto engine::write_bench_report_(
         .value("measured_frames", static_cast<uint64>(recorder_->sample_count()))
         .value("ready_frames", static_cast<uint64>(ready_frames_))
         .value("ready_ms", static_cast<float64>(ready_ms_), 1);
+    if (present.pace == present_pace::capped) {
+        run.value("capped_hz", static_cast<float64>(present.capped_hz));
+    }
 
     recorder_->collect(structured);
+
+    structured.section("terrain")
+        .value("tiles_generated", tiles.tiles_generated)
+        .value("tiles_read", tiles.tiles_read)
+        .value("tile_failures", tiles.failures)
+        .value("last_tile_ms", static_cast<float64>(tiles.last_tile_ms))
+        .value("max_tile_ms", static_cast<float64>(tiles.max_tile_ms))
+        .value("regions_planned", tiles.regions_planned)
+        .value("regions_read", tiles.regions_read)
+        .value("columns_generated", tiles.columns_generated)
+        .value("chunks_generated", tiles.generated_chunks)
+        .value("chunks_dropped", tiles.dropped_chunks)
+        .value("columns_read", reads.columns_read)
+        .value("chunks_read", reads.chunks_read)
+        .value("read_failures", reads.failures)
+        .value("last_read_us", static_cast<float64>(reads.last_read_us))
+        .value("worker_probe_ms", tiles.stage_ms[0])
+        .value("worker_regions_ms", tiles.stage_ms[1])
+        .value("worker_columns_ms", tiles.stage_ms[2])
+        .value("worker_encode_ms", tiles.stage_ms[3])
+        .value("worker_seal_ms", tiles.stage_ms[4])
+        .value("generator_ms", tiles.generator_ms);
+
+    structured.section("memory")
+        .value("ram_bytes", stats_.ram_usage_bytes)
+        .value("ram_peak_bytes", stats_.ram_peak_bytes)
+        .value("commit_bytes", stats_.commit_bytes)
+        .value("commit_peak_bytes", stats_.commit_peak_bytes)
+        .value("vram_bytes", stats_.vram_usage_bytes)
+        .value("vram_peak_bytes", stats_.vram_peak_bytes)
+        .value("resident_chunks", world_memory.resident_chunks)
+        .value("staged_chunks", world_memory.staged_chunks)
+        .value("known_columns", world_memory.known_columns)
+        .value("known_tiles", world_memory.known_tiles)
+        .value("stored_tiles", world_memory.stored_tiles)
+        .value("stored_bytes", world_memory.stored_bytes)
+        .value("light_bytes", world_memory.light_bytes)
+        .value("model_highwater_bytes", static_cast<uint64>(pool.highwater_bytes))
+        .value("model_allocated_bytes", static_cast<uint64>(pool.allocated_bytes))
+        .value("ecs_pool_bytes", static_cast<uint64>(registry.memory_bytes()))
+        .value("buffer_reserved_bytes", static_cast<uint64>(blocks.reserved))
+        .value("buffer_used_bytes", static_cast<uint64>(blocks.handed_out));
 
     const surface_light_stats surfaces = renderer_->get_surface_light_stats();
     structured.section("surface light")
@@ -843,16 +890,20 @@ auto engine::update_stats() -> void {
     const auto time_since_last_memory_update =
         std::chrono::duration<float32>(current_time - last_memory_update_time_).count();
     if (time_since_last_memory_update >= memory_update_interval_sec_) {
-        stats_.ram_usage_bytes   = calculate_ram_usage();
-        stats_.commit_bytes      = calculate_commit_usage();
-        stats_.vram_usage_bytes  = calculate_vram_usage();
-        stats_.ram_peak_bytes    = std::max(stats_.ram_peak_bytes, stats_.ram_usage_bytes);
-        stats_.commit_peak_bytes = std::max(stats_.commit_peak_bytes, stats_.commit_bytes);
-        stats_.vram_peak_bytes   = std::max(stats_.vram_peak_bytes, stats_.vram_usage_bytes);
+        update_memory_stats_();
         last_memory_update_time_ = current_time;
         display_hz_              = window_->refresh_rate();
         measure_cpu_load_();
     }
+}
+
+auto engine::update_memory_stats_() -> void {
+    stats_.ram_usage_bytes   = calculate_ram_usage();
+    stats_.commit_bytes      = calculate_commit_usage();
+    stats_.vram_usage_bytes  = calculate_vram_usage();
+    stats_.ram_peak_bytes    = std::max(stats_.ram_peak_bytes, stats_.ram_usage_bytes);
+    stats_.commit_peak_bytes = std::max(stats_.commit_peak_bytes, stats_.commit_bytes);
+    stats_.vram_peak_bytes   = std::max(stats_.vram_peak_bytes, stats_.vram_usage_bytes);
 }
 
 auto engine::measure_cpu_load_() -> void {

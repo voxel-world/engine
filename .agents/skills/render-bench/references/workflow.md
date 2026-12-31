@@ -8,8 +8,9 @@ runner возвращает его на передний план. Не запу
 Выбери минимальные сцены и метрики, покрывающие изменение. Общий кадр не заменяет
 короткую затронутую систему. Пример: физика — `physics-pile:parked`,
 `frame.p50,frame.p99,physics.p50,physics.p99`; шейдер — нужная световая сцена и
-`gpu_world_geometry.p50,gpu_frame.p99`. Имя без префикса ищется в stages/systems;
-при совпадении используй `stages.<name>.<quantile>` или `systems.<name>.<quantile>`.
+`gpu_world_geometry.p50,gpu_frame.p99`. Имя без префикса ищется в `stages`, `systems`
+и `counters`. При совпадении укажи раздел явно, например `systems.physics.p50` или
+`counters.grid_staged.max`. Доступные агрегаты зависят от [версии отчёта](reports.md).
 
 ## Smoke
 
@@ -80,7 +81,7 @@ verify/stats запрещены; они нужны отдельной диагн
 останавливают runner; сырые результаты сохраняются. Каталог выхода должен быть
 пустым и находиться вне репозитория. Все файлы запусков, включая discard, сохраняются.
 
-Fixtures, без приложения/GPU:
+Для запуска fixtures нужны PowerShell и Python 3. Приложение и GPU не используются.
 
 ```powershell
 pwsh -NoProfile -File .agents/skills/render-bench/scripts/fixtures.ps1 -OutDir $HOME/Hobby/voxel-world/artifacts/render-bench/fixtures-1

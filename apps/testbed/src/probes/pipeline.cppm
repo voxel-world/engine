@@ -14,11 +14,7 @@ public:
     )
         : wanted_{wanted} {}
 
-    [[nodiscard]] auto wanted() const -> bool {
-        return wanted_;
-    }
-
-    auto collect(const gfx::renderer& renderer, bool measuring) -> void;
+    auto collect(const gfx::renderer& renderer) -> void;
 
     auto collect_report(gfx::report& out) const -> void;
 

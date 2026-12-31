@@ -223,12 +223,11 @@ auto standing_lights_scene::collect_report(
 
 auto standing_lights_scene::ui() -> void {
     ImGui::Text(
-        "%s: %llu of %d emitters, %zu moving, %u point lights chosen",
+        "%s: %llu of %d emitters, %zu moving",
         std::string{name()}.c_str(),
         static_cast<unsigned long long>(placed_),
         static_lights_,
-        lights_.size(),
-        stand().renderer().get_point_light_stats().selected
+        lights_.size()
     );
 }
 

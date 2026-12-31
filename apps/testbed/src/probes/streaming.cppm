@@ -39,15 +39,15 @@ public:
         return last_;
     }
 
-    auto collect(
+    auto observe(
         const gfx::renderer& renderer,
         ecs::world& world,
         const gfx::camera& camera,
         const game::relief_noise& terrain,
-        uint32 view_distance,
-        bool waiting,
-        bool measuring
+        uint32 view_distance
     ) -> void;
+
+    auto record(const gfx::renderer& renderer, const gfx::camera& camera, bool waiting) -> void;
 
     auto collect_report(gfx::report& out) const -> void;
 
@@ -77,28 +77,24 @@ private:
     streaming_holes last_;
     std::vector<ecs::entity> queued_;
 
-    uint64 frames_                   = 0;
-    uint64 frames_holed_             = 0;
-    uint64 frames_waiting_           = 0;
-    uint64 frames_holed_moving_      = 0;
-    uint64 frames_near_holed_moving_ = 0;
-    std::optional<float32> nearest_moving_;
+    uint64 frames_                         = 0;
+    uint64 frames_holed_                   = 0;
+    uint64 frames_waiting_                 = 0;
+    uint64 frames_holed_without_wait_      = 0;
+    uint64 frames_near_holed_without_wait_ = 0;
+    std::optional<float32> nearest_without_wait_;
     tally missing_columns_;
     tally unwritten_chunks_;
     tally unplaced_chunks_;
     std::optional<float32> nearest_columns_;
     float64 nearest_sum_ = 0.0;
 
-    tally columns_in_flight_;
-    tally columns_staged_;
-    tally columns_ready_;
-    tally meshes_waiting_;
-    tally meshes_meshing_;
-    tally meshes_writing_;
-    tally occupancy_queued_;
-    tally meshes_placed_;
-    tally meshes_rewritten_;
-    float64 write_ms_ = 0.0;
+    uint64 meshes_written_peak_ = 0;
+    uint64 meshes_placed_       = 0;
+    uint64 meshes_rewritten_    = 0;
+    uint64 first_placed_        = 0;
+    uint64 first_rewritten_     = 0;
+    float64 write_ms_           = 0.0;
 
     std::optional<vec3f> last_eye_;
     std::optional<std::chrono::steady_clock::time_point> first_frame_;

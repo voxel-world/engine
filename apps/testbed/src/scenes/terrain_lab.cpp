@@ -219,20 +219,22 @@ auto terrain_lab_scene::rebuild_() -> void {
 }
 
 auto terrain_lab_scene::ui() -> void {
-    ImGui::TextUnformatted(status_.c_str());
-
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(
-        ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 10.0F, viewport->WorkPos.y + 10.0F),
+        ImVec2(
+            viewport->WorkPos.x + viewport->WorkSize.x - 10.0F,
+            viewport->WorkPos.y + viewport->WorkSize.y - 10.0F
+        ),
         ImGuiCond_FirstUseEver,
-        ImVec2(1.0F, 0.0F)
+        ImVec2(1.0F, 1.0F)
     );
-    ImGui::SetNextWindowSize(ImVec2(440.0F, viewport->WorkSize.y * 0.8F), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(440.0F, viewport->WorkSize.y * 0.55F), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Terrain generation")) {
         ImGui::End();
         return;
     }
 
+    ImGui::TextWrapped("%s", status_.c_str());
     ImGui::Checkbox("rebuild while editing", &live_);
     ImGui::SameLine();
     if (ImGui::Button("rebuild")) {

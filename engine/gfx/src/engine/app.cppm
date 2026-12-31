@@ -33,6 +33,8 @@ public:
         return true;
     }
 
+    virtual auto on_bench_sample() -> void {}
+
     virtual auto collect_report(
         [[maybe_unused]] report& out
     ) const -> void {}

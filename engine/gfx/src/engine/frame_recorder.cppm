@@ -18,7 +18,10 @@ struct frame_sample {
     uint32 sky_uploads      = 0;
     uint32 sky_waiting      = 0;
     uint32 occupancy_packed = 0;
-    uint32 meshes_pending   = 0;
+    uint32 occupancy_queued = 0;
+    uint32 meshes_waiting   = 0;
+    uint32 meshes_meshing   = 0;
+    uint32 meshes_writing   = 0;
 };
 
 struct trace_extra {

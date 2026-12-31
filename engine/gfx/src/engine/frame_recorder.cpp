@@ -27,8 +27,15 @@ constexpr auto gpu_stage_desc() -> stage_desc {
 constexpr std::array cpu_stages{
     stage_desc{"frame", [](const frame_sample& s) -> float32 { return s.engine.frame_ms; }},
     stage_desc{
+        "poll_events", [](const frame_sample& s) -> float32 { return s.engine.poll_events_ms; }
+    },
+    stage_desc{
         "world_update", [](const frame_sample& s) -> float32 { return s.engine.world_update_ms; }
     },
+    stage_desc{
+        "app_update", [](const frame_sample& s) -> float32 { return s.engine.app_update_ms; }
+    },
+    stage_desc{"track", [](const frame_sample& s) -> float32 { return s.engine.track_ms; }},
     stage_desc{
         "world_render", [](const frame_sample& s) -> float32 { return s.engine.world_render_ms; }
     },
@@ -37,6 +44,9 @@ constexpr std::array cpu_stages{
     },
     stage_desc{
         "app_render", [](const frame_sample& s) -> float32 { return s.engine.app_render_ms; }
+    },
+    stage_desc{
+        "debug_tool", [](const frame_sample& s) -> float32 { return s.engine.debug_tool_ms; }
     },
     stage_desc{"renderer", [](const frame_sample& s) -> float32 { return s.engine.renderer_ms; }},
     stage_desc{"end_frame", [](const frame_sample& s) -> float32 { return s.engine.end_frame_ms; }},
@@ -96,14 +106,87 @@ constexpr std::array cpu_stages{
     stage_desc{"grid_plan", [](const frame_sample& s) -> float32 { return s.grid.plan_ms; }},
     stage_desc{"grid_unload", [](const frame_sample& s) -> float32 { return s.grid.unload_ms; }},
     stage_desc{"grid_light", [](const frame_sample& s) -> float32 { return s.grid.light_ms; }},
-    stage_desc{
-        "grid_pending",
-        [](const frame_sample& s) -> float32 { return static_cast<float32>(s.grid.pending_count); }
-    },
-    stage_desc{"grid_staged", [](const frame_sample& s) -> float32 {
-                   return static_cast<float32>(s.grid.staged_count);
-               }},
 };
+
+struct counter_desc {
+    std::string_view name;
+    auto (*get)(const frame_sample&) -> uint32;
+};
+
+constexpr std::array counters{
+    counter_desc{
+        "grid_pending", [](const frame_sample& s) -> uint32 { return s.grid.pending_count; }
+    },
+    counter_desc{
+        "grid_staged", [](const frame_sample& s) -> uint32 { return s.grid.staged_count; }
+    },
+    counter_desc{"grid_ready", [](const frame_sample& s) -> uint32 { return s.grid.ready_count; }},
+    counter_desc{
+        "tiles_pending", [](const frame_sample& s) -> uint32 { return s.grid.tiles_pending; }
+    },
+    counter_desc{
+        "reads_pending", [](const frame_sample& s) -> uint32 { return s.grid.reads_pending; }
+    },
+    counter_desc{"sky_uploads", [](const frame_sample& s) -> uint32 { return s.sky_uploads; }},
+    counter_desc{"sky_waiting", [](const frame_sample& s) -> uint32 { return s.sky_waiting; }},
+    counter_desc{
+        "occupancy_packed", [](const frame_sample& s) -> uint32 { return s.occupancy_packed; }
+    },
+    counter_desc{
+        "occupancy_queued", [](const frame_sample& s) -> uint32 { return s.occupancy_queued; }
+    },
+    counter_desc{
+        "meshes_waiting", [](const frame_sample& s) -> uint32 { return s.meshes_waiting; }
+    },
+    counter_desc{
+        "meshes_meshing", [](const frame_sample& s) -> uint32 { return s.meshes_meshing; }
+    },
+    counter_desc{
+        "meshes_writing", [](const frame_sample& s) -> uint32 { return s.meshes_writing; }
+    },
+};
+
+struct counter_summary {
+    float64 mean;
+    uint32 p95;
+    uint32 max;
+    uint32 last;
+};
+
+template <typename Write>
+auto summarize_counters(
+    std::span<const frame_sample> samples, Write&& write
+) -> void {
+    if (samples.empty()) {
+        return;
+    }
+
+    std::vector<uint32> values;
+    values.reserve(samples.size());
+    const auto p95_index = (samples.size() * 95 + 99) / 100 - 1;
+    for (const auto& counter : counters) {
+        values.clear();
+        uint64 sum  = 0;
+        uint32 peak = 0;
+        for (const auto& sample : samples) {
+            const uint32 value = counter.get(sample);
+            values.push_back(value);
+            sum += value;
+            peak = std::max(peak, value);
+        }
+        const uint32 last = values.back();
+        std::ranges::nth_element(values, values.begin() + static_cast<std::ptrdiff_t>(p95_index));
+        write(
+            counter.name,
+            counter_summary{
+                .mean = static_cast<float64>(sum) / static_cast<float64>(samples.size()),
+                .p95  = values[p95_index],
+                .max  = peak,
+                .last = last,
+            }
+        );
+    }
+}
 
 constexpr std::array gpu_stages{
     gpu_stage_desc<gpu_stage::frame>(),
@@ -241,12 +324,23 @@ auto frame_recorder::report() const -> std::string {
         );
     }
 
+    std::format_to(
+        sink, "\n{:<21}{:>11}{:>9}{:>9}{:>9}\n", "counter", "mean", "p95", "max", "last"
+    );
+    summarize_counters(samples_, [&](std::string_view name, counter_summary stats) {
+        std::format_to(
+            sink, "{:<21}{:11.3f}{:9}{:9}{:9}\n", name, stats.mean, stats.p95, stats.max, stats.last
+        );
+    });
+
     if (!samples_.front().render.gpu.supported) {
         std::format_to(sink, "\ngpu timestamps: unsupported on this device\n");
         return out;
     }
 
-    std::format_to(sink, "\n");
+    std::format_to(
+        sink, "\n{:<21}{:>9}{:>9}{:>9}{:>9}\n", "gpu stage (ms)", "p50", "p95", "p99", "max"
+    );
     for (const auto& stage : gpu_stages) {
         write_row(stage);
     }
@@ -254,38 +348,16 @@ auto frame_recorder::report() const -> std::string {
     return out;
 }
 
-namespace {
-
-constexpr std::array trace_counters{
-    stage_desc{
-        "sky_uploads",
-        [](const frame_sample& s) -> float32 { return static_cast<float32>(s.sky_uploads); }
-    },
-    stage_desc{
-        "sky_waiting",
-        [](const frame_sample& s) -> float32 { return static_cast<float32>(s.sky_waiting); }
-    },
-    stage_desc{
-        "occupancy_packed",
-        [](const frame_sample& s) -> float32 { return static_cast<float32>(s.occupancy_packed); }
-    },
-    stage_desc{"meshes_pending", [](const frame_sample& s) -> float32 {
-                   return static_cast<float32>(s.meshes_pending);
-               }},
-};
-
-}  // namespace
-
 auto write_trace_header(
     std::ostream& out, bool timed, std::span<const trace_extra> extras
 ) -> void {
     std::string line = "index";
-    const auto name  = [&](const stage_desc& stage) -> void {
+    const auto name  = [&](const auto& metric) -> void {
         line += ',';
-        line += stage.name;
+        line += metric.name;
     };
     std::ranges::for_each(cpu_stages, name);
-    std::ranges::for_each(trace_counters, name);
+    std::ranges::for_each(counters, name);
     for (const auto& extra : extras) {
         line += ',';
         line += extra.name;
@@ -308,7 +380,9 @@ auto write_trace_row(
         std::format_to(std::back_inserter(line), ",{:.4f}", stage.get(sample));
     };
     std::ranges::for_each(cpu_stages, cell);
-    std::ranges::for_each(trace_counters, cell);
+    for (const auto& counter : counters) {
+        std::format_to(std::back_inserter(line), ",{}", counter.get(sample));
+    }
     for (const auto& extra : extras) {
         std::format_to(std::back_inserter(line), ",{:.4f}", extra.value);
     }
@@ -400,26 +474,6 @@ auto trace_sink::close() -> void {
 auto frame_recorder::write_series(
     fs::file_writer& out
 ) const -> std::expected<void, fs::file_error> {
-    constexpr std::array counters{
-        stage_desc{
-            "sky_uploads",
-            [](const frame_sample& s) -> float32 { return static_cast<float32>(s.sky_uploads); }
-        },
-        stage_desc{
-            "sky_waiting",
-            [](const frame_sample& s) -> float32 { return static_cast<float32>(s.sky_waiting); }
-        },
-        stage_desc{
-            "occupancy_packed",
-            [](const frame_sample& s) -> float32 {
-                return static_cast<float32>(s.occupancy_packed);
-            }
-        },
-        stage_desc{"meshes_pending", [](const frame_sample& s) -> float32 {
-                       return static_cast<float32>(s.meshes_pending);
-                   }},
-    };
-
     const bool timed = !samples_.empty() && samples_.front().render.gpu.supported;
 
     constexpr std::size_t batch_size = 65536;
@@ -436,9 +490,9 @@ auto frame_recorder::write_series(
         batch.clear();
         return written;
     };
-    const auto name = [&](const stage_desc& stage) -> void {
+    const auto name = [&](const auto& metric) -> void {
         line += ',';
-        line += stage.name;
+        line += metric.name;
     };
     std::ranges::for_each(cpu_stages, name);
     for (const auto system : system_names_) {
@@ -469,7 +523,9 @@ auto frame_recorder::write_series(
                 system_ms_[(at * system_names_.size()) + system]
             );
         }
-        std::ranges::for_each(counters, cell);
+        for (const auto& counter : counters) {
+            std::format_to(std::back_inserter(line), ",{}", counter.get(sample));
+        }
         if (timed) {
             std::ranges::for_each(gpu_stages, cell);
         }
@@ -511,6 +567,15 @@ auto frame_recorder::collect(
                 .value("max", static_cast<float64>(system_percentile_(system, 1.00f)));
         }
     }
+
+    auto& counts = out.section("counters");
+    summarize_counters(samples_, [&](std::string_view name, counter_summary stats) {
+        counts.sub(name)
+            .value("mean", stats.mean, 6)
+            .value("p95", static_cast<uint64>(stats.p95))
+            .value("max", static_cast<uint64>(stats.max))
+            .value("last", static_cast<uint64>(stats.last));
+    });
 
     if (!samples_.front().render.gpu.supported) {
         return;
