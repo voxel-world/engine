@@ -66,7 +66,8 @@ auto parse_options(
     if (!world)
         return std::unexpected(world.error());
     options out{.world = std::move(*world)};
-    auto& request = out.request;
+    auto& request          = out.request;
+    bool explicit_overlays = false;
     for (const std::string_view arg : arguments) {
         const auto split = arg.find('=');
         const auto key   = arg.substr(0, split);
@@ -105,6 +106,12 @@ auto parse_options(
                 return error();
             request.scale  = *scale;
             out.auto_scale = false;
+        } else if (key == "--floor") {
+            const auto floor = integer(value);
+            if (!floor || *floor < 1 || *floor > 6)
+                return error();
+            request.floor      = *floor - 1;
+            request.structures = true;
         } else if (key == "--slice-y") {
             request.slice_y = integer(value);
             if (!request.slice_y ||
@@ -117,13 +124,19 @@ auto parse_options(
                 return error();
             request.layer = static_cast<map_layer>(it - layer_names.begin());
         } else if (key == "--overlays") {
+            explicit_overlays = true;
             if (!overlays(value, request))
                 return error();
         } else
             return error();
     }
+    if (request.floor && (request.slice_y || request.caves))
+        return std::unexpected("--floor cannot be combined with --slice-y or cave overlays");
     if (request.slice_y && !request.structures && !request.caves)
         request.structures = request.caves = true;
+    if (out.png.empty() && !explicit_overlays &&
+        out.world.settings.region_radius.value_or(3) <= 2 && !request.slice_y)
+        request.structures = true;
     if (!out.png.empty()) {
         std::error_code ec;
         if (std::filesystem::equivalent(out.png, out.world.file, ec))
@@ -136,6 +149,10 @@ auto overview_size(
     const game::terrain_params& terrain, game::world_settings settings
 ) -> int32 {
     if (!settings.region_radius)
+        return world_side;
+    if (settings.prototype &&
+        (static_cast<float64>(*settings.region_radius) + 1.4) * terrain.region_spacing_voxels >
+            world_side * 0.5)
         return world_side;
     const auto span = terrain.region_spacing_voxels *
             (static_cast<float32>(*settings.region_radius) * 2.0F + 2.25F) +
@@ -188,12 +205,16 @@ auto map_request::valid() const -> bool {
     const auto inside = [](int32 value) {
         return value >= -world_side / 2 && value < world_side / 2;
     };
-    return inside(centre.x) && inside(centre.y) && size.x > 0 && size.y > 0 &&
-        size.x <= world_side && size.y <= world_side && scale > 0 && scale <= world_side &&
-        pixels().x <= limit_pixels && pixels().y <= limit_pixels;
+    return (!floor || (!slice_y && *floor >= 0 && *floor < 6)) && inside(centre.x) &&
+        inside(centre.y) && size.x > 0 && size.y > 0 && size.x <= world_side &&
+        size.y <= world_side && scale > 0 && scale <= world_side && pixels().x <= limit_pixels &&
+        pixels().y <= limit_pixels;
+}
+auto map_request::detailed() const -> bool {
+    return layer == map_layer::materials || layer == map_layer::vegetation;
 }
 auto map_request::needs_plans() const -> bool {
-    return caves || structures || statistics || layer == map_layer::vegetation;
+    return floor.has_value() || caves || structures || statistics || layer == map_layer::vegetation;
 }
 
 }  // namespace vw::atlas

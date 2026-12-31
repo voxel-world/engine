@@ -10,6 +10,7 @@ import vw.world;
 import vw.world.content;
 import vw.game.worldgen;
 import vw.gfx;
+import vw.gfx.image;
 import vw.gfx.window;
 import vw.atlas;
 import vw.game.world_options;
@@ -46,6 +47,9 @@ public:
         stamp_ = stamp;
         return true;
     }
+    auto retrying() const -> bool {
+        return retry_;
+    }
     auto retry(
         bool enabled
     ) -> void {
@@ -66,6 +70,7 @@ public:
         : app{engine}
         , executor_{executor}
         , args_{std::move(args)}
+        , initial_{args_.world.settings}
         , request_{args_.request}
         , file_name_{args_.world.file.filename().string()} {
         engine.get_debug_tool().set_visible(false);
@@ -79,26 +84,89 @@ public:
         if (watcher_.changed(args_.world.file))
             reload_();
         const auto display = ImGui::GetIO().DisplaySize;
-        const auto left    = std::min(284.0F, display.x * 0.45F);
+        const auto left    = std::min(324.0F, display.x * 0.48F);
         controls_(left, display.y);
-        if (pending_ && dirty_)
-            pending_->cancel();
-        if (pending_ && pending_->ready()) {
-            if (!dirty_)
-                publish_();
-            pending_.reset();
-        }
-        if (!pending_ && dirty_ && terrain_ && clock_type::now() >= after_) {
-            started_ = clock_type::now();
-            pending_ =
-                std::make_unique<map_builder>(executor_, request_, *terrain_, args_.world.settings);
-            dirty_ = false;
+        if (building_) {
+            if (invalidate_ || request_.scale != active_scale_) {
+                builder_->cancel();
+                cancelled_ = true;
+            }
+            if (builder_->ready()) {
+                if (!cancelled_)
+                    publish_();
+                building_  = false;
+                cancelled_ = false;
+            }
         }
         if (shown_ && display.x > left + 2 && display.y > 2)
             canvas_(left, display);
+        if (!building_ && dirty_ && terrain_ && clock_type::now() >= after_) {
+            started_        = clock_type::now();
+            const auto view = raster_();
+            if (invalidate_ || !builder_) {
+                builder_ = std::make_unique<map_builder>(
+                    executor_, view, *terrain_, args_.world.settings, true
+                );
+                invalidate_ = false;
+                ++revision_;
+            } else if (!builder_->restart(view)) {
+                error_ = "Invalid viewport";
+                dirty_ = false;
+                return;
+            }
+            active_scale_ = view.scale;
+            building_     = true;
+            dirty_        = false;
+        }
     }
 
 private:
+    auto raster_() const -> map_request {
+        auto view        = request_;
+        const auto align = [&](int32 v, int32 size) {
+            const auto lo = -world_side / 2;
+            const auto hi = world_side / 2 - 1;
+            const auto first =
+                content::tile_floor_div(v - size / 2 + view.scale / 2, view.scale) * view.scale +
+                size / 2;
+            if (first < lo)
+                return first + view.scale;
+            if (first > hi)
+                return first - view.scale;
+            return first;
+        };
+        view.centre = {align(view.centre.x, view.size.x), align(view.centre.y, view.size.y)};
+        return view;
+    }
+
+    auto regenerate_(
+        bool immediate
+    ) -> void {
+        if (focus_) {
+            request_.centre = {};
+            request_.floor.reset();
+            request_.slice_y.reset();
+            args_.fit = args_.auto_scale = overview_ = true;
+        }
+        if (overview_) {
+            auto view = fit_request(args_, *terrain_);
+            if (!view && !args_.auto_scale) {
+                args_.auto_scale = true;
+                view             = fit_request(args_, *terrain_);
+            }
+            if (!view) {
+                error_ = view.error();
+                return;
+            }
+            request_.size  = view->size;
+            request_.scale = view->scale;
+        }
+        focus_.reset();
+        dirty_      = true;
+        invalidate_ = true;
+        after_      = clock_type::now() + std::chrono::milliseconds{immediate ? 0 : 210};
+    }
+
     auto reload_() -> void {
         auto updated = read_settings(args_.world);
         watcher_.retry(!updated);
@@ -108,46 +176,45 @@ private:
             error_ = updated.error();
             return;
         }
-        if (!terrain_ || overview_) {
-            const auto view = fit_request(args_, *updated);
-            if (!view) {
-                error_ = view.error();
-                return;
-            }
-            request_.size  = view->size;
-            request_.scale = view->scale;
-        }
         terrain_ = std::move(*updated);
         error_.clear();
-        dirty_ = true;
-        ++revision_;
+        regenerate_(true);
     }
 
     auto publish_() -> void {
-        auto result = pending_->finish();
+        auto result = builder_->finish();
         if (!result) {
             error_ = result.error();
             return;
         }
-        const auto image = render_map(*result);
-        auto& sprites    = get_engine().get_renderer().sprites();
+        auto& sprites = get_engine().get_renderer().sprites();
         if (sheet_.is_valid())
-            sprites.replace_sheet(sheet_, image);
+            sprites.replace_sheet(sheet_, result->image);
         else
-            sheet_ = sprites.add_sheet(image);
-        shown_ = std::move(*result);
+            sheet_ = sprites.add_sheet(result->image);
+        result->image   = {};
+        shown_          = std::move(*result);
+        shown_revision_ = revision_;
         duration_ =
             std::chrono::duration<float64, std::milli>(clock_type::now() - started_).count();
+        const auto& view  = shown_->request;
+        const auto& stats = shown_->stats;
         std::println(
             std::cout,
-            "Atlas revision={} layer={} center={},{} size={}x{} land={} elapsed_ms={:.1f}",
+            "Atlas revision={} seed={} layer={} center={},{} size={}x{} floor={} land={} "
+            "pages_new={} reused={} plans_new={} elapsed_ms={:.1f}",
             revision_,
-            layer_names[static_cast<std::size_t>(request_.layer)],
-            request_.centre.x,
-            request_.centre.y,
-            request_.size.x,
-            request_.size.y,
-            shown_->stats.land,
+            args_.world.settings.seed,
+            layer_names[static_cast<std::size_t>(view.layer)],
+            view.centre.x,
+            view.centre.y,
+            view.size.x,
+            view.size.y,
+            view.floor.value_or(-1) + 1,
+            stats.land,
+            stats.new_pages,
+            stats.reused_pages,
+            stats.new_plans,
             duration_
         );
         std::cout.flush();
@@ -160,27 +227,64 @@ private:
             return std::clamp(v, -world_side / 2, world_side / 2 - 1);
         };
         request_.centre = {bounded(centre.x), bounded(centre.y)};
-        request_.size   = size;
-        request_.scale  = std::max(1, (std::max(size.x, size.y) + 1023) / 1024);
-        overview_       = false;
-        dirty_          = true;
-        after_          = clock_type::now() + std::chrono::milliseconds{70};
+        if (focus_ &&
+            (std::abs(request_.centre.x - focus_->centre.x) > (size.x + focus_->side) / 2 ||
+             std::abs(request_.centre.y - focus_->centre.y) > (size.y + focus_->side) / 2))
+            focus_.reset();
+        if (request_.size != size) {
+            request_.size  = size;
+            request_.scale = std::max(1, (std::max(size.x, size.y) + 1023) / 1024);
+        }
+        overview_ = false;
+        dirty_    = true;
+    }
+
+    auto focus_on_(
+        const dungeon_info& dungeon
+    ) -> void {
+        focus_ = dungeon;
+        request_.slice_y.reset();
+        request_.floor      = 0;
+        request_.structures = true;
+        cave_view_          = false;
+        request_.caves      = false;
+        move_(dungeon.centre, vec2i{dungeon.side});
+    }
+
+    auto draw_(
+        vec2f origin, vec2f extent, float32 scale
+    ) -> void {
+        const auto& view = shown_->request;
+        const auto start = origin + vec2f{view.corner() - request_.corner()} * scale;
+        const auto span  = vec2f{view.pixels() * view.scale} * scale;
+        const auto end   = start + span;
+        const auto limit = origin + extent;
+        const vec2f low{std::max(start.x, origin.x), std::max(start.y, origin.y)};
+        const vec2f high{std::min(end.x, limit.x), std::min(end.y, limit.y)};
+        if (low.x >= high.x || low.y >= high.y)
+            return;
+        const auto framebuffer = ImGui::GetIO().DisplayFramebufferScale;
+        const vec2f dpi{framebuffer.x, framebuffer.y};
+        const gfx::sprite_quad quad{
+            .low     = low * dpi,
+            .high    = high * dpi,
+            .uv_low  = (low - start) / span,
+            .uv_high = (high - start) / span
+        };
+        get_engine().get_renderer().sprites().submit(sheet_, {&quad, 1});
     }
 
     auto canvas_(
         float32 left, ImVec2 display
     ) -> void {
-        const auto& view = shown_->request;
+        const auto& view = request_;
         const auto scale = std::min(
             (display.x - left) / static_cast<float32>(view.size.x),
             display.y / static_cast<float32>(view.size.y)
         );
-        const auto extent      = vec2f{view.size} * scale;
-        const auto origin      = (vec2f{display.x + left, display.y} - extent) * 0.5F;
-        const auto framebuffer = ImGui::GetIO().DisplayFramebufferScale;
-        const vec2f dpi{framebuffer.x, framebuffer.y};
-        const gfx::sprite_quad quad{.low = origin * dpi, .high = (origin + extent) * dpi};
-        get_engine().get_renderer().sprites().submit(sheet_, {&quad, 1});
+        const auto extent = vec2f{view.size} * scale;
+        const auto origin = (vec2f{display.x + left, display.y} - extent) * 0.5F;
+        draw_(origin, extent, scale);
         const auto& io    = ImGui::GetIO();
         const auto cursor = vec2f{io.MousePos.x, io.MousePos.y} - origin;
         if (io.WantCaptureMouse || cursor.x < 0 || cursor.y < 0 || cursor.x >= extent.x ||
@@ -196,15 +300,46 @@ private:
                     world_side
                 );
             };
-            const vec2i size{scaled(request_.size.x), scaled(request_.size.y)};
+            const vec2i size{scaled(view.size.x), scaled(view.size.y)};
             move_(point + size / 2 - vec2i{cursor / extent * vec2f{size}}, size);
+            return;
         }
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            drag_ = {};
         if (ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
             drag_ = drag_ + vec2f{io.MouseDelta.x, io.MouseDelta.y} / scale;
             const vec2i delta{drag_};
             drag_ = drag_ - vec2f{delta};
             if (delta != vec2i{})
-                move_(request_.centre - delta, request_.size);
+                move_(view.centre - delta, view.size);
+            return;
+        }
+        if (invalidate_ || revision_ != shown_revision_)
+            return;
+        if (view.structures && !view.floor && !view.slice_y) {
+            for (const auto& dungeon : shown_->dungeons) {
+                const auto p = dungeon.entrance;
+                if (static_cast<float32>(std::abs(p.x - point.x) + std::abs(p.z - point.y)) *
+                        scale >
+                    std::max(10.0F, 9.0F * view.scale * scale))
+                    continue;
+                ImGui::SetTooltip(
+                    "Dungeon  %d, %d, %d\n%d floors   Click to inspect",
+                    p.x,
+                    p.y,
+                    p.z,
+                    dungeon.floors
+                );
+                if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
+                    io.MouseDragMaxDistanceSqr[0] < io.MouseDragThreshold * io.MouseDragThreshold)
+                    focus_on_(dungeon);
+                return;
+            }
+        }
+        if (view.floor && focus_) {
+            ImGui::SetTooltip(
+                "X %d   Y %d   Z %d", point.x, focus_->elevations[*view.floor], point.y
+            );
             return;
         }
         const auto data = sample_at(*shown_->relief, point, view.layer);
@@ -218,7 +353,7 @@ private:
         );
         if (data.region) {
             const auto name = game::biome_name(shown_->relief->biomes()[data.biome]);
-            ImGui::Text("Region %u   Y %d", static_cast<uint32>(data.region), data.height);
+            ImGui::Text("Region %u   Surface Y %d", static_cast<uint32>(data.region), data.height);
             ImGui::TextUnformatted(name.data(), name.data() + name.size());
             if (!data.surface.is_empty())
                 ImGui::TextUnformatted(
@@ -227,6 +362,216 @@ private:
         } else
             ImGui::TextDisabled("Void");
         ImGui::EndTooltip();
+    }
+
+    auto shortcut_(
+        ImGuiKey key
+    ) const -> bool {
+        return !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(key, false);
+    }
+
+    auto world_() -> void {
+        auto& world = args_.world.settings;
+        ImGui::SetNextItemWidth(125);
+        bool changed = ImGui::InputScalar("Seed", ImGuiDataType_U32, &world.seed);
+        ImGui::SameLine();
+        if (ImGui::Button("Random seed") || shortcut_(ImGuiKey_R)) {
+            world.seed = static_cast<uint32>(random_());
+            changed    = true;
+        }
+        int32 radius = world.region_radius.value_or(1);
+        bool all     = !world.region_radius;
+        ImGui::SetNextItemWidth(125);
+        ImGui::BeginDisabled(all);
+        if (ImGui::InputInt("Radius", &radius)) {
+            world.region_radius = std::clamp(radius, 0, 127);
+            changed             = true;
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (ImGui::Checkbox("All", &all)) {
+            world.region_radius = all ? std::nullopt : std::optional<int32>{radius};
+            changed             = true;
+        }
+        if (changed && terrain_)
+            regenerate_(false);
+    }
+
+    auto generation_() -> void {
+        ImGui::TextWrapped("Seed and radius apply to this session only.");
+        if (ImGui::Button("Reset")) {
+            args_.world.settings = initial_;
+            terrain_             = args_.world.base();
+            regenerate_(false);
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(watcher_.retrying());
+        if (ImGui::Button("Save settings")) {
+            const auto saved =
+                game::save_terrain_settings(args_.world.file, *terrain_, default_voxel_catalog());
+            if (!saved)
+                error_ = saved.error();
+            else
+                error_.clear();
+        }
+        ImGui::EndDisabled();
+        if (edit_generation(*terrain_))
+            regenerate_(false);
+    }
+
+    auto floors_() -> void {
+        auto& floor       = *request_.floor;
+        const int32 count = focus_ ? focus_->floors : 6;
+        if (shortcut_(ImGuiKey_PageDown) && floor + 1 < count) {
+            ++floor;
+            dirty_ = true;
+        }
+        if (shortcut_(ImGuiKey_PageUp) && floor > 0) {
+            --floor;
+            dirty_ = true;
+        }
+        ImGui::TextUnformatted("Floor");
+        for (int32 i = 0; i < count; ++i) {
+            ImGui::SameLine();
+            const char number[]{static_cast<char>('1' + i), 0};
+            if (ImGui::RadioButton(number, floor == i)) {
+                floor  = i;
+                dirty_ = true;
+            }
+        }
+        if (focus_) {
+            const auto y = focus_->elevations[floor];
+            ImGui::Text(
+                "Y %d   Depth %d   Rooms %d", y, focus_->entrance.y - y, focus_->rooms[floor]
+            );
+            const auto p = focus_->heart;
+            ImGui::Text("Heart on %d   (%d, %d, %d)", count, p.x, p.y, p.z);
+        } else {
+            ImGui::TextWrapped(
+                "Each dungeon uses its own floor height. Shorter dungeons are hidden."
+            );
+        }
+        auto& parts = request_.parts;
+        dirty_ |= ImGui::Checkbox("Rooms", &parts.rooms);
+        ImGui::SameLine(150);
+        dirty_ |= ImGui::Checkbox("Corridors", &parts.passages);
+        swatch({105, 232, 248});
+        dirty_ |= ImGui::Checkbox("Stairs", &parts.stairs);
+        ImGui::SameLine(150);
+        swatch({255, 174, 55});
+        dirty_ |= ImGui::Checkbox("Treasure", &parts.treasure);
+        swatch(structure_color(game::dungeon_object));
+        dirty_ |= ImGui::Checkbox("Heart", &parts.heart);
+    }
+
+    auto layers_() -> void {
+        int32 mode = request_.floor ? 1 : request_.slice_y ? 3 : cave_view_ ? 2 : 0;
+        ImGui::SetNextItemWidth(200);
+        if (ImGui::Combo("View", &mode, "Surface\0Dungeon floors\0Caves\0Custom Y\0")) {
+            request_.floor.reset();
+            request_.slice_y.reset();
+            cave_view_          = mode == 2;
+            request_.structures = mode != 2;
+            request_.caves      = mode == 2 || mode == 3;
+            if (mode == 1)
+                request_.floor = 0;
+            if (mode == 3)
+                request_.slice_y = focus_ ? focus_->elevations[0] : 0;
+            dirty_ = true;
+        }
+        if (mode == 1)
+            floors_();
+        else {
+            if (mode == 3) {
+                ImGui::SetNextItemWidth(200);
+                if (ImGui::InputInt("Y", &*request_.slice_y, 1, game::dungeon_layout::floor_drop)) {
+                    *request_.slice_y = std::clamp(*request_.slice_y, -4096, 4095);
+                    dirty_            = true;
+                }
+            }
+            if (mode != 2) {
+                dirty_ |= ImGui::Checkbox("Structures", &request_.structures);
+                ImGui::SameLine(150);
+                dirty_ |= ImGui::Checkbox("Caves", &request_.caves);
+            }
+            if (mode == 0) {
+                for (std::size_t i = 0; i < layer_names.size(); ++i) {
+                    const auto layer = static_cast<map_layer>(i);
+                    if (ImGui::Selectable(layer_names[i].data(), request_.layer == layer) ||
+                        shortcut_(static_cast<ImGuiKey>(ImGuiKey_1 + i))) {
+                        request_.layer = layer;
+                        dirty_         = true;
+                    }
+                }
+            }
+        }
+        dirty_ |= ImGui::Checkbox("Tile grid", &request_.grid);
+        if (mode != 1) {
+            ImGui::SameLine(150);
+            dirty_ |= ImGui::Checkbox("Start", &request_.start);
+        }
+    }
+
+    auto map_controls_() -> void {
+        layers_();
+        ImGui::SeparatorText("Navigation");
+        ImGui::Text(
+            "X %d   Z %d   %d x %d",
+            request_.centre.x,
+            request_.centre.y,
+            request_.size.x,
+            request_.size.y
+        );
+        if (ImGui::Button("Overview") || shortcut_(ImGuiKey_Home)) {
+            move_({}, vec2i{overview_size(*terrain_, args_.world.settings)});
+            focus_.reset();
+            request_.floor.reset();
+            request_.slice_y.reset();
+            request_.structures = true;
+            cave_view_          = false;
+            request_.caves      = false;
+            overview_           = true;
+            args_.fit = args_.auto_scale = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("64 x 64 tiles")) {
+            focus_.reset();
+            move_({}, vec2i{world_side});
+        }
+        ImGui::TextDisabled("Wheel to zoom, drag to pan");
+        dirty_ |= ImGui::Checkbox("Object statistics", &request_.statistics);
+        if (shown_ && !invalidate_ && revision_ == shown_revision_) {
+            const auto& dungeons = shown_->dungeons;
+            if (!dungeons.empty() && request_.structures) {
+                ImGui::SeparatorText("Dungeons");
+                if (ImGui::Button("Nearest (F)") || shortcut_(ImGuiKey_F)) {
+                    const auto dist = [&](const dungeon_info& d) {
+                        const auto delta = vec2f{d.centre - request_.centre};
+                        return delta.x * delta.x + delta.y * delta.y;
+                    };
+                    focus_on_(*std::ranges::min_element(dungeons, {}, dist));
+                }
+                ImGui::SameLine();
+                ImGui::TextDisabled("%zu in view", dungeons.size());
+                if (ImGui::BeginListBox(
+                        "##dungeons", {-1, ImGui::GetTextLineHeightWithSpacing() * 3.5F}
+                    )) {
+                    ImGuiListClipper clipper;
+                    clipper.Begin(static_cast<int32>(dungeons.size()));
+                    while (clipper.Step())
+                        for (int32 i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+                            const auto& d = dungeons[i];
+                            const auto p  = d.entrance;
+                            const auto label =
+                                std::format("{} floors   X {}  Z {}", d.floors, p.x, p.z);
+                            if (ImGui::Selectable(label.c_str(), focus_ && focus_->seed == d.seed))
+                                focus_on_(d);
+                        }
+                    ImGui::EndListBox();
+                }
+            }
+            legend_();
+        }
     }
 
     auto controls_(
@@ -240,68 +585,27 @@ private:
             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                 ImGuiWindowFlags_NoSavedSettings
         );
-        ImGui::TextUnformatted("Atlas");
-        ImGui::SameLine();
-        ImGui::Text("Seed %u", args_.world.settings.seed);
-        ImGui::Text("%s", file_name_.c_str());
+        ImGui::Text("Atlas    %s", file_name_.c_str());
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("%s", args_.world.file.string().c_str());
-        if (!error_.empty()) {
+        if (!error_.empty())
             ImGui::TextWrapped("Error: %s", error_.c_str());
-        } else if (pending_ || dirty_)
+        else if (building_ || dirty_)
             ImGui::TextUnformatted("Building map...");
         else
             ImGui::TextDisabled("Revision %u  /  %.0f ms", revision_, duration_);
-        ImGui::SeparatorText("Layer");
-        for (std::size_t i = 0; i < layer_names.size(); ++i) {
-            const auto layer = static_cast<map_layer>(i);
-            if (ImGui::Selectable(layer_names[i].data(), request_.layer == layer) ||
-                (!ImGui::GetIO().WantTextInput &&
-                 ImGui::IsKeyPressed(static_cast<ImGuiKey>(ImGuiKey_1 + i), false))) {
-                request_.layer = layer;
-                dirty_         = true;
+        world_();
+        if (terrain_ && ImGui::BeginTabBar("##tabs")) {
+            if (ImGui::BeginTabItem("Map")) {
+                map_controls_();
+                ImGui::EndTabItem();
             }
-        }
-        ImGui::SeparatorText("Overlays");
-        dirty_ |= ImGui::Checkbox("Structures", &request_.structures);
-        ImGui::SameLine(151);
-        dirty_ |= ImGui::Checkbox("Caves", &request_.caves);
-        dirty_ |= ImGui::Checkbox("Tile grid", &request_.grid);
-        ImGui::SameLine(151);
-        dirty_ |= ImGui::Checkbox("Start", &request_.start);
-        bool slice = request_.slice_y.has_value();
-        if (ImGui::Checkbox("Plan slice", &slice)) {
-            request_.slice_y = slice ? std::optional<int32>{0} : std::nullopt;
-            if (slice && !request_.structures && !request_.caves)
-                request_.structures = true;
-            dirty_ = true;
-        }
-        if (slice) {
-            ImGui::SameLine(151);
-            ImGui::SetNextItemWidth(-1);
-            if (ImGui::InputInt("##y", &*request_.slice_y, 1, 12)) {
-                *request_.slice_y = std::clamp(*request_.slice_y, -4096, 4095);
-                dirty_            = true;
+            if (ImGui::BeginTabItem("Generation")) {
+                generation_();
+                ImGui::EndTabItem();
             }
+            ImGui::EndTabBar();
         }
-        ImGui::SeparatorText("View");
-        ImGui::Text("X %d   Z %d", request_.centre.x, request_.centre.y);
-        ImGui::TextDisabled(
-            "%d x %d   /   %d vox/px", request_.size.x, request_.size.y, request_.scale
-        );
-        if (ImGui::Button("Overview") && terrain_) {
-            move_({}, vec2i{overview_size(*terrain_, args_.world.settings)});
-            overview_        = true;
-            args_.fit        = true;
-            args_.auto_scale = true;
-        }
-        ImGui::SameLine();
-        if (ImGui::Button("64 x 64 tiles"))
-            move_({}, vec2i{world_side});
-        ImGui::TextDisabled("Wheel to zoom, drag to pan");
-        dirty_ |= ImGui::Checkbox("Object statistics", &request_.statistics);
-        if (shown_)
-            legend_();
         ImGui::End();
     }
 
@@ -325,19 +629,9 @@ private:
                 ImGui::Text("Bounds XZ %u   XYZ %u", stats.overlaps, stats.intersections);
                 ImGui::Text("Sites rejected %u", stats.rejected);
             }
-            if (map.request.structures || map.request.statistics)
-                for (const auto& object : map.objects) {
-                    if (const auto dungeon = game::unpack_dungeon(object)) {
-                        const auto p     = dungeon->entrance;
-                        const auto label = std::format("Dungeon  {}, {}", p.x, p.z);
-                        if (ImGui::Button(label.c_str())) {
-                            move_({p.x, p.z + 24}, vec2i{144});
-                            request_.structures = true;
-                            request_.slice_y    = p.y - game::dungeon_layout::floor_drop;
-                        }
-                    }
-                }
         }
+        if (map.request.floor)
+            return;
         if (map.request.layer == map_layer::biomes) {
             ImGui::SeparatorText("Land cover");
             for (std::size_t i = 0; i < stats.biomes.size(); ++i) {
@@ -360,12 +654,21 @@ private:
 
     task_executor& executor_;
     options args_;
+    game::world_settings initial_;
     map_request request_;
+    bool cave_view_ = request_.caves && !request_.structures && !request_.slice_y;
+    std::mt19937 random_{static_cast<uint32>(clock_type::now().time_since_epoch().count())};
+    std::optional<dungeon_info> focus_;
+    int32 active_scale_    = 0;
+    uint32 shown_revision_ = 0;
+    bool building_         = false;
+    bool cancelled_        = false;
+    bool invalidate_       = false;
     std::string file_name_;
     settings_watcher watcher_;
     std::optional<game::terrain_params> terrain_;
     std::optional<map_snapshot> shown_;
-    std::unique_ptr<map_builder> pending_;
+    std::unique_ptr<map_builder> builder_;
     gfx::sprite_sheet sheet_;
     std::string error_;
     vec2f drag_{};

@@ -13,21 +13,36 @@ using P = terrain_params;
 struct terrain_number_field {
     std::string_view key;
     std::variant<float32 terrain_params::*, int32 terrain_params::*> member;
-    float32 min = 0.0F;
-    float32 max = 1.0F;
+    float32 min    = 0.0F;
+    float32 max    = 1.0F;
+    bool automatic = false;
 };
 
 constexpr std::array number_fields = {
     terrain_number_field{"region_spacing_voxels", &P::region_spacing_voxels, 256.0F, 4096.0F},
+    terrain_number_field{"region_stretch", &P::region_stretch},
     terrain_number_field{"region_jitter", &P::region_jitter, 0.0F, 0.45F},
     terrain_number_field{"region_warp_voxels", &P::region_warp_voxels, 0.0F, 200.0F},
     terrain_number_field{"region_warp_frequency", &P::region_warp_frequency, 0.0005F, 0.02F},
+    terrain_number_field{"height_scale", &P::height_scale, 0.2F, 2.0F},
     terrain_number_field{"relief_warp_frequency", &P::relief_warp_frequency, 0.0005F, 0.02F},
     terrain_number_field{"relief_warp_voxels", &P::relief_warp_voxels, 0.0F, 120.0F},
     terrain_number_field{"landscape_frequency", &P::landscape_frequency, 0.0002F, 0.01F},
     terrain_number_field{"moisture_frequency", &P::moisture_frequency, 0.0002F, 0.02F},
     terrain_number_field{"biome_blend", &P::biome_blend, 0.01F, 0.5F},
     terrain_number_field{"tone_blend", &P::tone_blend, 0.01F, 1.0F},
+    terrain_number_field{"tree_density", &P::tree_density, 0.0F, 2.0F},
+    terrain_number_field{"grass_density", &P::grass_density, 0.0F, 2.0F},
+    terrain_number_field{"cave_density", &P::cave_density},
+    terrain_number_field{"cave_branching", &P::cave_branching},
+    terrain_number_field{"cave_depth_chunks", &P::dungeon_depth_chunks, 1.0F, 8.0F},
+    terrain_number_field{"dungeons_min", &P::dungeons_min, 1.0F, 3.0F},
+    terrain_number_field{"dungeons_max", &P::dungeons_max, 1.0F, 3.0F},
+    terrain_number_field{"dungeon_floors", &P::dungeon_floors, 2.0F, 6.0F, true},
+    terrain_number_field{"dungeon_rooms", &P::dungeon_rooms, 8.0F, 16.0F, true},
+    terrain_number_field{"dungeon_branching", &P::dungeon_branching},
+    terrain_number_field{"ruins_density", &P::ruins_density},
+    terrain_number_field{"graveyard_density", &P::graveyard_density},
 };
 
 struct terrain_flag_field {
@@ -83,7 +98,8 @@ auto parse_world(
             return std::unexpected{json::describe(value.error())};
         }
         if (std::abs(*value) > std::numeric_limits<float32>::max() ||
-            static_cast<float32>(*value) < field->min ||
+            (static_cast<float32>(*value) < field->min && !(field->automatic && *value == 0)) ||
+            (std::holds_alternative<int32 P::*>(field->member) && std::trunc(*value) != *value) ||
             static_cast<float32>(*value) > field->max) {
             return failure(item, "terrain setting outside allowed bounds");
         }
@@ -99,6 +115,8 @@ auto parse_world(
             field->member
         );
     }
+    if (out.dungeons_min > out.dungeons_max)
+        return failure(world, "dungeons_min exceeds dungeons_max");
     return {};
 }
 
@@ -342,8 +360,9 @@ auto terrain_number(
             [&params](auto member) -> std::variant<float32*, int32*> { return &(params.*member); },
             field.member
         ),
-        .min = field.min,
-        .max = field.max,
+        .min       = field.min,
+        .max       = field.max,
+        .automatic = field.automatic,
     };
 }
 

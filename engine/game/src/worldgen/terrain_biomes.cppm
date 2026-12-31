@@ -83,6 +83,7 @@ struct column_facts {
     float64 z                 = 0.0;
     int32 surface             = 0;
     float32 slope             = 0.0F;
+    float32 grass_density     = 1.0F;
 
     std::array<neighbour_tone, tone_capacity> neighbour{};
     uint8 neighbours        = 0;

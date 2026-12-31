@@ -100,7 +100,7 @@ public:
                     if (view_.layer == map_layer::regions &&
                         (left.region != value.region || above.region != value.region))
                         shade = ink;
-                    if (view_.slice_y)
+                    if (view_.slice_y || view_.floor)
                         shade = mix(shade, ink, 205);
                 }
                 constexpr int32 side = content::tile_side_voxels;
@@ -113,21 +113,21 @@ public:
                 put_(pixel, shade);
             }
         }
-        if (view_.layer == map_layer::vegetation) {
+        if (view_.layer == map_layer::vegetation && !view_.floor) {
             for (const auto tree : map.trees)
                 disc_(view_.pixel_of(tree), 2 / view_.scale, trunk);
         }
-        if (view_.caves) {
+        if (view_.caves && !view_.floor) {
             for (const auto& object : map.objects)
                 if (object.kind == game::cave_object)
                     cave_(object);
         }
-        if (view_.structures) {
+        if (view_.structures || view_.floor) {
             for (const auto& object : map.objects)
                 if (object.kind != game::cave_object)
                     structure_(object);
         }
-        if (view_.start) {
+        if (view_.start && !view_.floor) {
             const auto c = view_.pixel_of({});
             disc_(c, 7, ink);
             disc_(c, 5, paper);
@@ -197,13 +197,52 @@ private:
         }
     }
 
+    auto floor_(
+        const game::dungeon_layout& dungeon, int32 index
+    ) -> void {
+        if (index >= dungeon.floors)
+            return;
+        const auto& parts = view_.parts;
+        const int32 y     = dungeon.floor_y(index);
+        if (parts.passages)
+            for (std::size_t i = 0; i < dungeon.passages.size(); ++i) {
+                const auto& passage = dungeon.passages[i];
+                if (passage.low.y == y && !dungeon.is_step(i))
+                    box_(passage, halls, true);
+            }
+        for (const auto& room : dungeon.rooms) {
+            if (room.floor != index)
+                continue;
+            if (room.kind == game::room_kind::treasury && parts.treasure)
+                box_(room.bounds, {255, 174, 55}, true);
+            else if (room.kind == game::room_kind::heart && parts.heart)
+                box_(room.bounds, entrance, true);
+            else if (parts.rooms)
+                box_(room.bounds, paper, true);
+        }
+        if (parts.stairs)
+            for (const auto& stairs : dungeon.stairs) {
+                if (stairs.floor != index && stairs.floor != index + 1)
+                    continue;
+                for (std::size_t i = 0; i < stairs.step_count; ++i)
+                    box_(dungeon.passages[stairs.first_passage + i], tunnel, true);
+                disc_(project_(stairs.floor == index ? stairs.bottom : stairs.top), 1, ink);
+            }
+    }
+
     auto structure_(
         const content::placed_object& obj
     ) -> void {
         if (!crosses_(obj.bounds.low.y, obj.bounds.high.y))
             return;
-        const auto shade = structure_color(obj.kind);
-        if (const auto dungeon = game::unpack_dungeon(obj); dungeon && view_.slice_y) {
+        const auto shade   = structure_color(obj.kind);
+        const auto dungeon = game::unpack_dungeon(obj);
+        if (view_.floor) {
+            if (dungeon)
+                floor_(*dungeon, *view_.floor);
+            return;
+        }
+        if (dungeon && view_.slice_y) {
             for (const auto& passage : dungeon->passages)
                 box_(passage, halls, true);
             for (const auto& room : dungeon->rooms)
@@ -211,15 +250,15 @@ private:
             return;
         }
         box_(obj.bounds, ink, false);
-        const auto mid     = project_(obj.bounds.low + (obj.bounds.high - obj.bounds.low) / 2);
+        const auto mid     = dungeon ?
+                project_(dungeon->entrance) :
+                project_(obj.bounds.low + (obj.bounds.high - obj.bounds.low) / 2);
         const int32 radius = obj.kind == game::dungeon_object ? 7 : 4;
         for (int32 dz = -radius - 1; dz <= radius + 1; ++dz) {
             const auto dx = radius + 1 - std::abs(dz);
             for (int32 x = -dx; x <= dx; ++x)
                 put_(mid + vec2i{x, dz}, std::abs(x) == dx ? ink : shade);
         }
-        if (obj.kind == game::dungeon_site_object)
-            disc_(mid, 2, ink);
     }
 
     auto cave_(
@@ -269,8 +308,6 @@ auto structure_color(
         return tunnel;
     if (kind == game::dungeon_object)
         return entrance;
-    if (kind == game::dungeon_site_object)
-        return {255, 167, 94};
     if (kind == game::shrine_object)
         return {255, 216, 103};
     if (kind == game::altar_object)

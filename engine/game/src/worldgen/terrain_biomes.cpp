@@ -94,7 +94,9 @@ namespace {
     const float64 t = 0.5 + (0.5 * std::tanh(n * wave_stretch));
 
     const float64 threshold =
-        ((1.0 - static_cast<float64>(cover.density)) * (1.0 + (2.0 * grass_edge))) - grass_edge;
+        ((1.0 - static_cast<float64>(std::min(1.0F, cover.density * column.grass_density))) *
+         (1.0 + (2.0 * grass_edge))) -
+        grass_edge;
     const float64 chance = smoothstep(threshold - grass_edge, threshold + grass_edge, t);
     if (column_unit(column.x, column.z, 0x6772617373ULL) >= chance) {
         return std::nullopt;

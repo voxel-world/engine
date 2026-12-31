@@ -44,36 +44,54 @@ auto check_dungeon(
         .height     = box->size.y,
         .leg_voxels = world.get<ecs::walker_gait_component>(player).gait.leg_voxels,
     };
-    const auto feet = [&](vec3i cell) {
-        return standing_point(cell, grid->world_units_per_voxel());
-    };
-    std::vector<vec3f> stops{
-        world.get<ecs::transform_component>(player).get_position(), feet(dungeon.entrance)
-    };
-    for (const auto& room : dungeon.rooms) {
-        if (room.kind == game::room_kind::landing || room.kind == game::room_kind::junction) {
-            const auto& bounds = room.bounds;
-            stops.push_back(feet(
-                {std::midpoint(bounds.low.x, bounds.high.x),
-                 bounds.low.y,
-                 std::midpoint(bounds.low.z, bounds.high.z)}
-            ));
-        }
+    if (dungeon.route.empty() || dungeon.route.front() != dungeon.entrance ||
+        dungeon.route.back() != dungeon.heart) {
+        log::error("dungeon route must connect the entrance and the heart");
+        return false;
     }
-    stops.push_back(feet(dungeon.heart));
     game::path_search search;
+    std::vector<vec3f> stops;
+    stops.reserve(dungeon.route.size() + 1);
+    stops.push_back(world.get<ecs::transform_component>(player).get_position());
+    for (const auto at : dungeon.route) {
+        const vec3f point   = standing_point(at, grid->world_units_per_voxel());
+        const auto standing = search.stand_near(*grid, walker, point);
+        if (standing != point) {
+            const int32 unit = grid->world_units_per_voxel();
+            log::error(
+                "dungeon route blocked at voxel ({}, {}, {}), ground {}, feet clear {}, "
+                "nearby footing {}",
+                at.x,
+                at.y,
+                at.z,
+                !grid->get_voxel((at - vec3i{0, 1, 0}) * unit).is_empty(),
+                grid->get_voxel(at * unit).is_empty(),
+                standing.has_value()
+            );
+            return false;
+        }
+        stops.push_back(point);
+    }
     std::vector<vec3f> path;
     for (const std::string_view direction : {"to heart", "back to spawn"}) {
         std::size_t steps = 0;
         for (std::size_t index = 1; index < stops.size(); ++index) {
-            if (search.find(*grid, walker, stops[index - 1], stops[index], path) !=
-                game::path_outcome::reached) {
+            const vec3f from = stops[index - 1];
+            const vec3f to   = stops[index];
+            if (search.find(*grid, walker, from, to, path) != game::path_outcome::reached) {
                 log::error(
-                    "dungeon route {} failed at segment {}/{} after {} nodes",
+                    "dungeon route {} failed at segment {}/{} after {} nodes, "
+                    "from ({}, {}, {}) to ({}, {}, {})",
                     direction,
                     index,
                     stops.size() - 1,
-                    search.get_last_expanded()
+                    search.get_last_expanded(),
+                    from.x,
+                    from.y,
+                    from.z,
+                    to.x,
+                    to.y,
+                    to.z
                 );
                 return false;
             }
@@ -219,13 +237,15 @@ arena_app::arena_app(
         const vec3f post = standing_point(at, generator_params_.world_units_per_voxel);
         player_post_     = {post.x, post.z};
         log::info(
-            "home dungeon spawn ({}, {}, {}), heart ({}, {}, {})",
+            "home dungeon spawn ({}, {}, {}), heart ({}, {}, {}), {} floors, {} rooms",
             at.x,
             at.y,
             at.z,
             dungeon_->heart.x,
             dungeon_->heart.y,
-            dungeon_->heart.z
+            dungeon_->heart.z,
+            dungeon_->floors,
+            dungeon_->rooms.size()
         );
         std::erase_if(debug_keys_, [](const debug_key& binding) {
             return binding.key == plat::keyboard::keys::F6 ||
@@ -252,6 +272,17 @@ arena_app::arena_app(
             .height_follow_seconds = 0.1f,
         }
     );
+    if (dungeon_passed_ && dungeon_) {
+        auto& shells      = world.edit<ecs::world_view_component>(session_->body()).shells;
+        const auto top    = content::tile_floor_div(dungeon_->entrance.y + 4, ecs::chunk::size);
+        const auto bottom = content::tile_floor_div(dungeon_->heart.y - 1, ecs::chunk::size);
+        shells.visible.half_height = std::max(shells.visible.half_height, top - bottom + 1);
+        if (!shot_) {
+            shells.visible.radius  = shells.near.radius;
+            shells.far_tiles       = 0;
+            shells.lookahead_tiles = 0;
+        }
+    }
     world.system<game::outfit_system>().grant(session_->body());
     register_debug_panels(get_engine(), session_->body(), session_->camera(), day_night_);
 
@@ -692,7 +723,8 @@ auto arena_app::update(
         const auto& shown = session_->shown_pose();
         get_engine().get_camera().set_position(shown.position);
         get_engine().get_camera().set_rotation(shown.pitch_degrees, shown.yaw_degrees);
-        if (dungeon_passed_ && dungeon_ && world.system<ecs::world_grid_system>().light_settled()) {
+        const auto& grid = world.system<ecs::world_grid_system>();
+        if (dungeon_passed_ && dungeon_ && grid.streaming_settled() && grid.light_settled()) {
             *dungeon_passed_ = check_dungeon(world, session_->body(), *dungeon_);
             dungeon_passed_  = nullptr;
             if (!shot_) {
@@ -1164,9 +1196,10 @@ auto arena_app::tick_shot_() -> void {
     const auto backlog = renderer.get_mesh_backlog();
     const bool meshing =
         !backlog.waiting.empty() || !backlog.meshing.empty() || !backlog.writing.empty();
-    const bool ready = dungeon_ ? session_->is_placed() : model_memory_scene_ready();
-    if (!ready || renderer.has_pending_meshes() || meshing ||
-        !get_engine().get_world().system<ecs::world_grid_system>().light_settled()) {
+    const auto& grid = get_engine().get_world().system<ecs::world_grid_system>();
+    const bool ready =
+        dungeon_ ? session_->is_placed() && grid.streaming_settled() : model_memory_scene_ready();
+    if (!ready || renderer.has_pending_meshes() || meshing || !grid.light_settled()) {
         shot_frames_ = 0;
         return;
     }

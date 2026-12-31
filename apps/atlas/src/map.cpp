@@ -3,6 +3,7 @@ module vw.atlas;
 import std;
 import vw.core;
 import vw.world;
+import vw.gfx.image;
 import vw.world.content;
 import vw.game.worldgen;
 
@@ -67,24 +68,113 @@ auto map_snapshot::at(
     return samples[offset(pixel, request.pixels().x)];
 }
 
+struct map_builder::cache {
+    struct page {
+        vec2i first;
+        vec2i size;
+        bool detailed = false;
+        std::vector<map_sample> samples;
+    };
+
+    struct tile {
+        uint64 last = 0;
+        int32 scale = 0;
+        vec2i phase{};
+        std::optional<content::region_raster> raster;
+        std::vector<content::region_id> regions;
+        std::optional<std::vector<vec2i>> trees;
+        std::vector<page> pages;
+    };
+
+    struct region {
+        uint64 last = 0;
+        std::shared_ptr<const content::region_plan> plan;
+        uint32 rejected = 0;
+    };
+
+    static constexpr int32 side = content::world_tiles_side;
+    std::vector<tile> tiles     = std::vector<tile>(side * side);
+    std::vector<region> plans   = std::vector<region>(std::size_t{1} << 16);
+    uint64 tick                 = 0;
+
+    auto tile_at(
+        vec2i coord
+    ) -> tile& {
+        return tiles[offset(coord + vec2i{side / 2}, side)];
+    }
+
+    auto trim() -> void {
+        constexpr std::size_t budget = 64 * 1024 * 1024 / sizeof(map_sample);
+        std::size_t samples          = 0;
+        std::vector<tile*> older;
+        for (auto& entry : tiles) {
+            if (!entry.last)
+                continue;
+            if (tick - entry.last > 12) {
+                entry = {};
+                continue;
+            }
+            for (const auto& block : entry.pages)
+                samples += block.samples.size();
+            if (entry.last != tick)
+                older.push_back(&entry);
+        }
+        if (samples > budget) {
+            std::ranges::sort(older, {}, &tile::last);
+            for (auto* entry : older) {
+                for (const auto& block : entry->pages)
+                    samples -= block.samples.size();
+                entry->pages.clear();
+                if (samples <= budget)
+                    break;
+            }
+        }
+        for (auto& entry : plans)
+            if (entry.plan && tick - entry.last > 12)
+                entry = {};
+    }
+};
+
 map_builder::map_builder(
     task_executor& executor,
     map_request request,
     game::terrain_params terrain,
-    game::world_settings settings
+    game::world_settings settings,
+    bool interactive
 )
-    : map_{.request = request, .relief = std::make_shared<const game::relief_noise>(std::move(terrain), settings)}
-    , levels_{game::overworld_levels(map_.relief)}
-    , flora_{map_.relief}
+    : relief_{std::make_shared<const game::relief_noise>(std::move(terrain), settings)}
+    , cache_{interactive ? std::make_unique<cache>() : nullptr}
+    , levels_{game::overworld_levels(relief_)}
+    , flora_{relief_}
     , jobs_{executor, [this](uint32, std::size_t& index) {
                 if (!cancelled_.load(std::memory_order_relaxed))
                     run_(index);
             }} {
-    if (!request.valid()) {
+    if (!restart(request))
         cancelled_ = true;
-        return;
+}
+
+auto map_builder::restart(
+    map_request request
+) -> bool {
+    if (stage_ != stage::complete || !request.valid())
+        return false;
+    cancelled_ = false;
+    map_       = {.request = request, .relief = relief_};
+    stage_     = stage::prepare;
+    submit_(1);
+    return true;
+}
+
+auto map_builder::prepare_() -> void {
+    if (cache_) {
+        ++cache_->tick;
+        cache_->trim();
     }
-    const auto extent = request.pixels();
+    plans_.clear();
+    tiles_.clear();
+    const auto& request = map_.request;
+    const auto extent   = request.pixels();
     map_.samples.resize(static_cast<std::size_t>(extent.x) * extent.y);
     const auto first = tile_of(request.corner());
     const auto last  = tile_of(request.corner() + request.size - vec2i{1});
@@ -94,7 +184,6 @@ map_builder::map_builder(
                 tiles_.push_back({.coord = {x, z}});
         }
     }
-    submit_(tiles_.size());
 }
 
 map_builder::~map_builder() {
@@ -121,21 +210,119 @@ auto map_builder::run_(
     std::size_t index
 ) -> void {
     switch (stage_) {
+        case stage::prepare:
+            prepare_();
+            break;
         case stage::terrain:
-            sample_tile_(tiles_[index]);
+            if (cache_)
+                cached_tile_(tiles_[index]);
+            else
+                sample_tile_(tiles_[index]);
             break;
-        case stage::plans: {
-            const auto id = plans_[index].region;
-            plans_[index] = map_.request.statistics ?
-                game::overworld_planner{map_.relief}.plan_with_stats(id, rejected_[index]) :
-                levels_.planner->plan(id);
+        case stage::plans:
+            plan_(plans_[index]);
             break;
-        }
+        case stage::compose:
+            compose_();
+            break;
         case stage::trees:
             trees_(tiles_[index]);
             break;
         case stage::complete:
             break;
+    }
+}
+
+auto map_builder::plan_(
+    plan_work& work
+) -> void {
+    const auto id = work.region;
+    auto* cached  = cache_ ? &cache_->plans[id] : nullptr;
+    if (cached) {
+        cached->last = cache_->tick;
+        if (cached->plan) {
+            work.plan     = cached->plan;
+            work.rejected = cached->rejected;
+            work.reused   = true;
+            return;
+        }
+    }
+    auto made = cache_ || map_.request.statistics ?
+        game::overworld_planner{relief_}.plan_with_stats(id, work.rejected) :
+        levels_.planner->plan(id);
+    work.plan = std::make_shared<const content::region_plan>(std::move(made));
+    if (cached) {
+        cached->plan     = work.plan;
+        cached->rejected = work.rejected;
+    }
+}
+
+auto map_builder::cached_tile_(
+    tile_work& work
+) -> void {
+    const auto& view  = map_.request;
+    auto& tile        = cache_->tile_at(work.coord);
+    tile.last         = cache_->tick;
+    const auto origin = work.coord * tile_side;
+    const auto phase  = view.point(view.pixel_of(origin + vec2i{view.scale - 1})) - origin;
+    if (tile.scale != view.scale || tile.phase != phase) {
+        tile.pages.clear();
+        tile.scale = view.scale;
+        tile.phase = phase;
+    }
+    if (!tile.raster) {
+        tile.raster  = levels_.layout->raster_of(work.coord);
+        tile.regions = ecs::regions_in(*tile.raster);
+    }
+    if (view.needs_plans())
+        work.regions = tile.regions;
+    if (tile.regions.empty())
+        return;
+    const int32 span   = view.scale == 1 ? 128 : view.scale == 2 ? 256 : tile_side;
+    const int32 blocks = tile_side / span;
+    if (tile.pages.empty())
+        tile.pages.resize(static_cast<std::size_t>(blocks * blocks));
+    const auto extent = view.pixels();
+    for (int32 bz = 0; bz < blocks; ++bz) {
+        for (int32 bx = 0; bx < blocks; ++bx) {
+            const auto corner = origin + vec2i{bx, bz} * span;
+            const auto first  = view.pixel_of(corner + vec2i{view.scale - 1});
+            const auto end    = view.pixel_of(corner + vec2i{span - 1}) + vec2i{1};
+            const vec2i low{std::max(first.x, 0), std::max(first.y, 0)};
+            const vec2i high{std::min(end.x, extent.x), std::min(end.y, extent.y)};
+            if (low.x >= high.x || low.y >= high.y)
+                continue;
+            auto& block = tile.pages[offset({bx, bz}, blocks)];
+            if (block.samples.empty() || (view.detailed() && !block.detailed)) {
+                cache::page made{
+                    .first = view.point(first), .size = end - first, .detailed = view.detailed()
+                };
+                made.samples.resize(static_cast<std::size_t>(made.size.x) * made.size.y);
+                for (int32 z = 0; z < made.size.y; ++z) {
+                    if (cancelled_.load(std::memory_order_relaxed))
+                        return;
+                    for (int32 x = 0; x < made.size.x; ++x) {
+                        const auto point = made.first + vec2i{x, z} * view.scale;
+                        const auto local = (point - origin) / cell_side;
+                        const auto id    = tile.raster->at(local.x, local.y);
+                        made.samples[offset({x, z}, made.size.x)] =
+                            sample(*relief_, point, id, view.layer);
+                    }
+                }
+                block = std::move(made);
+                ++work.created;
+            } else {
+                ++work.reused;
+            }
+            for (int32 z = low.y; z < high.y; ++z) {
+                const vec2i row{low.x, z};
+                std::copy_n(
+                    block.samples.data() + offset(row - first, block.size.x),
+                    high.x - low.x,
+                    map_.samples.data() + offset(row, extent.x)
+                );
+            }
+        }
     }
 }
 
@@ -169,38 +356,59 @@ auto map_builder::trees_(
 ) -> void {
     if (tile.regions.empty() || !map_.relief->params().plants)
         return;
+    const auto low     = map_.request.corner();
+    const auto high    = low + map_.request.size;
+    const auto visible = [&](vec2i p) {
+        return p.x >= low.x && p.x < high.x && p.y >= low.y && p.y < high.y;
+    };
+    auto* cached = cache_ ? &cache_->tile_at(tile.coord).trees : nullptr;
+    if (cached && *cached) {
+        std::ranges::copy_if(**cached, std::back_inserter(tile.trees), visible);
+        return;
+    }
+    std::vector<vec2i> roots;
     std::vector<content::ground_patch> cleared;
     for (const auto id : tile.regions) {
-        const auto it = std::ranges::lower_bound(plans_, id, {}, &content::region_plan::region);
-        cleared.append_range(it->ground);
+        const auto it = std::ranges::lower_bound(plans_, id, {}, &plan_work::region);
+        cleared.append_range(it->plan->ground);
     }
-    const auto low       = map_.request.corner();
-    const auto high      = low + map_.request.size;
     const auto first     = tile.coord * tile_side;
     constexpr int32 step = game::plant_cell_voxels;
     for (int32 z = first.y; z < first.y + tile_side; z += step) {
         if (cancelled_.load(std::memory_order_relaxed))
             return;
-        if (z + step <= low.y || z >= high.y)
+        if (!cached && (z + step <= low.y || z >= high.y))
             continue;
         for (int32 x = first.x; x < first.x + tile_side; x += step) {
-            if (x + step <= low.x || x >= high.x)
+            if (!cached && (x + step <= low.x || x >= high.x))
                 continue;
             const auto root = flora_.tree_root({x / step, z / step}, cleared);
-            if (root && root->x >= low.x && root->x < high.x && root->z >= low.y &&
-                root->z < high.y) {
-                tile.trees.push_back({root->x, root->z});
+            if (root) {
+                const vec2i point{root->x, root->z};
+                if (cached)
+                    roots.push_back(point);
+                if (visible(point))
+                    tile.trees.push_back(point);
             }
         }
     }
+    if (cached)
+        *cached = std::move(roots);
 }
 
 auto map_builder::ready() -> bool {
     const auto state = jobs_.get_stats();
     if (state.running || state.queued)
         return false;
-    if (cancelled_ || stage_ == stage::complete)
+    if (cancelled_ || stage_ == stage::complete || stage_ == stage::compose) {
+        stage_ = stage::complete;
         return true;
+    }
+    if (stage_ == stage::prepare) {
+        stage_ = stage::terrain;
+        submit_(tiles_.size());
+        return false;
+    }
     if (stage_ == stage::terrain && map_.request.needs_plans()) {
         std::vector<content::region_id> ids;
         for (const auto& tile : tiles_)
@@ -211,7 +419,6 @@ auto map_builder::ready() -> bool {
         plans_.reserve(ids.size());
         for (const auto id : ids)
             plans_.push_back({.region = id});
-        rejected_.resize(ids.size());
         stage_ = stage::plans;
         submit_(ids.size());
         return false;
@@ -221,8 +428,9 @@ auto map_builder::ready() -> bool {
         submit_(tiles_.size());
         return false;
     }
-    stage_ = stage::complete;
-    return true;
+    stage_ = stage::compose;
+    submit_(1);
+    return false;
 }
 
 auto measure_objects(
@@ -256,20 +464,50 @@ auto map_builder::finish() -> std::expected<map_snapshot, std::string> {
         jobs_.wait();
     if (cancelled_)
         return std::unexpected("Invalid map request or executor stopped");
+    return std::move(map_);
+}
+
+auto map_builder::compose_() -> void {
     const auto low  = map_.request.corner();
     const auto high = low + map_.request.size - vec2i{1};
-    for (auto& plan : plans_) {
-        for (auto& object : plan.objects) {
+    auto& stats     = map_.stats;
+    for (const auto& entry : plans_) {
+        if (cancelled_.load(std::memory_order_relaxed))
+            return;
+        if (map_.request.statistics)
+            stats.rejected += entry.rejected;
+        if (!entry.reused)
+            ++stats.new_plans;
+        for (const auto& object : entry.plan->objects) {
             const auto& b = object.bounds;
             if (b.low.x > high.x || b.high.x < low.x || b.low.z > high.y || b.high.z < low.y)
                 continue;
-            map_.objects.push_back(std::move(object));
+            map_.objects.push_back(object);
+            if (object.kind == game::dungeon_object) {
+                const auto layout = game::unpack_dungeon(object);
+                if (!layout || layout->floors < 1 || layout->floors > 6)
+                    continue;
+                dungeon_info info{
+                    .seed     = object.seed,
+                    .entrance = layout->entrance,
+                    .heart    = layout->heart,
+                    .centre = {std::midpoint(b.low.x, b.high.x), std::midpoint(b.low.z, b.high.z)},
+                    .side   = std::max(b.high.x - b.low.x, b.high.z - b.low.z) + 25,
+                    .floors = layout->floors
+                };
+                for (int32 i = 0; i < info.floors; ++i)
+                    info.elevations[i] = layout->floor_y(i);
+                for (const auto& room : layout->rooms)
+                    ++info.rooms[room.floor];
+                map_.dungeons.push_back(info);
+            }
         }
     }
-    for (const auto& tile : tiles_)
+    for (const auto& tile : tiles_) {
         map_.trees.append_range(tile.trees);
-    auto& stats     = map_.stats;
-    stats.rejected  = std::accumulate(rejected_.begin(), rejected_.end(), uint32{0});
+        stats.new_pages += tile.created;
+        stats.reused_pages += tile.reused;
+    }
     const auto span = [](int32 a, int32 b) {
         return std::min(b + 1, world_side / 2) - std::max(a, -world_side / 2);
     };
@@ -283,7 +521,8 @@ auto map_builder::finish() -> std::expected<map_snapshot, std::string> {
         ++stats.land;
     }
     measure_objects(map_.objects, stats);
-    return std::move(map_);
+    if (cache_ && !cancelled_)
+        map_.image = render_map(map_);
 }
 
 auto build_map(

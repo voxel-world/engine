@@ -17,6 +17,14 @@ inline constexpr std::array<std::string_view, 5> layer_names{
     "regions", "biomes", "height", "materials", "vegetation"
 };
 
+struct floor_layers {
+    bool rooms    = true;
+    bool passages = true;
+    bool stairs   = true;
+    bool treasure = true;
+    bool heart    = true;
+};
+
 struct map_request {
     vec2i centre{};
     vec2i size{world_side, world_side};
@@ -28,6 +36,9 @@ struct map_request {
     bool start      = false;
     bool statistics = false;
     std::optional<int32> slice_y;
+    std::optional<int32> floor;
+    floor_layers parts;
+    [[nodiscard]] auto detailed() const -> bool;
     [[nodiscard]] auto pixels() const -> vec2i;
     [[nodiscard]] auto corner() const -> vec2i;
     [[nodiscard]] auto point(vec2i pixel) const -> vec2i;
@@ -69,7 +80,21 @@ struct map_statistics {
     uint32 overlaps      = 0;
     uint32 intersections = 0;
     uint32 rejected      = 0;
+    uint32 new_pages     = 0;
+    uint32 reused_pages  = 0;
+    uint32 new_plans     = 0;
     float64 area_tiles   = 0;
+};
+
+struct dungeon_info {
+    uint64 seed = 0;
+    vec3i entrance{};
+    vec3i heart{};
+    vec2i centre{};
+    int32 side   = 0;
+    int32 floors = 0;
+    std::array<int32, 6> elevations{};
+    std::array<int32, 6> rooms{};
 };
 
 struct map_snapshot {
@@ -78,7 +103,9 @@ struct map_snapshot {
     std::vector<map_sample> samples;
     std::vector<content::placed_object> objects;
     std::vector<vec2i> trees;
+    std::vector<dungeon_info> dungeons;
     map_statistics stats;
+    gfx::image_rgba image;
 
     [[nodiscard]] auto at(vec2i pixel) const -> const map_sample&;
 };
@@ -94,36 +121,52 @@ public:
         task_executor& executor,
         map_request request,
         game::terrain_params terrain,
-        game::world_settings settings
+        game::world_settings settings,
+        bool interactive = false
     );
     ~map_builder();
     map_builder(const map_builder&)                    = delete;
     auto operator=(const map_builder&) -> map_builder& = delete;
 
+    [[nodiscard]] auto restart(map_request request) -> bool;
     auto cancel() -> void;
     [[nodiscard]] auto ready() -> bool;
     [[nodiscard]] auto finish() -> std::expected<map_snapshot, std::string>;
 
 private:
+    struct cache;
     struct tile_work {
         vec2i coord;
         std::vector<content::region_id> regions;
         std::vector<vec2i> trees;
+        uint32 created = 0;
+        uint32 reused  = 0;
     };
-    enum class stage : uint8 { terrain, plans, trees, complete };
+    struct plan_work {
+        content::region_id region;
+        std::shared_ptr<const content::region_plan> plan;
+        uint32 rejected = 0;
+        bool reused     = false;
+    };
+    enum class stage : uint8 { prepare, terrain, plans, trees, compose, complete };
+    auto prepare_() -> void;
+    auto compose_() -> void;
+    auto plan_(plan_work& work) -> void;
+    auto cached_tile_(tile_work& tile) -> void;
     auto submit_(std::size_t count) -> void;
     auto run_(std::size_t index) -> void;
     auto sample_tile_(tile_work& tile) -> void;
     auto trees_(tile_work& tile) -> void;
 
+    std::shared_ptr<const game::relief_noise> relief_;
+    std::unique_ptr<cache> cache_;
     map_snapshot map_;
     ecs::generation_levels levels_;
     game::flora flora_;
     std::vector<tile_work> tiles_;
-    std::vector<content::region_plan> plans_;
-    std::vector<uint32> rejected_;
+    std::vector<plan_work> plans_;
     std::atomic<bool> cancelled_ = false;
-    stage stage_                 = stage::terrain;
+    stage stage_                 = stage::complete;
     task_group<std::size_t> jobs_;
 };
 

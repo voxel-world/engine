@@ -26,10 +26,12 @@ struct terrain_params {
     int32 bedrock_thickness = 3;
 
     float32 region_spacing_voxels = 1000.0F;
+    float32 region_stretch        = 0.65F;
     float32 region_jitter         = 0.35F;
     float32 region_warp_voxels    = 60.0F;
     float32 region_warp_frequency = 0.004F;
 
+    float32 height_scale          = 1.0F;
     float32 relief_warp_frequency = 0.003F;
     float32 relief_warp_voxels    = 40.0F;
     float32 landscape_frequency   = 0.003F;
@@ -37,6 +39,18 @@ struct terrain_params {
     float32 moisture_frequency = 0.002F;
     float32 biome_blend        = 0.15F;
     float32 tone_blend         = 0.3F;
+
+    float32 tree_density      = 1.0F;
+    float32 grass_density     = 1.0F;
+    float32 cave_density      = 0.85F;
+    float32 cave_branching    = 0.5F;
+    int32 dungeons_min        = 1;
+    int32 dungeons_max        = 3;
+    int32 dungeon_floors      = 0;
+    int32 dungeon_rooms       = 0;
+    float32 dungeon_branching = 0.5F;
+    float32 ruins_density     = 1.0F;
+    float32 graveyard_density = 0.67F;
 
     std::vector<terrain_biome> biomes = default_biomes();
 };

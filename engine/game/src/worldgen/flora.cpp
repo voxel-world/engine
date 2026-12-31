@@ -97,7 +97,7 @@ auto flora::plant_candidate_(
     const bool in_woods = patch > 1.0 - static_cast<float64>(woods.density);
 
     const float64 tree_chance = in_woods ? woods.fill : woods.lone_trees;
-    if (unit_of(h, 1) >= tree_chance) {
+    if (unit_of(h, 1) >= tree_chance * static_cast<float64>(relief_->params().tree_density)) {
         return std::nullopt;
     }
 
@@ -123,7 +123,7 @@ auto flora::plant_candidate_(
 auto flora::tree_root(
     vec2i cell, ground_patches cleared
 ) const -> std::optional<vec3i> {
-    if (!relief_->params().plants) {
+    if (!relief_->params().plants || relief_->params().tree_density <= 0.0F) {
         return std::nullopt;
     }
     const auto candidate    = plant_candidate_(cell, cleared);
@@ -189,6 +189,9 @@ auto flora::grown_plant_(
 auto flora::plants_near(
     int32 cx, int32 cz, ground_patches cleared
 ) const -> std::vector<placed_plant> {
+    if (!relief_->params().plants || relief_->params().tree_density <= 0.0F) {
+        return {};
+    }
     constexpr int32 s    = chunk_side;
     constexpr int32 side = plant_cell_voxels;
 

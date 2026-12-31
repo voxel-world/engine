@@ -9,6 +9,8 @@ import vw.world;
 
 export namespace vw::game {
 
+class region_layout;
+
 struct region_sample {
     vec2i cell{};
     float64 site_x        = 0.0;
@@ -18,12 +20,16 @@ struct region_sample {
 
 class region_map {
 public:
+    static constexpr int32 core_half_voxels = 6 * ::vw::content::region_cell_voxels;
+
     struct params {
         uint32 seed            = 42;
         float64 spacing_voxels = 2048.0;
         float64 jitter         = 0.35;
         float64 warp_voxels    = 60.0;
         float64 warp_frequency = 0.004;
+        float64 stretch        = 0.65;
+        bool prototype         = false;
     };
 
     explicit region_map(params p);
@@ -31,6 +37,7 @@ public:
     [[nodiscard]] auto cell_at(float64 x, float64 z) const -> vec2i;
     [[nodiscard]] auto sample(float64 x, float64 z) const -> region_sample;
     [[nodiscard]] auto site_of(vec2i cell) const -> std::pair<float64, float64>;
+    [[nodiscard]] auto anchor_of(vec2i cell) const -> vec2i;
 
     [[nodiscard]] static auto is_home(
         vec2i cell
@@ -43,10 +50,14 @@ public:
     }
 
 private:
+    friend class region_layout;
+    struct growth_grid;
+
     [[nodiscard]] auto nearest_(float64 x, float64 z, bool measure_edge) const -> region_sample;
 
     params params_;
     perlin_noise warp_;
+    std::shared_ptr<const growth_grid> growth_;
 };
 
 enum class region_kind : uint8 { empty, land };

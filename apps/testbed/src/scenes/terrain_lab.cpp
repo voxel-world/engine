@@ -87,12 +87,37 @@ auto terrain_lab_scene::world_ui_() -> bool {
         const auto slot = game::terrain_number(params_, at);
         const std::string label{slot.key};
         if (auto* const* whole = std::get_if<int32*>(&slot.value)) {
-            changed |= ImGui::SliderInt(
-                label.c_str(), *whole, static_cast<int32>(slot.min), static_cast<int32>(slot.max)
-            );
+            if (slot.automatic) {
+                bool automatic = **whole == 0;
+                if (ImGui::Checkbox(("auto " + label).c_str(), &automatic)) {
+                    **whole = automatic ? 0 : static_cast<int32>(slot.min);
+                    changed = true;
+                }
+                if (automatic)
+                    continue;
+            }
+            if (ImGui::SliderInt(
+                    label.c_str(),
+                    *whole,
+                    static_cast<int32>(slot.min),
+                    static_cast<int32>(slot.max),
+                    "%d",
+                    ImGuiSliderFlags_AlwaysClamp
+                )) {
+                if (*whole == &params_.dungeons_min)
+                    params_.dungeons_max = std::max(params_.dungeons_min, params_.dungeons_max);
+                else if (*whole == &params_.dungeons_max)
+                    params_.dungeons_min = std::min(params_.dungeons_min, params_.dungeons_max);
+                changed = true;
+            }
         } else {
             changed |= ImGui::SliderFloat(
-                label.c_str(), std::get<float32*>(slot.value), slot.min, slot.max, "%.4g"
+                label.c_str(),
+                std::get<float32*>(slot.value),
+                slot.min,
+                slot.max,
+                "%.4g",
+                ImGuiSliderFlags_AlwaysClamp
             );
         }
     }

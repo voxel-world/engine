@@ -405,6 +405,55 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "cave density can disable both networks and their mouth clearings", "[world][caves]"
+) {
+    terrain_params params{};
+    params.cave_density = 0.0F;
+    const relief_noise relief{params, open_land(42)};
+    content::region_plan plan{.region = region_registry::id_of({1, 1})};
+    cave_planner{relief}.plan(plan);
+    CHECK(plan.objects.empty());
+    CHECK(plan.ground.empty());
+}
+
+TEST_CASE(
+    "cave branching ranges from single chains to connected forks at both depth limits",
+    "[world][caves]"
+) {
+    for (const int32 depth : {1, 8}) {
+        for (const float32 branching : {0.0F, 1.0F}) {
+            CAPTURE(depth, branching);
+            terrain_params params{};
+            params.dungeon_depth_chunks = depth;
+            params.cave_density         = 1.0F;
+            params.cave_branching       = branching;
+            const relief_noise relief{params, open_land(42)};
+            content::region_plan plan{.region = region_registry::id_of({1, 1})};
+            cave_planner{relief}.plan(plan);
+            REQUIRE_FALSE(plan.objects.empty());
+            bool branched = false;
+            for (const auto& network : networks_of(plan)) {
+                CHECK(network.linked_to_sky());
+                for (const auto& room : network.rooms) {
+                    const auto surface = relief.surface_height_at(room.floor.x, room.floor.z);
+                    REQUIRE(surface);
+                    CHECK(room.floor.y > *surface - ((depth + 1) * side));
+                }
+                for (const auto& passage : network.passages) {
+                    if (passage.from != cave_passage::open_sky && passage.to != passage.from + 1) {
+                        branched = true;
+                    }
+                }
+                if (branching == 0.0F) {
+                    CHECK(network.passages.size() == network.rooms.size());
+                }
+            }
+            CHECK(branched == (branching > 0.0F));
+        }
+    }
+}
+
+TEST_CASE(
     "a region plan with caves is the same every time and survives packing", "[world][caves]"
 ) {
     const auto id = region_registry::id_of({-1, 2});

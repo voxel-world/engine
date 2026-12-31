@@ -19,7 +19,7 @@ if(VW_BUILD_GFX)
     find_package(imgui CONFIG REQUIRED)
     target_sources(atlas
         PRIVATE FILE_SET CXX_MODULES BASE_DIRS src FILES src/window.cppm
-        PRIVATE src/window.cpp
+        PRIVATE src/window.cpp src/generation.cpp
     )
     target_compile_definitions(atlas PRIVATE VW_ATLAS_WINDOW)
     target_link_libraries(atlas PRIVATE vw_gfx vw_gfx_window imgui::imgui)

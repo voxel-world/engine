@@ -130,3 +130,64 @@ TEST_CASE(
     CHECK(std::get<landform_biome>(alpine).height == 11.0F);
     CHECK(std::get<landform_biome>(stock_biome(alpine)).surface.material == material_ids::snow);
 }
+
+TEST_CASE(
+    "atlas generation controls round trip and reject invalid ranges", "[world][settings][biomes]"
+) {
+    const auto& catalog = default_voxel_catalog();
+    const auto base     = prototype_terrain();
+    const auto custom   = parse_terrain_settings(
+        R"({"world":{
+        "region_stretch":0.1,"height_scale":2,"grass_density":0,"tree_density":1.5,
+        "cave_density":0.1,"cave_depth_chunks":7,"cave_branching":1,
+        "dungeons_min":2,"dungeons_max":2,"dungeon_floors":6,"dungeon_rooms":14,
+        "dungeon_branching":1,"ruins_density":0,"graveyard_density":1
+    }})",
+        catalog,
+        base
+    );
+    REQUIRE(custom);
+    const auto text = dump_terrain_settings(*custom, catalog);
+    CHECK_FALSE(text.contains("seed"));
+    CHECK_FALSE(text.contains("region_radius"));
+    const auto restored = parse_terrain_settings(text, catalog, base);
+    REQUIRE(restored);
+    CHECK(dump_terrain_settings(*restored, catalog) == text);
+    CHECK(restored->dungeon_floors == 6);
+    CHECK(restored->dungeon_rooms == 14);
+    CHECK(restored->dungeon_depth_chunks == 7);
+    CHECK(restored->dungeons_min == 2);
+    CHECK(restored->dungeons_max == 2);
+    CHECK(restored->grass_density == 0.0F);
+    const world_settings settings{.region_radius = 1, .prototype = true};
+    const relief_noise stock{base, settings};
+    const relief_noise scaled{*restored, settings};
+    CHECK(scaled.shape_at(37, 18).height == stock.shape_at(37, 18).height * 2.0);
+    const perlin_noise noise{42};
+    bool found = false;
+    for (int32 z = 0; z < 80; ++z) {
+        column_facts facts{.noise = &noise, .x = 8, .z = static_cast<float64>(z)};
+        found |= paint_of(base.biomes[1], facts).cover != 0;
+        facts.grass_density = 0.0F;
+        CHECK(paint_of(base.biomes[1], facts).cover == 0);
+    }
+    CHECK(found);
+    CHECK(
+        parse_terrain_settings(R"({"world":{"dungeon_floors":0,"dungeon_rooms":0}})", catalog, base)
+    );
+    for (const auto* rule :
+         {R"("dungeons_min":3,"dungeons_max":2)",
+          R"("dungeon_floors":1)",
+          R"("dungeon_rooms":7)",
+          R"("dungeon_floors":3.5)",
+          R"("seed":42)",
+          R"("region_radius":2)",
+          R"("tree_density":2.1)",
+          R"("height_scale":0)",
+          R"("cave_depth_chunks":0)"}) {
+        CAPTURE(rule);
+        CHECK_FALSE(
+            parse_terrain_settings(std::format(R"({{"world":{{{}}}}})", rule), catalog, base)
+        );
+    }
+}

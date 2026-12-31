@@ -16,8 +16,9 @@ constexpr world_settings prototype{.seed = 42, .region_radius = 1, .prototype = 
 
 class dungeon_walk {
 public:
+    template <typename Terrain>
     dungeon_walk(
-        testing::planned_terrain& world, content::plan_box box
+        Terrain& world, content::plan_box box
     )
         : box_{box}
         , size_{box.high - box.low + vec3i{1}}
@@ -114,24 +115,161 @@ private:
     int32 lights_ = 0;
 };
 
+struct stone_column {
+    std::shared_ptr<const ecs::object_shape> shape;
+    content::plan_box bounds;
+
+    auto column(
+        vec2i at
+    ) const -> ecs::terrain_column_draft {
+        ecs::terrain_column_draft column{.coord = at};
+        constexpr int32 side = content::stored_chunk_side;
+        for (int32 y = content::tile_floor_div(bounds.low.y, side);
+             y <= content::tile_floor_div(bounds.high.y, side);
+             ++y) {
+            auto* chunk = column.chunk_at(y, ecs::default_world_units_per_voxel);
+            REQUIRE(chunk);
+            if (y < 0) {
+                chunk->voxels.fill(voxel{color_ids::gray[7]}).value();
+            }
+            shape->fill(*chunk);
+        }
+        return column;
+    }
+};
+
+auto check_floor(
+    const dungeon_layout& layout, int32 floor
+) -> void {
+    CAPTURE(floor);
+    const auto y = layout.floor_y(floor);
+    std::vector<vec3i> centres;
+    std::optional<vec3i> treasury;
+    bool hall = false;
+    for (const auto& room : layout.rooms) {
+        if (room.floor != floor) {
+            continue;
+        }
+        CHECK(room.bounds.low.y == y);
+        CHECK(room.centre().y == y);
+        centres.push_back(room.centre());
+        if (room.kind == room_kind::treasury) {
+            treasury = room.centre();
+        }
+        if (room.kind == room_kind::hall) {
+            CHECK(room.bounds.high.y - y + 1 == dungeon_layout::hall_height);
+            hall = true;
+        }
+    }
+    REQUIRE(hall);
+    REQUIRE(treasury);
+    const auto count = static_cast<int32>(centres.size());
+    CHECK(count >= (layout.floors == 2 ? 8 : layout.floors <= 4 ? 10 : 12));
+    CHECK(count <= (layout.floors == 2 ? 10 : layout.floors <= 4 ? 13 : 16));
+    int32 edges    = 0;
+    int32 branches = 0;
+    for (const auto& path : layout.passages) {
+        if (path.low.y != y) {
+            continue;
+        }
+        const auto connected =
+            std::ranges::count_if(centres, [&](vec3i at) { return path.meets(at, at); });
+        if (connected == 2) {
+            ++edges;
+            if (path.meets(*treasury, *treasury)) {
+                ++branches;
+            }
+        }
+    }
+    CHECK(edges >= count);
+    CHECK(branches == 1);
+}
+
+auto check_walk(
+    const dungeon_layout& layout, dungeon_walk& walk
+) -> void {
+    const vec3i outside = layout.entrance - vec3i{0, 0, 3};
+    walk.visit(outside);
+    REQUIRE(layout.route.front() == layout.entrance);
+    REQUIRE(layout.route.back() == layout.heart);
+    for (const auto point : layout.route) {
+        CAPTURE(point.x, point.y, point.z);
+        CHECK(walk.visited(point));
+    }
+    for (const auto& room : layout.rooms) {
+        const vec3i centre = room.centre();
+        CAPTURE(room.floor, centre.x, centre.y, centre.z);
+        CHECK(walk.visited(centre));
+    }
+    for (const auto& run : layout.stairs) {
+        CAPTURE(run.floor);
+        CHECK(run.bottom.y >= layout.floor_y(run.floor));
+        CHECK(run.top.y - run.bottom.y == static_cast<int32>(run.step_count));
+        REQUIRE(run.first_passage + run.step_count <= layout.passages.size());
+        for (std::size_t step = 0; step < run.step_count; ++step) {
+            const auto index = run.first_passage + step;
+            const auto& box  = layout.passages[index];
+            CHECK(layout.is_step(index));
+            CHECK(box.low.y == run.top.y - 1 - static_cast<int32>(step));
+            CHECK(walk.visited(
+                {std::midpoint(box.low.x, box.high.x),
+                 box.low.y,
+                 std::midpoint(box.low.z, box.high.z)}
+            ));
+        }
+    }
+    walk.visit(layout.heart);
+    CHECK(walk.visited(outside));
+}
+
 }  // namespace
 
 TEST_CASE(
-    "prototype structures reserve six sites and avoid cave volumes", "[world][structures]"
+    "prototype structures fit open dungeons in every region and avoid cave volumes",
+    "[world][structures]"
 ) {
     const auto levels = overworld_levels(prototype_terrain(), prototype);
     std::map<std::string, std::size_t, std::less<>> totals;
     for (int32 z = -1; z <= 1; ++z) {
         for (int32 x = -1; x <= 1; ++x) {
+            CAPTURE(x, z);
             const auto id    = region_registry::id_of({x, z});
             const auto plan  = levels.planner->plan(id);
             const auto saved = content::encode_region_plan(plan);
             REQUIRE(content::decode_region_plan(saved).value() == plan);
             REQUIRE(content::encode_region_plan(levels.planner->plan(id)) == saved);
+            int32 dungeons = 0;
             for (const auto& object : plan.objects) {
                 ++totals[object.kind];
                 if (object.kind == cave_object) {
                     continue;
+                }
+                if (object.kind == dungeon_object) {
+                    const auto layout = unpack_dungeon(object);
+                    REQUIRE(layout);
+                    const int32 rank = std::abs(x) + std::abs(z) + dungeons++;
+                    if (rank < 2) {
+                        CHECK(layout->floors == (rank == 0 ? 2 : 4));
+                    } else {
+                        CHECK(layout->floors >= 5);
+                        CHECK(layout->floors <= 6);
+                    }
+                    REQUIRE(layout->stairs.size() >= static_cast<std::size_t>(layout->floors));
+                    CHECK(
+                        std::ranges::count(layout->rooms, room_kind::heart, &dungeon_room::kind) ==
+                        1
+                    );
+                    for (int32 floor = 0; floor < layout->floors; ++floor) {
+                        check_floor(*layout, floor);
+                    }
+                    const vec2i door{layout->entrance.x, layout->entrance.z};
+                    const auto patch = std::ranges::find_if(plan.ground, [&](const auto& p) {
+                        return p.level && p.distance_to(door.x, door.y) == 0;
+                    });
+                    REQUIRE(patch != plan.ground.end());
+                    CHECK(*patch->level == layout->entrance.y - 1);
+                    CHECK(patch->high.x - patch->low.x < 20);
+                    CHECK(patch->high.y - patch->low.y < 20);
                 }
                 REQUIRE(levels.objects.shape_of(object));
                 const auto box       = object.bounds;
@@ -151,56 +289,232 @@ TEST_CASE(
                     }
                 }
             }
+            CHECK(dungeons >= 1);
+            CHECK(dungeons <= 3);
         }
     }
     CHECK(totals[std::string{altar_object}] == 1);
     CHECK(totals[std::string{shrine_object}] == 1);
     CHECK(totals[std::string{finale_object}] == 1);
-    CHECK(totals[std::string{dungeon_object}] == 2);
-    CHECK(totals[std::string{dungeon_site_object}] == 4);
 }
 
 TEST_CASE(
-    "prototype dungeon stairs connect both floors on assembled voxels in both directions",
+    "prototype dungeon stairs connect every room and floor on assembled voxels in both directions",
     "[world][structures]"
 ) {
-    testing::planned_terrain world{prototype_terrain(), prototype};
-    const auto region   = world.region(region_registry::id_of({0, 0}));
-    const auto& objects = region->plan->objects;
-    const auto entry    = std::ranges::find(objects, dungeon_object, &content::placed_object::kind);
-    REQUIRE(entry != objects.end());
-    const auto layout = unpack_dungeon(*entry);
-    REQUIRE(layout);
-    for (const int32 floor : {0, 1}) {
-        const auto count = std::ranges::count(layout->rooms, floor, &dungeon_room::floor);
-        CHECK(count >= 4);
-        CHECK(count <= 6);
+    for (const int32 depth : {2, 4, 6}) {
+        CAPTURE(depth);
+        auto params           = prototype_terrain();
+        params.dungeon_floors = depth;
+        params.dungeons_max   = 1;
+        if (depth == 6) {
+            params.dungeon_rooms = 16;
+        }
+        testing::planned_terrain world{params, prototype};
+        const auto region   = world.region(region_registry::id_of({0, 0}));
+        const auto& objects = region->plan->objects;
+        const auto entry =
+            std::ranges::find(objects, dungeon_object, &content::placed_object::kind);
+        REQUIRE(entry != objects.end());
+        const auto layout = unpack_dungeon(*entry);
+        REQUIRE(layout);
+        REQUIRE(layout->floors == depth);
+        if (depth == 6) {
+            CHECK(layout->rooms.size() == 96);
+        }
+        for (const auto& room : layout->rooms) {
+            if (room.floor != 0) {
+                continue;
+            }
+            const auto box = room.bounds;
+            for (int32 z = box.low.z; z <= box.high.z; ++z) {
+                for (int32 x = box.low.x; x <= box.high.x; ++x) {
+                    REQUIRE(world.relief().shape_at(x, z).surface >= box.high.y + 3);
+                }
+            }
+        }
+        dungeon_walk walk{world, entry->bounds};
+        check_walk(*layout, walk);
     }
-    dungeon_walk walk{world, entry->bounds};
-    const vec3i outside = layout->entrance - vec3i{0, 0, 3};
-    walk.visit(outside);
-    CHECK(walk.visited(layout->entrance));
-    CHECK(walk.visited(layout->heart));
-    for (const auto& room : layout->rooms) {
-        const auto box = room.bounds;
-        const vec3i centre{
-            std::midpoint(box.low.x, box.high.x), box.low.y, std::midpoint(box.low.z, box.high.z)
+}
+
+TEST_CASE(
+    "prototype dungeon overrides and surface densities control the generated sites",
+    "[world][structures]"
+) {
+    auto params              = prototype_terrain();
+    params.dungeons_min      = 3;
+    params.dungeon_floors    = 3;
+    params.dungeon_rooms     = 8;
+    params.graveyard_density = 0;
+    params.ruins_density     = 0;
+    params.caves             = false;
+    const auto levels        = overworld_levels(params, prototype);
+    const auto plan          = levels.planner->plan(region_registry::id_of({0, 0}));
+    CHECK(std::ranges::count(plan.objects, dungeon_object, &content::placed_object::kind) == 3);
+    for (const auto& object : plan.objects) {
+        CHECK(object.kind != graveyard_object);
+        CHECK(object.kind != ruins_object);
+        if (object.kind == dungeon_object) {
+            const auto layout = unpack_dungeon(object);
+            REQUIRE(layout);
+            CHECK(layout->floors == 3);
+            CHECK(layout->rooms.size() == 24);
+        }
+    }
+}
+
+TEST_CASE(
+    "prototype dungeon minimum survives stretched regions and clipped world corners",
+    "[world][structures]"
+) {
+    bool walked_approach = false;
+    for (const float32 spacing : {256.0F, 411.5F}) {
+        CAPTURE(spacing);
+        auto params                  = prototype_terrain();
+        params.region_spacing_voxels = spacing;
+        params.region_stretch        = 1.0F;
+        params.region_jitter         = 0.45F;
+        params.region_warp_frequency = 0.02F;
+        params.region_warp_voxels    = 200.0F;
+        params.height_scale          = 2.0F;
+        params.relief_warp_frequency = 0.02F;
+        params.relief_warp_voxels    = 120.0F;
+        params.landscape_frequency   = 0.01F;
+        params.biome_blend           = 0.01F;
+        params.dungeons_min          = 3;
+        params.caves                 = false;
+        testing::planned_terrain world{
+            params, {.seed = 0, .region_radius = std::nullopt, .prototype = true}
         };
-        CHECK(walk.visited(centre));
+        const auto& levels   = world.levels();
+        constexpr int32 cell = content::region_cell_voxels;
+        constexpr int32 edge = (content::world_tile_max + 1) * content::tile_side_voxels;
+        const int32 last     = static_cast<int32>(std::floor(edge / spacing - 0.4));
+        for (const auto site :
+             {vec2i{0, 0},
+              vec2i{0, 1},
+              vec2i{1, 1},
+              vec2i{-last, -last},
+              vec2i{last, last},
+              vec2i{-last, last},
+              vec2i{last, -last}}) {
+            CAPTURE(site.x, site.y);
+            const auto id   = region_registry::id_of(site);
+            const auto plan = levels.planner->plan(id);
+            REQUIRE(
+                std::ranges::count(plan.objects, dungeon_object, &content::placed_object::kind) == 3
+            );
+            for (const auto& object : plan.objects) {
+                if (object.kind != dungeon_object) {
+                    continue;
+                }
+                const auto layout = unpack_dungeon(object);
+                REQUIRE(layout);
+                const auto& box = object.bounds;
+                if (!walked_approach && layout->compact) {
+                    const auto door = layout->entrance;
+                    const auto path = std::ranges::find_if(plan.ground, [&](const auto& patch) {
+                        return patch.blend == 1 && patch.distance_to(door.x, door.z - 3) == 0;
+                    });
+                    if (path != plan.ground.end()) {
+                        const vec3i outside{
+                            path->low.x == door.x ? path->high.x : path->low.x, door.y, door.z - 3
+                        };
+                        REQUIRE(
+                            world.relief().surface_height_at(outside.x, outside.z) == outside.y - 1
+                        );
+                        dungeon_walk walk{world, box};
+                        check_walk(*layout, walk);
+                        CHECK(walk.visited(outside));
+                        walked_approach = true;
+                    }
+                }
+                for (int32 z = content::tile_floor_div(box.low.z, cell);
+                     z <= content::tile_floor_div(box.high.z, cell);
+                     ++z) {
+                    for (int32 x = content::tile_floor_div(box.low.x, cell);
+                         x <= content::tile_floor_div(box.high.x, cell);
+                         ++x) {
+                        REQUIRE(levels.layout->region_at({x, z}) == id);
+                    }
+                }
+                for (const auto& other : plan.objects) {
+                    if (&other != &object) {
+                        CHECK_FALSE(other.bounds.meets(box.low, box.high));
+                    }
+                }
+            }
+        }
     }
-    walk.visit(layout->heart);
-    CHECK(walk.visited(outside));
+    REQUIRE(walked_approach);
+}
+
+TEST_CASE(
+    "prototype folded entrance stairs and compact rooms stay walkable in both orientations",
+    "[world][structures]"
+) {
+    for (const uint64 seed : {42U, 43U}) {
+        CAPTURE(seed);
+        const dungeon_spec spec{
+            .floors  = 6,
+            .rooms   = 16,
+            .descent = dungeon_layout::floor_drop + 2 * dungeon_spec::lap_drop,
+            .compact = true
+        };
+        const auto object = pack_dungeon({}, seed, spec);
+        const auto layout = unpack_dungeon(object);
+        REQUIRE(layout);
+        CHECK(layout->floor_y(0) == -spec.descent);
+        CHECK(layout->stairs.size() == 14);
+        const stone_column stone{dungeon_builder{}.shape_of(object), object.bounds};
+        REQUIRE(stone.shape);
+        dungeon_walk walk{stone, object.bounds};
+        check_walk(*layout, walk);
+    }
+}
+
+TEST_CASE(
+    "prototype compact dungeons respect bounds and optional loops", "[world][structures]"
+) {
+    for (const uint64 seed : {42U, 43U}) {
+        dungeon_spec spec{.floors = 6, .rooms = 16, .descent = 22, .branching = 0, .compact = true};
+        auto object       = pack_dungeon({0, 42, 0}, seed, spec);
+        const auto sparse = unpack_dungeon(object);
+        REQUIRE(sparse);
+        CHECK(sparse->compact);
+        CHECK(sparse->rooms.size() == 96);
+        const auto within = [&](content::plan_box box) {
+            REQUIRE(box.meets(box.low, box.low));
+            REQUIRE(object.bounds.meets(box.low - vec3i{1}, box.low - vec3i{1}));
+            REQUIRE(object.bounds.meets(box.high + vec3i{1}, box.high + vec3i{1}));
+        };
+        for (const auto& room : sparse->rooms) {
+            within(room.bounds);
+        }
+        for (const auto& passage : sparse->passages) {
+            within(passage);
+        }
+        spec.branching   = 100;
+        const auto dense = unpack_dungeon(pack_dungeon({0, 42, 0}, seed, spec));
+        REQUIRE(dense);
+        CHECK(dense->passages.size() > sparse->passages.size());
+        object.numbers.pop_back();
+        CHECK_FALSE(unpack_dungeon(object));
+        spec.descent = spec.max_descent() + 1;
+        CHECK_FALSE(unpack_dungeon(pack_dungeon({0, 42, 0}, seed, spec)));
+    }
 }
 
 TEST_CASE(
     "prototype dungeon geometry is independent of chunk order on tile seams", "[world][structures]"
 ) {
     content::placed_object object{
-        .kind = std::string{dungeon_object}, .seed = 0xFFFFU, .bounds = dungeon_bounds({0, 21, 0})
+        .kind = std::string{dungeon_object}, .seed = 0xFFFFU, .bounds = dungeon_bounds({0, 32, 0})
     };
     const auto layout = unpack_dungeon(object);
     REQUIRE(layout);
-    REQUIRE(layout->rooms.size() == 12);
+    REQUIRE(layout->stairs.size() == 2);
     const auto shape = dungeon_builder{}.shape_of(object);
     REQUIRE(shape);
     constexpr int32 side = content::stored_chunk_side;
@@ -216,10 +530,12 @@ TEST_CASE(
     const auto right = build(0);
     const auto left  = build(-1);
     const auto again = build(0);
+    int32 steps      = 0;
     for (const auto& passage : layout->passages) {
         if (passage.low.z <= 0 || passage.low.y < 1 || passage.low.x != passage.high.x) {
             continue;
         }
+        ++steps;
         const int32 x = passage.low.x;
         const vec3i feet{
             x < 0 ? x + side : x, passage.low.y, std::midpoint(passage.low.z, passage.high.z)
@@ -231,6 +547,7 @@ TEST_CASE(
             CHECK(again.read().voxel_at(feet) == view.voxel_at(feet));
         }
     }
+    CHECK(steps == dungeon_layout::floor_drop);
     object.bounds.high.x++;
     CHECK_FALSE(unpack_dungeon(object));
     CHECK_FALSE(dungeon_builder{}.shape_of(object));

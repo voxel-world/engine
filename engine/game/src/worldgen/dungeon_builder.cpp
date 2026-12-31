@@ -125,7 +125,7 @@ auto make_dungeon(
     for (const auto& room : layout.rooms) {
         const auto box = room.bounds;
         shape.add(box.low, box.high, {});
-        const vec3i centre = (box.low + box.high) / 2;
+        const vec3i centre = room.centre();
         const voxel light  = room.kind == room_kind::heart ? red_lamp : amber_lamp;
         for (const int32 x : {box.low.x, box.high.x}) {
             for (const int32 z : {box.low.z, box.high.z}) {
@@ -140,10 +140,10 @@ auto make_dungeon(
             shape.point(base, light);
         }
     }
-    int32 index = 0;
-    for (const auto& box : layout.passages) {
+    for (std::size_t index = 0; index < layout.passages.size(); ++index) {
+        const auto& box = layout.passages[index];
         shape.add(box.low, box.high, {});
-        if (index++ % 5 == 0) {
+        if (index % 5 == 0 || !layout.is_step(index)) {
             const vec3i middle = (box.low + box.high) / 2;
             shape.point({middle.x, box.high.y + 1, middle.z}, amber_lamp);
         }
@@ -158,16 +158,10 @@ auto surface_structure(
 ) -> void {
     const vec3i at{
         std::midpoint(object.bounds.low.x, object.bounds.high.x),
-        object.kind == dungeon_site_object ?
-            object.bounds.high.y - dungeon_layout::facade_height :
-            object.bounds.low.y + 1,
+        object.bounds.low.y + 1,
         std::midpoint(object.bounds.low.z, object.bounds.high.z)
     };
-    if (object.kind == dungeon_site_object) {
-        for (int32 x = -6; x <= 6; ++x) {
-            shape.point(at + vec3i{x, -1, (x / 3) % 2}, x % 3 == 0 ? red_lamp : terrain::crystal);
-        }
-    } else if (object.kind == graveyard_object) {
+    if (object.kind == graveyard_object) {
         for (int32 x = -6; x <= 6; x += 4) {
             for (int32 z = -4; z <= 4; z += 4) {
                 shape.add(at + vec3i{x, 0, z}, at + vec3i{x, 1, z}, trim);
@@ -233,12 +227,7 @@ auto add_structure_builders(
     registry.add(std::string{dungeon_object}, std::make_shared<const dungeon_builder>());
     const auto surface = std::make_shared<const surface_builder>();
     for (const auto kind :
-         {altar_object,
-          shrine_object,
-          finale_object,
-          graveyard_object,
-          ruins_object,
-          dungeon_site_object}) {
+         {altar_object, shrine_object, finale_object, graveyard_object, ruins_object}) {
         registry.add(std::string{kind}, surface);
     }
 }

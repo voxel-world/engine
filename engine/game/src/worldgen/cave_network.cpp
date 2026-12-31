@@ -417,11 +417,14 @@ public:
              ++attempt) {
             grow_room_();
         }
-        const int32 loops = dice_.whole(1, 3);
+        const float32 branching = relief_->params().cave_branching;
+        const int32 loops       = static_cast<int32>(
+            std::lround(2.0F * branching * static_cast<float32>(dice_.whole(1, 3)))
+        );
         for (int32 attempt = 0, closed = 0; attempt < 12 && closed < loops; ++attempt) {
             closed += close_loop_() ? 1 : 0;
         }
-        if (dice_.unit() < 0.5F) {
+        if (dice_.unit() < branching) {
             for (int32 attempt = 0; attempt < entry_attempts / 4; ++attempt) {
                 if (open_second_()) {
                     break;
@@ -757,9 +760,19 @@ private:
         return true;
     }
 
+    [[nodiscard]] auto start_room_(
+        int32 last
+    ) -> int32 {
+        const auto [earlier, later] = std::minmax({dice_.whole(0, last), dice_.whole(0, last)});
+        const float32 bias          = (2.0F * relief_->params().cave_branching) - 1.0F;
+        const int32 target          = bias < 0.0F ? last : earlier;
+        return later +
+            static_cast<int32>(std::lround(static_cast<float32>(target - later) * std::abs(bias)));
+    }
+
     auto grow_room_() -> void {
         const auto count      = static_cast<int32>(std::ssize(made_.rooms));
-        const int32 from      = std::max(dice_.whole(0, count - 1), dice_.whole(0, count - 1));
+        const int32 from      = start_room_(count - 1);
         const cave_room start = made_.rooms[static_cast<std::size_t>(from)];
         const vec2f way       = heading_();
         const vec3i first     = door_of_(start, way);
@@ -1005,8 +1018,9 @@ cave_planner::cave_planner(
 auto cave_planner::plan(
     ::vw::content::region_plan& plan
 ) const -> void {
-    const auto cell = region_registry::cell_of(plan.region);
-    if (!cell) {
+    const auto cell       = region_registry::cell_of(plan.region);
+    const float32 density = relief_->params().cave_density;
+    if (!cell || density <= 0.0F) {
         return;
     }
     const auto& map             = relief_->get_regions().map();
@@ -1021,7 +1035,7 @@ auto cave_planner::plan(
                 static_cast<uint64>(((gz + rings) * ((2 * rings) + 1)) + gx + rings)
             };
             const uint64 seed = pick.bits();
-            if (pick.unit() > 0.85F) {
+            if (pick.unit() > density) {
                 continue;
             }
             const vec2i centre{

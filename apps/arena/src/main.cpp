@@ -222,12 +222,18 @@ auto main(
                 graphics, executor, *shot, *options, check_dungeon ? &dungeon_passed : nullptr
             );
         }
+        const auto dungeon_deadline = std::chrono::steady_clock::now() + std::chrono::seconds{120};
         while (const auto delta_time = graphics.begin_frame()) {
             const vw::gfx::frame_update_stats updates{
                 .world_ms = vw::measure_ms([&] { world.update(*delta_time); }),
                 .app_ms   = vw::measure_ms([&] { application->update(*delta_time); })
             };
             graphics.render_frame(*application, *delta_time, updates);
+            if (check_dungeon && !dungeon_passed &&
+                std::chrono::steady_clock::now() >= dungeon_deadline) {
+                vw::log::error("dungeon check timed out after 120 seconds");
+                return 1;
+            }
         }
         if (memory_report) {
             return result.completed && result.success ? 0 : 1;

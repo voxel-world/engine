@@ -10,6 +10,7 @@ using namespace vw;
 using namespace vw::ecs;
 using namespace vw::game;
 using ::vw::content::region_cell_voxels;
+using ::vw::content::region_id;
 using ::vw::content::region_raster_side;
 using ::vw::content::tile_side_voxels;
 using ::vw::content::void_region;
@@ -27,6 +28,78 @@ auto map_params() -> region_map::params {
         .warp_voxels    = p.region_warp_voxels,
         .warp_frequency = p.region_warp_frequency,
     };
+}
+
+auto connected_areas(
+    const region_layout& layout, int32 half_tiles, bool full
+) -> std::map<region_id, std::size_t> {
+    const int32 side = 2 * half_tiles * region_raster_side;
+    std::vector<region_id> ids(static_cast<std::size_t>(side * side));
+    for (int32 z = -half_tiles; z < half_tiles; ++z) {
+        for (int32 x = -half_tiles; x < half_tiles; ++x) {
+            const auto raster = layout.raster({x, z});
+            for (int32 line = 0; line < region_raster_side; ++line) {
+                const int32 start = ((z + half_tiles) * region_raster_side + line) * side +
+                    (x + half_tiles) * region_raster_side;
+                std::copy_n(
+                    raster.cells.data() + line * region_raster_side,
+                    region_raster_side,
+                    ids.data() + start
+                );
+            }
+        }
+    }
+
+    const auto land = static_cast<std::size_t>(std::ranges::count_if(ids, [](region_id id) {
+        return id != void_region;
+    }));
+    std::vector<int32> queue;
+    const auto walk = [&](int32 start, bool whole_land) {
+        const auto id = ids[start];
+        queue.clear();
+        queue.push_back(start);
+        ids[start] = void_region;
+        for (std::size_t i = 0; i < queue.size(); ++i) {
+            const int32 at = queue[i];
+            for (const int32 offset : {-side, -1, 1, side}) {
+                const int32 next = at + offset;
+                if (next < 0 || next >= side * side || ids[next] == void_region ||
+                    (!whole_land && ids[next] != id)) {
+                    continue;
+                }
+                if (std::abs(offset) == 1 && next / side != at / side) {
+                    continue;
+                }
+                ids[next] = void_region;
+                queue.push_back(next);
+            }
+        }
+    };
+    if (full) {
+        REQUIRE(land == ids.size());
+    } else {
+        const auto original = ids;
+        walk((side / 2) * side + side / 2, true);
+        REQUIRE(queue.size() == land);
+        ids = original;
+    }
+
+    std::map<region_id, std::size_t> areas;
+    for (int32 at = 0; at < side * side; ++at) {
+        const auto id = ids[at];
+        if (id == void_region) {
+            continue;
+        }
+        INFO("region " << id << " at " << at % side << ", " << at / side);
+        REQUIRE_FALSE(areas.contains(id));
+        walk(at, false);
+        areas.emplace(id, queue.size());
+        const auto cell = region_registry::cell_of(id);
+        REQUIRE(cell.has_value());
+        const auto [x, z] = layout.map().site_of(*cell);
+        REQUIRE(layout.region_at(std::lround(x), std::lround(z)) == id);
+    }
+    return areas;
 }
 
 }  // namespace
@@ -236,4 +309,149 @@ TEST_CASE(
     home.build_column(empty);
     REQUIRE(empty.chunks.empty());
     REQUIRE(empty.solid.empty());
+}
+
+TEST_CASE(
+    "prototype regions grow from their centres and stay connected at every radius",
+    "[world][regions]"
+) {
+    for (const uint32 seed : {0U, 42U, 0xFFFF'FFFFU}) {
+        auto p = prototype_terrain();
+        if (seed != 42) {
+            p.region_spacing_voxels = seed == 0 ? 256.0F : 411.5F;
+            p.region_stretch        = 1.0F;
+            p.region_jitter         = 0.45F;
+            p.region_warp_frequency = seed == 0 ? 0.02F : 0.0005F;
+            p.region_warp_voxels    = 200.0F;
+        }
+        std::map<region_id, std::size_t> previous;
+        for (const int32 radius : {0, 1, 2}) {
+            INFO("seed " << seed << " radius " << radius);
+            const relief_noise relief{
+                p, {.seed = seed, .region_radius = radius, .prototype = true}
+            };
+            auto areas      = connected_areas(relief.get_regions(), 4, false);
+            const auto side = static_cast<std::size_t>(2 * radius + 1);
+            REQUIRE(areas.size() == side * side);
+            for (const auto& [id, area] : previous) {
+                REQUIRE(areas.at(id) == area);
+            }
+            previous = std::move(areas);
+        }
+        const auto [small, large] = std::ranges::minmax_element(
+            previous, {}, [](const auto& entry) { return entry.second; }
+        );
+        REQUIRE(small->second >= 12 * 12);
+        REQUIRE(large->second > small->second);
+        if (p.region_spacing_voxels > 256.0F) {
+            REQUIRE(large->second > small->second * 2);
+        }
+    }
+}
+
+TEST_CASE(
+    "prototype regions always own a 192 voxel square even at the last world cell",
+    "[world][regions]"
+) {
+    for (const float32 spacing : {256.0F, 258.42F, 640.0F}) {
+        auto params                  = prototype_terrain();
+        params.region_spacing_voxels = spacing;
+        params.region_jitter         = 0.45F;
+        params.region_warp_voxels    = 200.0F;
+        params.region_warp_frequency = 0.02F;
+        params.region_stretch        = 1.0F;
+        const relief_noise relief{
+            params, {.seed = 13, .region_radius = std::nullopt, .prototype = true}
+        };
+        const auto& layout = relief.get_regions();
+        const int32 outer  = spacing == 640.0F ? 25 : 63;
+        for (const int32 x : {-outer, -1, 0, 1, outer}) {
+            for (const int32 z : {-outer, -1, 0, 1, outer}) {
+                INFO("spacing " << spacing << " cell " << x << ", " << z);
+                const vec2i cell{x, z};
+                const auto id     = region_registry::id_of(cell);
+                const auto anchor = layout.map().anchor_of(cell);
+                REQUIRE(anchor.x % region_cell_voxels == 0);
+                REQUIRE(anchor.y % region_cell_voxels == 0);
+                for (int32 dz = -96; dz < 96; dz += region_cell_voxels) {
+                    for (int32 dx = -96; dx < 96; dx += region_cell_voxels) {
+                        REQUIRE(layout.region_at(anchor.x + dx, anchor.y + dz) == id);
+                    }
+                }
+                REQUIRE(layout.region_at(anchor.x + 95, anchor.y + 95) == id);
+                if (spacing == 258.42F && x == outer) {
+                    REQUIRE(anchor.x + 96 == (world_tile_max + 1) * tile_side_voxels);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE(
+    "prototype regions stay connected across the clipped edges of the full world",
+    "[world][regions]"
+) {
+    auto params                  = prototype_terrain();
+    params.region_spacing_voxels = 3777.5F;
+    params.region_jitter         = 0.45F;
+    params.region_warp_voxels    = 200.0F;
+    params.region_warp_frequency = 0.02F;
+    params.region_stretch        = 1.0F;
+    const relief_noise relief{
+        params, {.seed = 59, .region_radius = std::nullopt, .prototype = true}
+    };
+    const auto& layout = relief.get_regions();
+    const auto areas   = connected_areas(layout, world_tile_max + 1, true);
+    REQUIRE(areas.size() == 49);
+    const int32 edge = (world_tile_max + 1) * tile_side_voxels;
+    REQUIRE(layout.region_at(edge, 0) == void_region);
+    REQUIRE(layout.region_at(-edge - 1, 0) == void_region);
+    REQUIRE(layout.region_at(0, edge) == void_region);
+    REQUIRE(layout.region_at(0, -edge - 1) == void_region);
+}
+
+TEST_CASE(
+    "prototype point, raster and field queries share a partition in either tile order",
+    "[world][regions]"
+) {
+    auto params = prototype_terrain();
+    const world_settings settings{.seed = 17, .region_radius = 1, .prototype = true};
+    const relief_noise forward{params, settings};
+    const relief_noise backward{params, settings};
+    const auto& layout = forward.get_regions();
+    for (int32 i = -3; i <= 3; ++i) {
+        static_cast<void>(backward.region_field_of({-i, i}));
+    }
+    for (int32 i = -3; i <= 3; ++i) {
+        const vec2i tile{i, -i};
+        const auto raster = layout.raster(tile);
+        const auto field  = backward.region_field_of(tile);
+        REQUIRE(raster == field->raster());
+        REQUIRE(field->ids == layout.field(tile).ids);
+        for (int32 z = 0; z < region_raster_side; z += 3) {
+            for (int32 x = 0; x < region_raster_side; x += 3) {
+                const vec2i at = tile * tile_side_voxels + vec2i{x, z} * region_cell_voxels;
+                const auto id  = raster.at(x, z);
+                REQUIRE(layout.region_at(at.x, at.y) == id);
+                REQUIRE(layout.region_at(at.x + 15, at.y + 15) == id);
+                if (id != void_region) {
+                    REQUIRE(layout.map().cell_at(at.x, at.y) == *region_registry::cell_of(id));
+                }
+            }
+        }
+    }
+    REQUIRE(layout.map().sample(0, 0).edge_distance > 0.0);
+    params.region_stretch = 0.0F;
+    const relief_noise rounder{params, settings};
+    REQUIRE(layout.raster({0, 0}) != rounder.get_regions().raster({0, 0}));
+}
+
+TEST_CASE(
+    "prototype spacing stays within the supported grid even for direct inputs", "[world][regions]"
+) {
+    for (const float64 spacing : {0.0, 1.0, std::numeric_limits<float64>::quiet_NaN()}) {
+        const vw::game::region_map map{{.spacing_voxels = spacing, .prototype = true}};
+        CHECK(map.get_params().spacing_voxels == 256.0);
+        CHECK(map.cell_at(0, 0) == vec2i{});
+    }
 }

@@ -39,6 +39,8 @@ relief_noise::relief_noise(
               .jitter         = params_.region_jitter,
               .warp_voxels    = params_.region_warp_voxels,
               .warp_frequency = params_.region_warp_frequency,
+              .stretch        = params_.region_stretch,
+              .prototype      = settings.prototype,
           },
           settings.region_radius
       )
@@ -148,7 +150,8 @@ auto relief_noise::relief_at(
     }
 
     return {
-        .height     = total > 0.0 ? height / total : height_of(biomes_[best], at),
+        .height =
+            (total > 0.0 ? height / total : height_of(biomes_[best], at)) * params_.height_scale,
         .biome      = static_cast<uint8>(best),
         .neighbour  = static_cast<uint8>(second),
         .tone_share = tone_share,
@@ -199,11 +202,12 @@ auto relief_noise::paint_at(
     int32 wx, int32 wz, const column_shape& shape, float32 slope
 ) const -> column_paint {
     column_facts column{
-        .noise   = &noise_,
-        .x       = static_cast<float64>(wx),
-        .z       = static_cast<float64>(wz),
-        .surface = shape.surface,
-        .slope   = slope,
+        .noise         = &noise_,
+        .x             = static_cast<float64>(wx),
+        .z             = static_cast<float64>(wz),
+        .surface       = shape.surface,
+        .slope         = slope,
+        .grass_density = params_.grass_density,
     };
     if (shape.tone_share > 0.0F && shape.neighbour != shape.biome) {
         lend_tones(biomes_[shape.neighbour], column);

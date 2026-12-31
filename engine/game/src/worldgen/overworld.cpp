@@ -79,7 +79,7 @@ auto overworld_levels(
 auto prototype_terrain() -> terrain_params {
     terrain_params params;
     params.region_spacing_voxels = 640.0F;
-    params.region_warp_voxels    = 32.0F;
+    params.region_warp_voxels    = 64.0F;
     params.biome_blend           = 0.12F;
     params.tone_blend            = 0.15F;
     params.biomes                = prototype_biomes();

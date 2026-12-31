@@ -43,6 +43,9 @@ TEST_CASE(
           "--scale=3x",
           "--center=-16385,0",
           "--probe=0,16384",
+          "--floor=0",
+          "--floor=7",
+          "--floor=-1",
           "--slice-y=4096",
           "--slice-y=-4097",
           "--layer=unknown",
@@ -52,6 +55,12 @@ TEST_CASE(
         CAPTURE(arg);
         CHECK_FALSE(parse({arg}));
     }
+    CHECK_FALSE(parse({"--floor=2", "--slice-y=-4"}));
+    CHECK_FALSE(parse({"--overlays=caves", "--floor=1"}));
+    const auto floors = parse({"--floor=6"});
+    REQUIRE(floors);
+    CHECK(floors->request.floor == 5);
+    CHECK(floors->request.structures);
     const auto args = parse(
         {"--seed=4294967295",
          "--region-radius=all",
@@ -267,4 +276,103 @@ TEST_CASE(
     const auto next = build_map(executor, view, game::prototype_terrain(), prototype);
     REQUIRE(next);
     CHECK(next->stats.land > 0);
+}
+
+TEST_CASE(
+    "atlas pans across seams and reuses terrain, plans and trees without changing pixels", "[atlas]"
+) {
+    task_executor executor{3};
+    auto terrain = game::prototype_terrain();
+    map_request view{
+        .centre = {-128, 0}, .size = {512, 256}, .scale = 1, .structures = true, .statistics = true
+    };
+    map_builder builder{executor, view, terrain, prototype, true};
+    REQUIRE_FALSE(builder.restart(view));
+    auto first = builder.finish();
+    REQUIRE(first);
+    CHECK(first->stats.new_pages == 8);
+    CHECK(first->stats.new_plans > 0);
+    const auto check_frame = [&] {
+        REQUIRE(builder.restart(view));
+        auto frame = builder.finish();
+        REQUIRE(frame);
+        const auto reference = build_map(executor, view, terrain, prototype);
+        REQUIRE(reference);
+        CHECK(frame->image.pixels == render_map(*reference).pixels);
+        CHECK(frame->objects == reference->objects);
+        CHECK(frame->trees == reference->trees);
+        CHECK(frame->stats.biomes == reference->stats.biomes);
+        CHECK(frame->stats.rejected == reference->stats.rejected);
+        return frame->stats;
+    };
+    view.centre.x += 32;
+    auto shifted = check_frame();
+    CHECK(shifted.new_pages == 2);
+    CHECK(shifted.reused_pages == 8);
+    CHECK(shifted.new_plans == 0);
+    view.grid  = true;
+    view.floor = 0;
+    CHECK(check_frame().new_pages == 0);
+    view.floor = 1;
+    CHECK(check_frame().new_pages == 0);
+    view.floor.reset();
+    view.layer = map_layer::vegetation;
+    CHECK(check_frame().new_pages == 10);
+    view.centre.x -= 32;
+    CHECK(check_frame().new_pages == 0);
+    view.layer  = map_layer::height;
+    view.scale  = 3;
+    view.size   = {901, 673};
+    view.centre = {-512, -512};
+    CHECK(check_frame().new_pages > 0);
+    view.centre = view.centre + vec2i{9, -9};
+    CHECK(check_frame().reused_pages > 0);
+    ++view.centre.x;
+    CHECK(check_frame().new_pages > 0);
+    REQUIRE(builder.restart(view));
+    builder.cancel();
+    REQUIRE_FALSE(builder.finish());
+    CHECK(check_frame().new_plans == 0);
+}
+
+TEST_CASE(
+    "atlas relative floors respect independent elevations and hide absent floors", "[atlas]"
+) {
+    const auto west = game::pack_dungeon({-90, 40, 0}, 42, {.floors = 2, .descent = 20});
+    const auto east = game::pack_dungeon({90, 12, 0}, 65, {.floors = 4, .descent = 13});
+    const auto a    = game::unpack_dungeon(west);
+    const auto b    = game::unpack_dungeon(east);
+    REQUIRE(a);
+    REQUIRE(b);
+    CHECK(a->floor_y(1) != b->floor_y(1));
+    map_snapshot map{
+        .request = {.size = {320, 176}, .scale = 1, .structures = true, .floor = 1},
+        .relief  = std::make_shared<const game::relief_noise>(game::prototype_terrain(), prototype),
+        .objects = {west, east}
+    };
+    map.samples.resize(320 * 176);
+    const auto marked = [&](const gfx::image_rgba& image, vec3i at) {
+        const auto pixel  = map.request.pixel_of({at.x, at.z});
+        const auto* start = image.pixels.data();
+        return !std::equal(start, start + 4, start + 4 * (pixel.y * 320 + pixel.x));
+    };
+    auto image = render_map(map);
+    CHECK(marked(image, a->heart));
+    for (const auto& room : b->rooms)
+        if (room.floor == 1)
+            CHECK(marked(image, room.centre()));
+    map.request.floor = 3;
+    image             = render_map(map);
+    CHECK_FALSE(marked(image, a->heart));
+    CHECK(marked(image, b->heart));
+    map.request.parts = {
+        .rooms = false, .passages = false, .stairs = false, .treasure = false, .heart = false
+    };
+    auto blank = render_map(map);
+    CHECK_FALSE(marked(blank, b->heart));
+    map.request.parts.heart = true;
+    CHECK(marked(render_map(map), b->heart));
+    map.request.parts.heart  = false;
+    map.request.parts.stairs = true;
+    CHECK(marked(render_map(map), b->stairs.back().bottom + vec3i{0, 0, 2}));
 }

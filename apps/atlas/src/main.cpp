@@ -70,19 +70,23 @@ auto snapshot(
             std::println(
                 "object={} count={} per_tile={:.4f}", kind, count, count / stats.area_tiles
             );
-        for (const auto& obj : map->objects) {
-            if (const auto layout = game::unpack_dungeon(obj)) {
-                std::println(
-                    "dungeon entrance={},{},{} heart={},{},{} rooms={}",
-                    layout->entrance.x,
-                    layout->entrance.y,
-                    layout->entrance.z,
-                    layout->heart.x,
-                    layout->heart.y,
-                    layout->heart.z,
-                    layout->rooms.size()
-                );
-            }
+        for (const auto& info : map->dungeons) {
+            std::println(
+                "dungeon entrance={},{},{} heart={},{},{} floors={} rooms={} center={},{} "
+                "size={}x{}",
+                info.entrance.x,
+                info.entrance.y,
+                info.entrance.z,
+                info.heart.x,
+                info.heart.y,
+                info.heart.z,
+                info.floors,
+                std::accumulate(info.rooms.begin(), info.rooms.end(), 0),
+                info.centre.x,
+                info.centre.y,
+                info.side,
+                info.side
+            );
         }
     }
     return {};
@@ -95,7 +99,7 @@ auto run(
         std::println(
             R"(atlas [--png=FILE] [--settings=FILE] [--seed=N] [--region-radius=all|N]
       [--layer=regions|biomes|height|materials|vegetation]
-      [--overlays=structures,caves,grid,start] [--slice-y=Y]
+      [--overlays=structures,caves,grid,start] [--floor=1..6 | --slice-y=Y]
       [--center=X,Z] [--size=WIDTHxHEIGHT] [--scale=VOXELS_PER_PIXEL]
       [--probe=X,Z ...] [--stats]
 Coordinates and extents are in voxels. Default radius 1. Use --region-radius=all for 64x64 tiles.)"

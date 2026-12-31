@@ -13,8 +13,9 @@ export namespace vw::game {
 struct terrain_number_slot {
     std::string_view key;
     std::variant<float32*, int32*> value;
-    float32 min = 0.0F;
-    float32 max = 1.0F;
+    float32 min    = 0.0F;
+    float32 max    = 1.0F;
+    bool automatic = false;
 };
 
 [[nodiscard]] auto terrain_number_count() -> std::size_t;
