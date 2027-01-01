@@ -1972,9 +1972,10 @@ auto renderer::render_world_pass(
 
     stats_.timing.world_pass_uniform_ms = measure_ms([&] { update_uniform_buffer(world, camera); });
 
-    const vec3f sky = scene_from_display(
-        vec3f{clear_color_.x, clear_color_.y, clear_color_.z}, tonemap_settings_
-    );
+    const vec3f background = sky_settings_.enabled ?
+        sky_settings_.horizon :
+        vec3f{clear_color_.x, clear_color_.y, clear_color_.z};
+    const vec3f sky        = scene_from_display(background, tonemap_settings_);
     const vec4f sky_clear{sky.x, sky.y, sky.z, 0.0f};
 
     if (draws_forward_(camera)) {
@@ -2159,6 +2160,16 @@ auto renderer::render_deferred_(
     constexpr uint32 surface_shown    = 1U << 1U;
     const bool surface_live           = light_surfaces_(world, camera.get_position());
     const uint32 traced               = trace_rays_(surface_live);
+    constexpr uint32 directional_sky  = 1U << 1U;
+    const auto& atmosphere            = sky_settings_;
+    const bool shows_sky =
+        atmosphere.enabled && !camera.is_orthographic() && debug_view_ == debug_view::off;
+    const auto scene_color = [this](vec3f display, float32 weight = 0.0F) -> vec4f {
+        const vec3f color = scene_from_display(display, tonemap_settings_);
+        return vec4f{color.x, color.y, color.z, weight};
+    };
+    const float32 sunlight  = smooth_ramp(-0.15F, 0.0F, atmosphere.sun.y);
+    const float32 moonlight = smooth_ramp(-0.08F, 0.0F, atmosphere.moon.y);
     const uint32 surface_bits =
         surface_live ? surface_shown | (traced != 0 ? surface_denoised : 0U) : 0U;
 
@@ -2182,13 +2193,23 @@ auto renderer::render_deferred_(
                 .light_map = light_map_->get_set(),
             },
             lighting_push{
-                .sky    = sky,
-                .extent = vec4<uint32>{
-                    render_extent_.width,
-                    render_extent_.height,
-                    traced,
-                    surface_bits,
-                },
+                .sky = sky,
+                .extent =
+                    vec4<uint32>{
+                        render_extent_.width,
+                        render_extent_.height,
+                        traced | (shows_sky ? directional_sky : 0U),
+                        surface_bits,
+                    },
+                .sun = {atmosphere.sun.x, atmosphere.sun.y, atmosphere.sun.z, atmosphere.stars},
+                .moon =
+                    {atmosphere.moon.x,
+                     atmosphere.moon.y,
+                     atmosphere.moon.z,
+                     moonlight * moonlight},
+                .zenith = scene_color(atmosphere.zenith),
+                .glow   = scene_color(atmosphere.glow, sunlight * sunlight),
+                .band   = scene_color(atmosphere.band),
             }
         );
         gpu_timer_->end(cmd, gpu_stage::lighting);

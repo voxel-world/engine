@@ -163,6 +163,7 @@ target_sources(vw_gfx
         src/render/occupancy_view.cpp
         src/render/renderer.cpp
         src/render/day_night.cpp
+        src/render/sky_palette.cpp
         src/debug/debug_primitive.cpp
         src/debug/debug_window.cpp
         src/debug/debug_panels_animation.cpp

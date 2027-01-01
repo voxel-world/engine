@@ -27,7 +27,14 @@ layout(set = 1, binding = 7) uniform sampler2D surfaceLight;
 layout(push_constant) uniform LightingPush {
     vec4 sky;
     uvec4 extent;
+    vec4 sun;
+    vec4 moon;
+    vec4 zenith;
+    vec4 glow;
+    vec4 band;
 } push;
+
+#include "sky.glsl"
 
 const uint LIGHT_SUN_RAYS = 1u << 0u;
 
@@ -83,27 +90,14 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     texels.albedo     = texelFetch(gAlbedo, pixel, 0);
     texels.normal     = texelFetch(gNormal, pixel, 0);
     texels.shading    = texelFetch(gShading, pixel, 0);
-    vec2 rays         = texelFetch(rayLight, pixel, 0).rg;
-    vec2 pointRatio   = texelFetch(surfaceLight, pixel, 0).rg;
     GSurface surface  = decodeSurface(texels);
     vec3 normal       = surface.normal;
     vec3 color        = surface.albedo;
 
-    vec3 eyeTo     = eyeOffsetOf(pixel, depth, push.extent.xy);
-    vec3 fragPos   = ubo.viewPos + (mat3(ubo.inverse_view) * eyeTo);
-    float viewDepth = -eyeTo.z;
-
-    if (ubo.debug_view == VIEW_POINT_LIGHT) {
-        vec3 point = surfaceShown() ? ubo.lamp_params.rgb * pointRatio.x : vec3(0.0);
-        return shown(vec3(1.0) - exp(-point * 4.0));
-    }
-    if (ubo.debug_view == VIEW_POINT_SHADOW) {
-        vec2 point = surfaceShown() ? pointRatio : vec2(0.0);
-        float seen = (push.extent.w & SURFACE_DENOISED) != 0u ? rays.g
-                                                             : (point.y < 0.0 ? 1.0 : point.y);
-        return shown(point.x > 0.0 ? vec3(seen) : vec3(1.0, 0.0, 1.0));
-    }
-    uint skips = ubo.shading_skips.x;
+    vec3 eyeTo       = eyeOffsetOf(pixel, depth, push.extent.xy);
+    vec3 worldOffset = mat3(ubo.inverse_view) * eyeTo;
+    vec3 fragPos     = ubo.viewPos + worldOffset;
+    float viewDepth  = -eyeTo.z;
 
     if (ubo.debug_view == VIEW_MOTION) {
         vec2 motion = texelFetch(gMotion, pixel, 0).xy * MOTION_SHOWN_SCALE;
@@ -118,7 +112,6 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     vec3 voxels    = voxelsFromWorld(fragPos);
     float rayZone  = voxelRayZone(voxels) * detail;
     bool sunRays   = (push.extent.z & LIGHT_SUN_RAYS) != 0u;
-    float traced   = rays.r;
 
     float corners      = surface.occlusion * ubo.corner_shading.ao_strength;
     float aoFactor     = 1.0 - corners;
@@ -137,6 +130,7 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(marked(surface.material, normal));
     }
 
+    uint skips = ubo.shading_skips.x;
     float skyZone  = (skips & SKIPS_SKY_LIGHT) == 0u ? lightFieldZone(voxels) : 0.0;
     float skyLevel = skyZone > 0.0
                          ? mix(LIGHT_OPEN, lightField(leafRest(voxels, normal, surface.rayFlags), normal), skyZone)
@@ -144,7 +138,19 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     float skyReach = pow(skyLevel, ubo.sky_params.x);
     float sunReach = pow(skyLevel, ubo.sky_params.y);
 
-    float sunShadow = (sunRays ? mix(sunReach, traced, rayZone) : sunReach) * sunTerminator(normal);
+    vec2 rays       = texelFetch(rayLight, pixel, 0).rg;
+    vec2 pointRatio = surfaceShown() ? texelFetch(surfaceLight, pixel, 0).rg : vec2(0.0);
+    if (ubo.debug_view == VIEW_POINT_LIGHT) {
+        vec3 point = ubo.lamp_params.rgb * pointRatio.x;
+        return shown(vec3(1.0) - exp(-point * 4.0));
+    }
+    if (ubo.debug_view == VIEW_POINT_SHADOW) {
+        float seen = (push.extent.w & SURFACE_DENOISED) != 0u ? rays.g
+                                                             : (pointRatio.y < 0.0 ? 1.0 : pointRatio.y);
+        return shown(pointRatio.x > 0.0 ? vec3(seen) : vec3(1.0, 0.0, 1.0));
+    }
+
+    float sunShadow = (sunRays ? mix(sunReach, rays.r, rayZone) : sunReach) * sunTerminator(normal);
 
     if (ubo.debug_view == VIEW_SUN_LIGHT) {
         return shown(vec3(sunReach));
@@ -156,7 +162,8 @@ vec4 lightPixel(ivec2 pixel, float depth) {
         return shown(vec3(skyReach));
     }
 
-    float fromEye = length(voxelsFromWorld(fragPos) - ubo.occupancy_eye.xyz);
+    float distanceToEye = length(worldOffset);
+    float fromEye = distanceToEye * ubo.voxel_grid.w;
     float held    = max(ubo.cave_ambient.w - fromEye, 0.0) / CARRIED_LIGHT_RANGE;
     vec3 carried  = ubo.lamp_params.rgb * (held * held) * (1.0 - skyReach);
     vec3 sky      = mix(ubo.cave_ambient.rgb, calculateHemisphereAmbient(normal), skyReach);
@@ -181,13 +188,17 @@ vec4 lightPixel(ivec2 pixel, float depth) {
     }
     result = mix(result, color, surface.flash);
 
-    if (ubo.fog.enabled != 0u) {
+    if (ubo.fog.enabled != 0u && distanceToEye > ubo.fog.near_distance) {
         float fogFactor = clamp(
-            (ubo.fog.far_distance - (fromEye / ubo.voxel_grid.w)) / (ubo.fog.far_distance - ubo.fog.near_distance),
+            (ubo.fog.far_distance - distanceToEye) / (ubo.fog.far_distance - ubo.fog.near_distance),
             0.0, 1.0
         );
         float open = max(skyReach, pow(ubo.sky_params.z, ubo.sky_params.x));
-        vec3 haze  = mix(ubo.cave_ambient.rgb, ubo.fog.color, open);
+        vec3 outside = ubo.fog.color;
+        if (showsSky() && open > 0.0) {
+            outside = horizonColor(worldOffset / distanceToEye);
+        }
+        vec3 haze  = mix(ubo.cave_ambient.rgb, outside, open);
         result     = mix(haze, result, fogFactor);
         glow *= fogFactor;
     }
@@ -203,7 +214,8 @@ void main() {
 
     float depth = texelFetch(gDepth, pixel, 0).r;
     if (depth <= 0.0) {
-        imageStore(scene, pixel, push.sky);
+        vec4 background = showsSky() ? vec4(skyColor(skyDirection(pixel)), 0.0) : push.sky;
+        imageStore(scene, pixel, background);
         return;
     }
 

@@ -148,6 +148,9 @@ public:
 
     [[nodiscard]] auto get_directional_light_settings() -> directional_light_settings&;
     [[nodiscard]] auto get_fog_settings() -> fog_settings&;
+    [[nodiscard]] auto get_sky_settings() -> sky_settings& {
+        return sky_settings_;
+    }
     [[nodiscard]] auto get_grass_settings() -> grass_settings&;
     [[nodiscard]] auto get_wind_settings() -> wind_settings&;
     [[nodiscard]] auto get_grass_stats() const -> const grass_stats&;
@@ -496,6 +499,7 @@ private:
     directional_light_settings directional_light_settings_;
 
     fog_settings fog_settings_;
+    sky_settings sky_settings_;
     grass_settings grass_settings_;
     wind_settings wind_settings_;
     std::chrono::steady_clock::time_point wind_start_ = std::chrono::steady_clock::now();

@@ -16,10 +16,20 @@ export namespace vw::gfx {
 struct lighting_push {
     alignas(16) vec4f sky;
     alignas(16) vec4<uint32> extent;
+    alignas(16) vec4f sun;
+    alignas(16) vec4f moon;
+    alignas(16) vec4f zenith;
+    alignas(16) vec4f glow;
+    alignas(16) vec4f band;
 };
 
 static_assert(offsetof(lighting_push, extent) == 16);
-static_assert(sizeof(lighting_push) == 32);
+static_assert(offsetof(lighting_push, sun) == 32);
+static_assert(offsetof(lighting_push, moon) == 48);
+static_assert(offsetof(lighting_push, zenith) == 64);
+static_assert(offsetof(lighting_push, glow) == 80);
+static_assert(offsetof(lighting_push, band) == 96);
+static_assert(sizeof(lighting_push) == 112);
 
 struct lighting_layouts {
     vk::DescriptorSetLayout uniform;
