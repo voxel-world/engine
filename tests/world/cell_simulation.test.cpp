@@ -516,6 +516,34 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "staggered starts retain their spread after waiting for the check budget",
+    "[world][cells][budget]"
+) {
+    cell_world host;
+    auto& limits           = host.sim().settings();
+    limits.stagger         = true;
+    limits.checks_per_tick = 0;
+    auto edit              = host.grid().begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->fill_voxels({0, 7, 0}, {7, 7, 7}, grain) == 64);
+    REQUIRE(edit->commit());
+    host.advance(8);
+    REQUIRE(host.sim().stats().starts == 0);
+
+    limits.checks_per_tick = 64;
+    host.advance(1);
+    const auto first = host.sim().stats().starts;
+    REQUIRE(first > 0);
+    REQUIRE(first < 64);
+    CHECK(host.sim().stats().deferred_pages == 1);
+    host.advance(1);
+    CHECK(host.sim().stats().starts == 64);
+    host.advance(3);
+    CHECK(host.sim().stats().moves == 128);
+    CHECK(host.sim().stats().late_moves == 0);
+}
+
+TEST_CASE(
     "cell simulation parks unknown destinations without advancing or polling", "[world][cells]"
 ) {
     cell_world host;

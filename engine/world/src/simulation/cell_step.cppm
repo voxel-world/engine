@@ -118,7 +118,7 @@ private:
     auto note_activity_(vec3i page) -> void;
     auto flush_activity_(world_grid& grid, world_edit_batch& batch) -> void;
     auto schedule_(vec3i page, uint64 tick, const cell_activity& cells) -> void;
-    auto finish_(world_grid& grid, world_edit_batch& batch) -> void;
+    auto finish_(world_edit_batch& batch) -> void;
     auto wake_neighbours_(world_grid& grid, const world_edit_batch& batch) -> void;
     auto resume_(world_grid& grid, const residency_planner& planner, uint32 budget) -> void;
     auto prepare_(

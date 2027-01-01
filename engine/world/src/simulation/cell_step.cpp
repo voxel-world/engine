@@ -8,6 +8,7 @@ import :simulation.cell_step;
 namespace vw::ecs {
 namespace {
 constexpr vec3i down{0, -1, 0};
+constexpr uint64 stagger_ticks = 6;
 
 auto page_of(
     vec3i cell
@@ -36,13 +37,12 @@ auto local_of(
 auto start_delay(
     vec3i cell, uint64 tick
 ) -> uint64 {
-    constexpr uint64 max_delay = 6;
-    const uint64 key           = uint64{static_cast<uint16>(cell.x)} |
+    const uint64 key = uint64{static_cast<uint16>(cell.x)} |
         (uint64{static_cast<uint16>(cell.z)} << 16U) | (uint64{static_cast<uint16>(cell.y)} << 32U);
     uint64 mixed = key + tick * 0x9E3779B97F4A7C15ULL;
     mixed        = (mixed ^ (mixed >> 30U)) * 0xBF58476D1CE4E5B9ULL;
     mixed        = (mixed ^ (mixed >> 27U)) * 0x94D049BB133111EBULL;
-    return (mixed ^ (mixed >> 31U)) % (max_delay + 1);
+    return (mixed ^ (mixed >> 31U)) % (stagger_ticks + 1);
 }
 
 auto mark_page(
@@ -394,7 +394,7 @@ auto cell_schedule::publish(
 ) -> void {
     if (completing_) {
         completing_ = false;
-        finish_(grid, batch);
+        finish_(batch);
     }
     if (batch.moves.empty()) {
         const auto& simulated = grid.world_->catalog().materials.simulated();
@@ -707,13 +707,17 @@ auto cell_schedule::select_(
                 return true;
             }
             cell_activity cells;
-            auto left = settings.checks_per_tick - checks;
+            auto left       = settings.checks_per_tick - checks;
+            uint64 last_due = now_;
             for (const auto& turn : work.turns) {
-                if (!left || turn.tick > now_) {
+                if (!left || turn.tick > last_due) {
                     break;
                 }
                 auto pending    = turn.cells & ~work.flying;
                 const auto size = static_cast<uint32>(pending.count());
+                if (settings.stagger && size != 0 && cells.none()) {
+                    last_due = std::min(now_, turn.tick + stagger_ticks / 2 - 1);
+                }
                 if (size > left) {
                     for (std::size_t bit = 0; bit < pending.size(); ++bit) {
                         if (pending[bit] && --left == 0) {
@@ -885,7 +889,7 @@ auto cell_schedule::wake_neighbours_(
 }
 
 auto cell_schedule::finish_(
-    world_grid& grid, world_edit_batch& batch
+    world_edit_batch& batch
 ) -> void {
     batch.moves.assign(moves_.begin(), moves_.end());
     for (std::size_t i = 0; i < count_; ++i) {
