@@ -31,6 +31,7 @@ struct cell_page_order {
 struct cell_step_input {
     page_turn turn;
     cell_activity cells;
+    cell_activity flying;
     ::vw::content::model_view voxels;
     ::vw::content::model_view below;
     const material_set* simulated = nullptr;
@@ -58,13 +59,26 @@ struct cell_due {
 struct cell_page {
     std::vector<cell_due> turns;
     cell_activity blocked;
+    cell_activity flying;
+    std::size_t job = 0;
 
     [[nodiscard]] auto deadline() const -> std::optional<uint64> {
         if (turns.empty()) {
             return std::nullopt;
         }
-        return std::ranges::min_element(turns, {}, &cell_due::tick)->tick;
+        return turns.front().tick;
     }
+};
+
+class fall_capacity {
+public:
+    auto reset() -> void;
+    auto reserve(vec3i cell, uint32 limit) -> bool;
+
+private:
+    coord_map<vec3i, uint8> phases_;
+    std::vector<vec3i> marked_;
+    std::array<uint32, 8> counts_{};
 };
 
 class cell_schedule {
@@ -105,7 +119,7 @@ private:
     auto flush_activity_(world_grid& grid, world_edit_batch& batch) -> void;
     auto schedule_(vec3i page, uint64 tick, const cell_activity& cells) -> void;
     auto finish_(world_grid& grid, world_edit_batch& batch) -> void;
-    auto retry_() -> void;
+    auto wake_neighbours_(world_grid& grid, const world_edit_batch& batch) -> void;
     auto resume_(world_grid& grid, const residency_planner& planner, uint32 budget) -> void;
     auto prepare_(
         world_grid& grid,
@@ -113,6 +127,15 @@ private:
         const page_turn& turn,
         const cell_activity& cells
     ) -> bool;
+    auto select_(
+        world_grid& grid,
+        const residency_planner& planner,
+        const cell_simulation_settings& settings,
+        uint32& checks
+    ) -> bool;
+    auto collect_(
+        world_grid& grid, const cell_simulation_settings& settings, uint32& starts, uint32& late
+    ) -> void;
     auto apply_(world_grid& grid) -> bool;
 
     coord_map<vec3i, cell_page> pages_;
@@ -122,6 +145,11 @@ private:
     uint32 deferred_  = 0;
     std::deque<vec3i> blocked_;
     std::vector<cell_step_job> jobs_;
+    std::set<vec3i, cell_page_order> flight_pages_;
+    std::vector<std::size_t> candidates_;
+    fall_capacity capacity_;
+    coord_map<vec3i, cell_activity> neighbours_;
+    std::vector<vec3i> wake_pages_;
     std::vector<::vw::content::model_snapshot> snapshots_;
     std::vector<cell_move> moves_;
     std::vector<vec3i> touched_pages_;

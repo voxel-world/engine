@@ -314,6 +314,66 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "a cold restart keeps only the unexamined cells of a partially checked page",
+    "[world][cells][budget][storage][persistence]"
+) {
+    const testing::scratch_directory scratch{"cell-partial-checks"};
+    const auto root = scratch.path() / "world";
+    constexpr vec3i first{16, level * chunk::size + 2, 19};
+    constexpr vec3i last       = first + vec3i{5, 0, 0};
+    constexpr std::size_t page = 2 + 8 * 2;
+    task_executor jobs;
+    cell_activity pending;
+    {
+        const auto store = testing::open_prepared_world(testing::prepared_terrain::shallow, root);
+        REQUIRE(store);
+        world server;
+        auto& simulation                      = server.system<cell_simulation_system>();
+        simulation.settings().checks_per_tick = 2;
+        static_cast<void>(install(server, jobs, *store));
+        auto& grid = *server.system<world_grid_system>().grid();
+        auto edit  = grid.begin_edit();
+        REQUIRE(edit);
+        REQUIRE(edit->fill_voxels(first + down, last + down, color_ids::gray[5]) == 6);
+        REQUIRE(edit->fill_voxels(first, last, falling) == 6);
+        REQUIRE(edit->commit());
+        advance_material(server);
+        REQUIRE(simulation.stats().checks == 2);
+        REQUIRE(simulation.stats().starts == 0);
+        const auto* held = grid.find_chunk({0, level, 0});
+        REQUIRE(held);
+        REQUIRE(held->active_cells(page));
+        pending = *held->active_cells(page);
+        REQUIRE(pending.count() == 4);
+    }
+    const auto store =
+        content::world_store::open_on_disk(root, content::catalog_versions::engine_defaults());
+    REQUIRE(store);
+    world server;
+    auto& simulation                      = server.system<cell_simulation_system>();
+    simulation.settings().checks_per_tick = 1;
+    static_cast<void>(install(server, jobs, *store));
+    const auto& grid = *server.system<world_grid_system>().grid();
+    const auto* held = grid.find_chunk({0, level, 0});
+    REQUIRE(held);
+    REQUIRE(held->active_cells(page));
+    REQUIRE(*held->active_cells(page) == pending);
+    for (int32 tick = 0; tick < 12; ++tick) {
+        const auto before = simulation.stats().checks;
+        server.step();
+        REQUIRE(simulation.stats().checks - before <= 1);
+    }
+    CHECK(simulation.stats().checks == pending.count());
+    CHECK(simulation.stats().starts == 0);
+    CHECK(simulation.stats().moves == 0);
+    CHECK(simulation.stats().ready_pages == 0);
+    CHECK(held->activity().none());
+    for (auto at = first; at.x <= last.x; ++at.x) {
+        CHECK(grid.matter_at(at) == falling);
+    }
+}
+
+TEST_CASE(
     "a wide fall relights the exposed surface without a long queue of column scans",
     "[world][cells][sky]"
 ) {
@@ -355,12 +415,13 @@ TEST_CASE(
     REQUIRE(store);
     task_executor jobs;
     world w;
-    const auto viewer      = install(w, jobs, *store);
-    auto& host             = w.system<world_grid_system>();
-    auto& grid             = *host.grid();
-    const auto& simulation = w.system<cell_simulation_system>();
-    constexpr int32 rest   = 16;
-    constexpr int32 drop   = 24;
+    const auto viewer                     = install(w, jobs, *store);
+    auto& host                            = w.system<world_grid_system>();
+    auto& grid                            = *host.grid();
+    auto& simulation                      = w.system<cell_simulation_system>();
+    simulation.settings().starts_per_tick = 1024;
+    constexpr int32 rest                  = 16;
+    constexpr int32 drop                  = 24;
     constexpr vec3i low{-16, level * chunk::size + rest + drop, -16};
     constexpr vec3i high    = low + vec3i{31, 0, 31};
     constexpr vec3i floor   = down * (drop + 1);

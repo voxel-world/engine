@@ -635,17 +635,18 @@ auto world_grid::has_tile(
 auto world_grid::set_tile_directory(
     ::vw::content::tile_coord tile, const ::vw::content::tile_directory& directory
 ) -> void {
-    constexpr int32 side = ::vw::content::tile_chunks;
-    const vec2i origin   = tile * side;
-    const auto& swaying  = world_->catalog().materials.swaying();
+    constexpr int32 side  = ::vw::content::tile_chunks;
+    const vec2i origin    = tile * side;
+    const auto& materials = world_->catalog().materials;
+    const auto load       = materials.swaying() | materials.simulated();
     for (int32 lz = 0; lz < side; ++lz) {
         for (int32 lx = 0; lx < side; ++lx) {
             const vec2i coord = origin + vec2i{lx, lz};
             auto known        = directory.column(lx, lz);
             for (int32 y = ::vw::content::world_chunk_min_y;
-                 swaying.any() && y <= ::vw::content::world_chunk_max_y;
+                 load.any() && y <= ::vw::content::world_chunk_max_y;
                  ++y) {
-                if (known.stone().has(y) && swaying.test(known.stone_at(y).material.value)) {
+                if (known.stone().has(y) && load.test(known.stone_at(y).material.value)) {
                     known.set_data(y);
                 }
             }

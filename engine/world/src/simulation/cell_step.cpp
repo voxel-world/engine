@@ -201,15 +201,14 @@ auto cell_schedule::update_deadline_(
 auto cell_schedule::schedule_(
     vec3i page, uint64 tick, const cell_activity& cells
 ) -> void {
-    auto& work = *pages_.try_emplace(page).first;
-    for (auto& slot : work.turns) {
-        if (slot.tick == tick) {
-            slot.cells |= cells;
-            return;
-        }
+    auto& work      = *pages_.try_emplace(page).first;
+    const auto slot = std::ranges::lower_bound(work.turns, tick, {}, &cell_due::tick);
+    if (slot != work.turns.end() && slot->tick == tick) {
+        slot->cells |= cells;
+        return;
     }
     const auto before = work.deadline();
-    work.turns.push_back({tick, cells});
+    work.turns.insert(slot, cell_due{tick, cells});
     update_deadline_(page, before, work.deadline());
 }
 
@@ -242,6 +241,13 @@ auto cell_schedule::activate_(
         }
     }
     schedule_(page, due, cells);
+    if (continuing && !restoring_) {
+        auto& flying = pages_.find(page)->flying;
+        if (flying.none()) {
+            flight_pages_.insert(page);
+        }
+        flying.set(bit);
+    }
     if (!restoring_) {
         note_activity_(page);
     }
@@ -390,11 +396,13 @@ auto cell_schedule::publish(
         completing_ = false;
         finish_(grid, batch);
     }
-    const auto& simulated = grid.world_->catalog().materials.simulated();
-    for (const auto& change : batch.cells) {
-        if (change.before.material != change.after.material &&
-            simulated[change.before.material.value]) {
-            cancel_(change.cell);
+    if (batch.moves.empty()) {
+        const auto& simulated = grid.world_->catalog().materials.simulated();
+        for (const auto& change : batch.cells) {
+            if (change.before.material != change.after.material &&
+                simulated[change.before.material.value]) {
+                cancel_(change.cell);
+            }
         }
     }
     for (const auto& move : batch.moves) {
@@ -402,15 +410,7 @@ auto cell_schedule::publish(
     }
     const world_read_context read{grid};
     const auto wake = [&](vec3i cell) { activate_(grid, cell, read.matter_at(cell), batch); };
-    for (const auto& change : batch.cells) {
-        if (change.before == change.after) {
-            continue;
-        }
-        activate_(grid, change.cell, change.after, batch);
-        for (const auto side : spatial::cube::face_offsets) {
-            wake(change.cell + side);
-        }
-    }
+    wake_neighbours_(grid, batch);
     for (const auto& change : batch.cover) {
         if (read.matter_at(change.cell).is_empty()) {
             wake(change.cell - down);
@@ -441,6 +441,12 @@ auto cell_schedule::cancel_(
     const auto bit    = index_of(cell);
     const auto before = work->deadline();
     work->blocked.reset(bit);
+    if (work->flying[bit]) {
+        work->flying.reset(bit);
+        if (work->flying.none()) {
+            flight_pages_.erase(page);
+        }
+    }
     for (auto& slot : work->turns) {
         slot.cells.reset(bit);
     }
@@ -514,6 +520,7 @@ auto cell_schedule::forget(
         const auto page = coord * 8 + offset_of(i);
         if (const auto* work = pages_.find(page)) {
             update_deadline_(page, work->deadline(), std::nullopt);
+            flight_pages_.erase(page);
             pages_.erase(page);
         }
     }
@@ -604,12 +611,277 @@ auto cell_schedule::prepare_(
     return true;
 }
 
-auto cell_schedule::retry_() -> void {
-    completing_ = false;
-    for (std::size_t i = 0; i < count_; ++i) {
-        const auto& input = jobs_[i].input;
-        schedule_(input.turn.page, input.turn.due, input.cells);
+auto fall_capacity::reset() -> void {
+    for (const auto& page : marked_) {
+        phases_.erase(page);
     }
+    marked_.clear();
+    counts_.fill(0);
+}
+
+// см. docs/architecture/world.md#клеточная-симуляция
+auto fall_capacity::reserve(
+    vec3i cell, uint32 limit
+) -> bool {
+    const auto upper   = page_of(cell);
+    const auto lower   = upper + down;
+    const auto head    = static_cast<uint8>((1U << ((cell.y & 7) + 1)) - 1);
+    const auto tail    = static_cast<uint8>(~head);
+    const auto missing = [&](vec3i page, uint8 mask) -> uint8 {
+        const auto* held = phases_.find(page);
+        return held ? static_cast<uint8>(mask & ~*held) : mask;
+    };
+    const auto a     = missing(upper, head);
+    const auto b     = tail ? missing(lower, tail) : 0;
+    const auto added = static_cast<uint32>(a | b);
+    if (!added) {
+        return true;
+    }
+    for (uint32 bits = added; bits; bits &= bits - 1) {
+        if (counts_[std::countr_zero(bits)] >= limit) {
+            return false;
+        }
+    }
+    const auto claim = [&](vec3i page, uint8 mask) {
+        const auto [held, fresh] = phases_.try_emplace(page);
+        if (fresh) {
+            marked_.push_back(page);
+        }
+        *held |= mask;
+    };
+    if (a) {
+        claim(upper, head);
+    }
+    if (b) {
+        claim(lower, tail);
+    }
+    for (uint32 bits = added; bits; bits &= bits - 1) {
+        ++counts_[std::countr_zero(bits)];
+    }
+    return true;
+}
+
+auto cell_schedule::select_(
+    world_grid& grid,
+    const residency_planner& planner,
+    const cell_simulation_settings& settings,
+    uint32& checks
+) -> bool {
+    count_ = 0;
+    candidates_.clear();
+    const auto due = [&](const cell_page& work) {
+        cell_activity mask;
+        for (const auto& turn : work.turns) {
+            if (turn.tick <= now_) {
+                mask |= turn.cells;
+            }
+        }
+        return mask;
+    };
+    for (const auto page : flight_pages_) {
+        if (count_ == settings.pages_per_tick) {
+            break;
+        }
+        auto& work        = *pages_.find(page);
+        const auto flying = due(work) & work.flying;
+        if (flying.none()) {
+            continue;
+        }
+        work.job = count_;
+        if (!prepare_(grid, planner, {page, *work.deadline()}, flying)) {
+            return false;
+        }
+        jobs_[work.job].input.flying = flying;
+    }
+    for (const auto& [tick, pages] : turns_) {
+        if (tick > now_ || checks == settings.checks_per_tick) {
+            break;
+        }
+        for (const auto page : pages) {
+            if (checks == settings.checks_per_tick) {
+                return true;
+            }
+            auto& work        = *pages_.find(page);
+            const bool shared = work.job < count_ && jobs_[work.job].input.turn.page == page;
+            if (!shared && count_ == settings.pages_per_tick) {
+                return true;
+            }
+            cell_activity cells;
+            auto left = settings.checks_per_tick - checks;
+            for (const auto& turn : work.turns) {
+                if (!left || turn.tick > now_) {
+                    break;
+                }
+                auto pending    = turn.cells & ~work.flying;
+                const auto size = static_cast<uint32>(pending.count());
+                if (size > left) {
+                    for (std::size_t bit = 0; bit < pending.size(); ++bit) {
+                        if (pending[bit] && --left == 0) {
+                            pending &= cell_activity{}.set() >> (pending.size() - bit - 1);
+                            break;
+                        }
+                    }
+                } else {
+                    left -= size;
+                }
+                cells |= pending;
+            }
+            if (cells.none()) {
+                continue;
+            }
+            if (shared) {
+                jobs_[work.job].input.cells |= cells;
+            } else {
+                work.job = count_;
+                if (!prepare_(grid, planner, {page, tick}, cells)) {
+                    return false;
+                }
+            }
+            candidates_.push_back(work.job);
+            checks += static_cast<uint32>(cells.count());
+        }
+    }
+    return true;
+}
+
+auto cell_schedule::collect_(
+    world_grid& grid, const cell_simulation_settings& settings, uint32& starts, uint32& late
+) -> void {
+    moves_.clear();
+    const auto& materials = grid.world_->catalog().materials;
+    for (std::size_t i = 0; i < count_; ++i) {
+        auto& job = jobs_[i];
+        if (job.input.flying.none()) {
+            continue;
+        }
+        for (const auto& move : job.result.moves) {
+            const auto bit = index_of(move.from);
+            if (!job.input.flying[bit] || grid.fixture_at(move.to).is_valid()) {
+                continue;
+            }
+            if (moves_.size() >= settings.moves_per_tick) {
+                job.result.deferred.set(bit);
+                continue;
+            }
+            const auto* slot  = grid.moving_slots_.find(move.from);
+            const auto period = materials.get(move.value.material).physics.period_ticks;
+            if (slot && grid.moving_[*slot].tick + period < now_) {
+                ++late;
+            }
+            moves_.push_back(move);
+        }
+    }
+    if (candidates_.empty()) {
+        return;
+    }
+    capacity_.reset();
+    uint32 period = 0;
+    uint32 flying = 0;
+    bool mixed    = false;
+    for (const auto& grain : grid.moving_cells()) {
+        const auto at    = grain.move.to;
+        const auto* work = pages_.find(page_of(at));
+        if (!work || !work->flying[index_of(at)]) {
+            continue;
+        }
+        ++flying;
+        const auto ticks = materials.get(grain.move.value.material).physics.period_ticks;
+        mixed |= period && period != ticks;
+        period = ticks;
+    }
+    for (const auto& move : moves_) {
+        static_cast<void>(capacity_.reserve(move.to, settings.pages_per_tick));
+    }
+    for (const auto index : candidates_) {
+        auto& job        = jobs_[index];
+        const auto& work = *pages_.find(job.input.turn.page);
+        for (const auto& turn : work.turns) {
+            if (turn.tick > now_) {
+                break;
+            }
+            const auto pending = turn.cells & job.input.cells & ~job.input.flying;
+            if (pending.none()) {
+                continue;
+            }
+            for (const auto& move : job.result.moves) {
+                const auto bit = index_of(move.from);
+                if (!pending[bit] || grid.fixture_at(move.to).is_valid()) {
+                    continue;
+                }
+                const auto ticks = materials.get(move.value.material).physics.period_ticks;
+                const bool other = mixed || (period && period != ticks);
+                if (starts >= settings.starts_per_tick ||
+                    moves_.size() >= settings.moves_per_tick ||
+                    (other &&
+                     flying + starts >=
+                         std::min(settings.moves_per_tick, settings.pages_per_tick)) ||
+                    !capacity_.reserve(move.to, settings.pages_per_tick)) {
+                    job.result.deferred.set(bit);
+                    continue;
+                }
+                mixed  = other;
+                period = ticks;
+                ++starts;
+                moves_.push_back(move);
+            }
+        }
+    }
+}
+
+auto cell_schedule::wake_neighbours_(
+    world_grid& grid, const world_edit_batch& batch
+) -> void {
+    const world_read_context read{grid};
+    const bool direct = batch.cells.size() <= 16;
+    const auto add    = [&](vec3i cell) {
+        if (direct) {
+            activate_(grid, cell, read.matter_at(cell), batch);
+            return;
+        }
+        const auto page            = page_of(cell);
+        const auto [mask, created] = neighbours_.try_emplace(page);
+        if (created) {
+            wake_pages_.push_back(page);
+        }
+        mask->set(index_of(cell));
+    };
+    for (const auto& change : batch.cells) {
+        if (change.before == change.after) {
+            continue;
+        }
+        if (batch.moves.empty()) {
+            activate_(grid, change.cell, change.after, batch);
+        }
+        for (const auto side : spatial::cube::face_offsets) {
+            add(change.cell + side);
+        }
+    }
+    for (const auto page : wake_pages_) {
+        auto cells = *neighbours_.find(page);
+        neighbours_.erase(page);
+        if (const auto* work = pages_.find(page)) {
+            cells &= ~work->blocked;
+            for (const auto& turn : work->turns) {
+                cells &= ~turn.cells;
+            }
+        }
+        if (cells.none()) {
+            continue;
+        }
+        const auto* held = read.find_chunk(page_of(page));
+        if (!held) {
+            continue;
+        }
+        const auto voxels = held->get_volume()->read_voxels();
+        const auto base   = page * 8;
+        for (int32 i = 0; i < 512; ++i) {
+            if (cells[static_cast<std::size_t>(i)]) {
+                const auto cell = base + offset_of(i);
+                activate_(grid, cell, voxels.voxel_at(local_of(cell)), batch);
+            }
+        }
+    }
+    wake_pages_.clear();
 }
 
 auto cell_schedule::finish_(
@@ -626,9 +898,17 @@ auto cell_schedule::finish_(
             }
             current.blocked |= job.result.blocked;
         }
-        if (job.result.deferred.any()) {
-            schedule_(page, grid.world_->tick_count(), job.result.deferred);
+        const auto before   = current.deadline();
+        const auto consumed = job.input.cells & ~job.result.deferred;
+        current.flying &= ~consumed;
+        if (current.flying.none()) {
+            flight_pages_.erase(page);
         }
+        std::erase_if(current.turns, [&](cell_due& turn) {
+            turn.cells &= ~consumed;
+            return turn.cells.none();
+        });
+        update_deadline_(page, before, current.deadline());
         if (current.turns.empty() && current.blocked.none()) {
             pages_.erase(page);
         }
@@ -674,74 +954,64 @@ auto cell_schedule::run(
     for (auto it = turns_.upper_bound(now_); it != turns_.end() && it->first <= now; ++it) {
         deferred_ += static_cast<uint32>(it->second.size());
     }
-    now_   = now;
-    count_ = 0;
-    while (deferred_ && count_ < settings.pages_per_tick) {
-        const auto& [due, pages] = *turns_.begin();
-        const page_turn turn{*pages.begin(), due};
-        auto* work = pages_.find(turn.page);
-        cell_activity cells;
-        std::erase_if(work->turns, [&](const cell_due& slot) {
-            if (slot.tick > now) {
-                return false;
-            }
-            cells |= slot.cells;
-            return true;
-        });
-        update_deadline_(turn.page, turn.due, work->deadline());
-        if (!prepare_(grid, planner, turn, cells)) {
-            retry_();
-            snapshots_.clear();
-            ++stats.retries;
-            stats.ready_pages    = scheduled_;
-            stats.deferred_pages = deferred_;
-            return;
-        }
-    }
-    if (count_ == 0) {
+    now_ = now;
+    if (!deferred_) {
         stats.ready_pages    = scheduled_;
         stats.deferred_pages = deferred_;
         return;
     }
-    task_group<cell_step_job*> group{
-        executor, [](uint32, cell_step_job*& job) { simulate_cells(*job); }
-    };
-    bool complete = true;
-    for (std::size_t i = 0; i < count_; ++i) {
-        auto& job = jobs_[i];
-        if (job.input.outside) {
-            job.result.blocked = job.input.cells;
-        } else if (group.submit(&job)) {
-            ++stats.jobs;
-            ++stats.pages;
-        } else {
-            complete = false;
-            break;
-        }
-    }
-    group.wait();
-    snapshots_.clear();
-    moves_.clear();
-    if (complete) {
+    uint32 checks = 0;
+    bool complete = select_(grid, planner, settings, checks);
+    if (complete && count_ != 0) {
+        uint32 active = 0;
         for (std::size_t i = 0; i < count_; ++i) {
-            auto& result = jobs_[i].result;
-            for (const auto& move : result.moves) {
-                if (grid.fixture_at(move.to).is_valid()) {
-                    continue;
-                }
-                if (moves_.size() < settings.moves_per_tick) {
-                    moves_.push_back(move);
+            active += static_cast<uint32>(jobs_[i].input.cells.count());
+        }
+        constexpr uint32 local_limit = 4096;
+        if (active <= local_limit) {
+            for (std::size_t i = 0; i < count_; ++i) {
+                auto& job = jobs_[i];
+                if (job.input.outside) {
+                    job.result.blocked = job.input.cells;
                 } else {
-                    result.deferred.set(index_of(move.from));
+                    simulate_cells(job);
+                    ++stats.jobs;
                 }
             }
+        } else {
+            task_group<cell_step_job*> group{
+                executor, [](uint32, cell_step_job*& job) { simulate_cells(*job); }
+            };
+            for (std::size_t i = 0; i < count_; ++i) {
+                auto& job = jobs_[i];
+                if (job.input.outside) {
+                    job.result.blocked = job.input.cells;
+                } else if (group.submit(&job)) {
+                    ++stats.jobs;
+                } else {
+                    complete = false;
+                    break;
+                }
+            }
+            group.wait();
         }
-        complete = apply_(grid);
+        stats.pages += count_;
+        stats.checks += checks;
     }
-    if (complete) {
-        stats.moves += moves_.size();
-    } else {
-        retry_();
+    snapshots_.clear();
+    if (complete && count_ != 0) {
+        uint32 starts = 0;
+        uint32 late   = 0;
+        collect_(grid, settings, starts, late);
+        complete = apply_(grid);
+        if (complete) {
+            stats.moves += moves_.size();
+            stats.starts += starts;
+            stats.late_moves += late;
+        }
+    }
+    if (!complete) {
+        completing_ = false;
         ++stats.retries;
     }
     stats.ready_pages    = scheduled_;

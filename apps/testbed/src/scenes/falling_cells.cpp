@@ -20,6 +20,7 @@ falling_cells_scene::falling_cells_scene(
     , idle_{args.flag("--idle")}
     , single_drop_{shape_ != "layer" || args.flag("--single-drop")}
     , stagger_{shape_ != "layer" || args.flag("--stagger")}
+    , stress_{!single_drop_ && !stagger_}
     , period_{stand.world().catalog().materials.get(falling_voxel.material).physics.period_ticks} {
     if (shape_ != "layer") {
         formation_ = make_falling_formation(
@@ -34,17 +35,18 @@ falling_cells_scene::falling_cells_scene(
         depth_ = 100;
         cells_ = 10000;
     }
-    drop_moves_             = formation_ ?
-                    formation_->moves_for(static_cast<uint32>(height_)) :
-                    static_cast<uint64>(height_) * cells_;
-    auto& settings          = stand.world().system<ecs::cell_simulation_system>().settings();
-    settings.stagger        = stagger_;
-    const auto pages        = static_cast<uint32>(((width_ + 15) / 16) * ((depth_ + 15) / 16) * 4);
-    const auto levels       = formation_ ?
-              static_cast<uint32>((height_ + formation_->bounds.high.y + 15) / 8) :
-              (stagger_ ? 2U : 1U);
-    settings.pages_per_tick = std::max(settings.pages_per_tick, pages * levels);
-    settings.moves_per_tick = std::max(settings.moves_per_tick, cells_);
+    drop_moves_      = formation_ ?
+             formation_->moves_for(static_cast<uint32>(height_)) :
+             static_cast<uint64>(height_) * cells_;
+    auto& settings   = stand.world().system<ecs::cell_simulation_system>().settings();
+    settings.stagger = stagger_;
+    if (stress_) {
+        const auto pages = static_cast<uint32>(((width_ + 15) / 16) * ((depth_ + 15) / 16) * 4);
+        settings.pages_per_tick  = std::max(settings.pages_per_tick, pages);
+        settings.moves_per_tick  = std::max(settings.moves_per_tick, cells_);
+        settings.checks_per_tick = std::max(settings.checks_per_tick, cells_);
+        settings.starts_per_tick = std::max(settings.starts_per_tick, cells_);
+    }
 }
 
 auto falling_cells_scene::fill_layer_(
@@ -56,11 +58,13 @@ auto falling_cells_scene::fill_layer_(
         static_cast<uint32>(width_ * depth_);
 }
 
-auto falling_cells_scene::count_layer_() const -> uint32 {
+auto falling_cells_scene::count_layer_(
+    bool full_scan
+) const -> uint32 {
     const ecs::world_read_context grid{stand().grid()};
     uint32 count      = 0;
     const auto offset = static_cast<int32>(remaining_moves_ / cells_);
-    const bool spread = formation_ || (stagger_ && remaining_moves_ > 0);
+    const bool spread = full_scan || formation_ || (!stress_ && remaining_moves_ > 0);
     const int32 top   = height_ + (formation_ ? formation_->bounds.high.y : 0);
     for (int32 z = 0; z < depth_; ++z) {
         for (int32 x = 0; x < width_; ++x) {
@@ -188,11 +192,9 @@ auto falling_cells_scene::tick(
     const auto& stats = world.system<ecs::cell_simulation_system>().stats();
     const auto now    = world.tick_count();
     missed_           = false;
+    step_             = {};
     if (failed_) {
         previous_ = stats;
-        moves_    = 0;
-        pages_    = 0;
-        jobs_     = 0;
         return;
     }
     if (!started_) {
@@ -200,39 +202,59 @@ auto falling_cells_scene::tick(
             (stand().benching() && now % period_ != 0) || !stand().streaming_settled()) {
             return;
         }
-        previous_  = stats;
-        started_   = true;
-        next_lift_ = now + (formation_ ? preview_ticks : 0U);
+        baseline_        = stats;
+        previous_        = stats;
+        peaks_           = {};
+        moving_peak_     = 0;
+        started_at_      = now;
+        wake_tick_       = 0;
+        completion_tick_ = 0;
+        started_         = true;
+        next_lift_       = now + (formation_ ? preview_ticks : 0U);
         static_cast<void>(stand().is_bench_ready());
     }
-    moves_    = stats.moves - previous_.moves;
-    pages_    = stats.pages - previous_.pages;
-    jobs_     = stats.jobs - previous_.jobs;
+    step_.moves           = stats.moves - previous_.moves;
+    step_.pages           = stats.pages - previous_.pages;
+    step_.jobs            = stats.jobs - previous_.jobs;
+    step_.checks          = stats.checks - previous_.checks;
+    step_.starts          = stats.starts - previous_.starts;
+    peaks_.moves          = std::max(peaks_.moves, step_.moves);
+    peaks_.pages          = std::max(peaks_.pages, step_.pages);
+    peaks_.checks         = std::max(peaks_.checks, step_.checks);
+    peaks_.starts         = std::max(peaks_.starts, step_.starts);
+    peaks_.deferred_pages = std::max(peaks_.deferred_pages, stats.deferred_pages);
+    moving_peak_ =
+        std::max(moving_peak_, static_cast<uint64>(stand().grid().moving_cells().size()));
     previous_ = stats;
     if (idle_) {
         return;
     }
-    if (moves_ > 0) {
-        if (moves_ > remaining_moves_ || (!stagger_ && moves_ % cells_ != 0)) {
+    if (step_.moves > 0) {
+        if (step_.moves > remaining_moves_ || (stress_ && step_.moves % cells_ != 0)) {
             failed_ = true;
             return;
         }
-        remaining_moves_ -= moves_;
+        remaining_moves_ -= step_.moves;
         expected_step_ = now + period_;
         if (remaining_moves_ == 0) {
             next_lift_ = now + period_ + 1;
         }
-    } else if (!stagger_ && remaining_moves_ > 0 && now >= expected_step_) {
+    } else if (stress_ && remaining_moves_ > 0 && now >= expected_step_) {
         missed_        = true;
         expected_step_ = now + period_;
     }
-    if (formation_ && lifts_ && !landed_ && !remaining_moves_ && !stats.ready_pages &&
-        stand().grid().moving_cells().empty()) {
-        landed_ = landed_formation_() && count_layer_() == cells_;
+    const bool settled = stats.ready_pages == 0 && stand().grid().moving_cells().empty();
+    if (single_drop_ && lifts_ && !landed_ && remaining_moves_ == 0 && settled) {
+        landed_ = (!formation_ || landed_formation_()) && count_layer_() == cells_;
         failed_ = !landed_;
+        if (landed_) {
+            completion_tick_ = now - started_at_;
+        }
     }
-    if (remaining_moves_ == 0 && now >= next_lift_ && (!single_drop_ || lifts_ == 0)) {
+    if (remaining_moves_ == 0 && now >= next_lift_ && (!single_drop_ || lifts_ == 0) &&
+        (stress_ || settled)) {
         if (single_drop_) {
+            wake_tick_ = now - started_at_;
             const vec3i low{-width_ / 2, floor_ + 1 + height_, -depth_ / 2};
             const int32 top = formation_ ? formation_->bounds.high.y : 0;
             stand().grid().wake_cells(low, low + vec3i{width_ - 1, top, depth_ - 1});
@@ -248,15 +270,17 @@ auto falling_cells_scene::tick(
 
 auto falling_cells_scene::on_bench_sample() -> void {
     ++samples_;
-    measured_moves_ += moves_;
-    measured_pages_ += pages_;
-    measured_jobs_ += jobs_;
+    measured_.moves += step_.moves;
+    measured_.pages += step_.pages;
+    measured_.jobs += step_.jobs;
+    measured_.checks += step_.checks;
+    measured_.starts += step_.starts;
     deferred_peak_ = std::max(deferred_peak_, static_cast<uint64>(previous_.deferred_pages));
     loading_frames_ += stand().world_waiting() ? 1U : 0U;
-    if (moves_ > 0) {
+    if (step_.moves > 0) {
         ++motion_steps_;
-        smallest_step_ = motion_steps_ == 1 ? moves_ : std::min(smallest_step_, moves_);
-        largest_step_  = std::max(largest_step_, moves_);
+        smallest_step_ = motion_steps_ == 1 ? step_.moves : std::min(smallest_step_, step_.moves);
+        largest_step_  = std::max(largest_step_, step_.moves);
     }
     const auto& world = stand().world();
     missed_steps_ += missed_ ? 1U : 0U;
@@ -272,40 +296,62 @@ auto falling_cells_scene::collect_report(
 ) const -> void {
     const auto& settings = stand().world().system<ecs::cell_simulation_system>().settings();
     auto& report         = out.section(name());
-    const uint64 count   = count_layer_();
+    const uint64 count   = count_layer_(!stress_);
     const uint64 completed =
-        formation_ ? static_cast<uint64>(landed_) : lifts_ - (remaining_moves_ ? 1U : 0U);
-    if (formation_) {
-        report.value("shape", shape_)
-            .value("preview_ticks", preview_ticks)
-            .value("target_moves", drop_moves_)
-            .value("moves_including_warmup", lifts_ * drop_moves_ - remaining_moves_)
-            .value("mass_conserved", count == cells_)
-            .value("complete", landed_ && !failed_ && count == cells_ && landed_formation_());
+        single_drop_ ? static_cast<uint64>(landed_) : lifts_ - (remaining_moves_ ? 1U : 0U);
+    if (single_drop_) {
+        report.value("preview_ticks", formation_ ? preview_ticks : 0U)
+            .value("wake_tick", wake_tick_)
+            .value("completion_tick", completion_tick_)
+            .value("drop_ticks", landed_ ? completion_tick_ - wake_tick_ : 0U)
+            .value(
+                "complete",
+                landed_ && !failed_ && count == cells_ && (!formation_ || landed_formation_())
+            );
     }
     report.value("ready", started_ && !failed_)
+        .value("shape", shape_)
         .value("idle", idle_)
         .value("single_drop", single_drop_)
         .value("stagger", stagger_)
+        .value("stress", stress_)
         .value("target_cells", static_cast<uint64>(cells_))
+        .value("target_moves", drop_moves_)
         .value("pages_per_tick", static_cast<uint64>(settings.pages_per_tick))
+        .value("checks_per_tick", static_cast<uint64>(settings.checks_per_tick))
+        .value("starts_per_tick", static_cast<uint64>(settings.starts_per_tick))
         .value("moves_per_tick", static_cast<uint64>(settings.moves_per_tick))
         .value("layer_cells", count)
+        .value("mass_conserved", count == cells_)
         .value("drop_height", static_cast<int64>(height_))
         .value("period_ticks", static_cast<uint64>(period_))
         .value("lifts_including_warmup", lifts_)
+        .value("checks_including_warmup", previous_.checks - baseline_.checks)
+        .value("starts_including_warmup", previous_.starts - baseline_.starts)
+        .value("moves_including_warmup", previous_.moves - baseline_.moves)
+        .value("pages_including_warmup", previous_.pages - baseline_.pages)
+        .value("jobs_including_warmup", previous_.jobs - baseline_.jobs)
+        .value("late_moves", previous_.late_moves - baseline_.late_moves)
+        .value("checks_peak", peaks_.checks)
+        .value("starts_peak", peaks_.starts)
+        .value("pages_peak", peaks_.pages)
+        .value("moves_peak", peaks_.moves)
+        .value("moving_cells_peak", moving_peak_)
+        .value("deferred_peak_including_warmup", static_cast<uint64>(peaks_.deferred_pages))
         .value("remaining_moves", remaining_moves_)
         .value("completed_drops", completed)
         .value("moving_cells", static_cast<uint64>(stand().grid().moving_cells().size()))
         .value("instances", static_cast<uint64>(stand().renderer().get_particle_stats().cells))
         .value("samples", samples_)
         .value("steps", motion_steps_)
-        .value("moves", measured_moves_)
+        .value("checks", measured_.checks)
+        .value("starts", measured_.starts)
+        .value("moves", measured_.moves)
         .value("min_moves_per_step", smallest_step_)
         .value("max_moves_per_step", largest_step_)
         .value("missed_steps", missed_steps_)
-        .value("pages", measured_pages_)
-        .value("jobs", measured_jobs_)
+        .value("pages", measured_.pages)
+        .value("jobs", measured_.jobs)
         .value("deferred_peak", deferred_peak_)
         .value("frames_loading", loading_frames_)
         .value("frames_waiting_mesh", mesh_lag_)
@@ -320,12 +366,20 @@ auto falling_cells_scene::ui() -> void {
         );
         return;
     }
-    if (formation_) {
+    const auto& limits = stand().world().system<ecs::cell_simulation_system>().settings();
+    ImGui::Text("Per tick  %u checks, %u starts", limits.checks_per_tick, limits.starts_per_tick);
+    ImGui::Text("          %u pages, %u moves", limits.pages_per_tick, limits.moves_per_tick);
+    ImGui::Text("%u pages ready, %u waiting", previous_.ready_pages, previous_.deferred_pages);
+    if (single_drop_) {
         ImGui::Text("%s, %u cells", shape_.data(), cells_);
         if (!lifts_) {
-            ImGui::TextUnformatted("Suspended");
+            ImGui::TextUnformatted(idle_ ? "Idle" : "Suspended");
         } else if (landed_) {
-            if (!stand().benching() && ImGui::Button("Repeat collapse")) {
+            ImGui::Text(
+                "Landed in %llu ticks",
+                static_cast<unsigned long long>(completion_tick_ - wake_tick_)
+            );
+            if (formation_ && !stand().benching() && ImGui::Button("Repeat collapse")) {
                 if (!repeat_formation_()) {
                     failed_ = true;
                     return;
@@ -344,7 +398,6 @@ auto falling_cells_scene::ui() -> void {
         "%u cells, %.1f voxels above rest", cells_, static_cast<float64>(remaining_moves_) / cells_
     );
     ImGui::TextUnformatted(stagger_ ? "Staggered starts" : "Synchronized starts");
-    ImGui::Text("%u pages ready, %u deferred", previous_.ready_pages, previous_.deferred_pages);
 }
 
 }  // namespace vw::testbed

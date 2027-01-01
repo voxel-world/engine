@@ -38,7 +38,7 @@ private:
     [[nodiscard]] auto fill_layer_(ecs::world_edit_transaction& edit, int32 y, voxel value) const
         -> bool;
     [[nodiscard]] auto lift_layer_() -> bool;
-    [[nodiscard]] auto count_layer_() const -> uint32;
+    [[nodiscard]] auto count_layer_(bool full_scan = false) const -> uint32;
     [[nodiscard]] auto landed_formation_() const -> bool;
     [[nodiscard]] auto repeat_formation_() -> bool;
 
@@ -52,6 +52,7 @@ private:
     bool idle_                            = false;
     bool single_drop_                     = false;
     bool stagger_                         = false;
+    bool stress_                          = false;
     int32 width_                          = 40;
     int32 depth_                          = 25;
     uint32 cells_                         = 1000;
@@ -61,18 +62,20 @@ private:
     int32 floor_                          = 0;
     uint64 remaining_moves_               = 0;
     uint64 armed_at_                      = 0;
+    uint64 started_at_                    = 0;
+    uint64 wake_tick_                     = 0;
+    uint64 completion_tick_               = 0;
     uint64 next_lift_                     = 0;
     uint64 lifts_                         = 0;
     uint64 expected_step_                 = 0;
     bool missed_                          = false;
+    ecs::cell_simulation_stats baseline_{};
     ecs::cell_simulation_stats previous_{};
-    uint64 moves_          = 0;
-    uint64 pages_          = 0;
-    uint64 jobs_           = 0;
+    ecs::cell_simulation_stats step_{};
+    ecs::cell_simulation_stats peaks_{};
+    ecs::cell_simulation_stats measured_{};
+    uint64 moving_peak_    = 0;
     uint64 samples_        = 0;
-    uint64 measured_moves_ = 0;
-    uint64 measured_pages_ = 0;
-    uint64 measured_jobs_  = 0;
     uint64 motion_steps_   = 0;
     uint64 smallest_step_  = 0;
     uint64 largest_step_   = 0;

@@ -359,6 +359,45 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "a buried granular chunk can record wakeups from a batch across the seam",
+    "[world][cells][stone][budget]"
+) {
+    cell_world host;
+    auto& grid = host.grid();
+    grid.register_column({-1, 0}, {-2, -1, 0, 1});
+    content::tile_directory hill;
+    for (const vec2i column : {vec2i{0, 0}, vec2i{1, 0}, vec2i{0, 1}}) {
+        auto& record = hill.column_of(*content::chunk_slot({column.x, 0, column.y}));
+        for (int32 y = -2; y <= 1; ++y) {
+            record.set_stone(y, column == vec2i{} && y == 0 ? grain : support);
+        }
+    }
+    grid.set_tile_directory({}, hill);
+    REQUIRE(grid.chunk_kind({0, -1, 0}) == world_chunk_kind::stone);
+    REQUIRE(grid.chunk_kind({}) == world_chunk_kind::unknown);
+    auto draft = content::model_draft::create(vec3i{chunk::size}).value();
+    REQUIRE(draft.fill(grain));
+    const auto model = host.w.system<model_system>().publish_static(std::move(draft));
+    REQUIRE(model);
+    auto* held = grid.place_chunk({}, std::make_shared<content::chunk_volume>(*model));
+    REQUIRE(held);
+    REQUIRE(held->activity().none());
+
+    auto edit = grid.begin_edit();
+    REQUIRE(edit);
+    for (int32 x = 1; x <= 17; ++x) {
+        REQUIRE(edit->set_voxel({x, -1, 1}, {}));
+    }
+    REQUIRE(edit->commit());
+    REQUIRE(held->activity().count() == 3);
+    host.advance(3);
+    CHECK(host.sim().stats().starts == 17);
+    for (int32 x = 1; x <= 17; ++x) {
+        CHECK(grid.matter_at({x, -1, 1}) == grain);
+    }
+}
+
+TEST_CASE(
     "a generated bridge waits for a local event then collapses one neighbour at a time",
     "[world][cells]"
 ) {
@@ -504,6 +543,53 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "parked grains with different periods both resume when the lower chunk becomes known",
+    "[world][cells][budget][residency]"
+) {
+    const std::array definitions{material_def{
+        .id      = material_id{201},
+        .name    = "quick",
+        .physics = {
+            .kind = physical_class::granular, .period_ticks = 2, .rule = cell_rule::fall_down
+        }
+    }};
+    const voxel_catalog catalog{{}, definitions};
+    cell_world host{1, catalog};
+    auto& limits          = host.sim().settings();
+    limits.pages_per_tick = 2;
+    limits.moves_per_tick = 2;
+    auto& grid            = host.grid();
+    grid.register_column({0, 0}, {-1});
+    const voxel quick{color_ids::gray[7], material_id{201}};
+    host.place({1, 1, 1}, quick);
+    host.place({3, 1, 1}, grain);
+    host.advance(2);
+    REQUIRE(grid.matter_at({1, 0, 1}) == quick);
+    host.advance(1);
+    REQUIRE(grid.matter_at({3, 0, 1}) == grain);
+    host.advance(3);
+    REQUIRE(grid.chunk_kind({0, -1, 0}) == world_chunk_kind::unknown);
+    REQUIRE(host.sim().stats().moves == 2);
+    REQUIRE(grid.matter_at({1, 0, 1}) == quick);
+    REQUIRE(grid.matter_at({3, 0, 1}) == grain);
+
+    REQUIRE(grid.forget_record({0, -1, 0}));
+    const auto cursor = grid.edit_serial();
+    host.advance(4);
+    CHECK(grid.matter_at({1, 0, 1}).is_empty());
+    CHECK(grid.matter_at({3, 0, 1}).is_empty());
+    const auto edits = grid.edits_since(cursor);
+    REQUIRE(edits);
+    const auto crossed = [&](int32 x, voxel value) -> bool {
+        return std::ranges::any_of(*edits, [&](const world_edit_batch& batch) {
+            return std::ranges::contains(batch.moves, cell_move{{x, 0, 1}, {x, -1, 1}, value, {}});
+        });
+    };
+    CHECK(crossed(1, quick));
+    CHECK(crossed(3, grain));
+}
+
+TEST_CASE(
     "cell simulation uses material periods and handles several internal ticks per frame",
     "[world][cells]"
 ) {
@@ -585,6 +671,413 @@ TEST_CASE(
     for (const int32 x : {9, 2, 1, 0}) {
         CHECK(host.grid().matter_at({x, 4, 1}) == grain);
         CHECK(host.grid().matter_at({x, 3, 1}).is_empty());
+    }
+}
+
+TEST_CASE(
+    "checks limit a page of supported grains independently of the start budget",
+    "[world][cells][budget]"
+) {
+    cell_world host;
+    auto& limits = host.sim().settings();
+    CHECK(limits.checks_per_tick == 2048);
+    CHECK(limits.starts_per_tick == 512);
+    limits.pages_per_tick  = 1;
+    limits.checks_per_tick = 2;
+    limits.starts_per_tick = 1;
+    auto edit              = host.grid().begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->fill_voxels({0, 4, 1}, {7, 4, 1}, support) == 8);
+    REQUIRE(edit->fill_voxels({0, 5, 1}, {7, 5, 1}, grain) == 8);
+    REQUIRE(edit->commit());
+    const auto* held = host.grid().find_chunk({});
+    REQUIRE(held);
+    host.advance(2);
+    REQUIRE(host.sim().stats().checks == 0);
+    for (uint64 pass = 1; pass <= 4; ++pass) {
+        host.advance(1);
+        const auto& stats = host.sim().stats();
+        REQUIRE(stats.checks == 2 * pass);
+        CHECK(stats.jobs == pass);
+        CHECK(stats.starts == 0);
+        CHECK(stats.moves == 0);
+        if (pass < 4) {
+            REQUIRE(held->active_cells(0));
+            CHECK(held->active_cells(0)->count() == 8 - 2 * pass);
+            CHECK(stats.deferred_pages == 1);
+        }
+    }
+    CHECK(held->activity().none());
+    CHECK(host.sim().stats().ready_pages == 0);
+    host.advance(9);
+    CHECK(host.sim().stats().checks == 8);
+    CHECK(host.sim().stats().jobs == 4);
+}
+
+TEST_CASE(
+    "one page admits a grain per tick while earlier flights keep their period",
+    "[world][cells][budget]"
+) {
+    cell_world host;
+    auto& limits           = host.sim().settings();
+    limits.pages_per_tick  = 2;
+    limits.checks_per_tick = 2;
+    limits.starts_per_tick = 1;
+    limits.moves_per_tick  = 4;
+    for (const int32 z : {1, 3}) {
+        for (int32 x = 0; x <= 6; x += 2) {
+            host.place({x, 2, z}, support);
+            host.place({x, 7, z}, grain);
+        }
+    }
+    for (int32 tick = 1; tick <= 24; ++tick) {
+        INFO("tick " << tick);
+        const auto cursor = host.grid().edit_serial();
+        host.grid().wake_cells({0, 7, 1}, {6, 7, 3});
+        REQUIRE(host.grid().edit_serial() == cursor);
+        const auto before = host.sim().stats();
+        host.advance(1);
+        const auto& after = host.sim().stats();
+        REQUIRE(after.checks - before.checks <= limits.checks_per_tick);
+        REQUIRE(after.starts == static_cast<uint64>(std::clamp(tick - 2, 0, 8)));
+        CHECK(after.late_moves == 0);
+        if (before.starts == 8) {
+            CHECK(after.checks == before.checks);
+        }
+        uint64 expected = 0;
+        for (int32 start = 3; start <= std::min(tick, 10); ++start) {
+            expected += static_cast<uint64>(std::min(4, 1 + (tick - start) / 3));
+        }
+        REQUIRE(after.moves == expected);
+    }
+    REQUIRE(host.grid().moving_cells().empty());
+    REQUIRE(host.grid().find_chunk({})->activity().none());
+    for (const int32 z : {1, 3}) {
+        for (int32 x = 0; x <= 6; x += 2) {
+            CHECK(host.grid().matter_at({x, 3, z}) == grain);
+        }
+    }
+}
+
+TEST_CASE(
+    "an overdue start wins over a fresh lower index on the same page", "[world][cells][budget]"
+) {
+    cell_world host;
+    auto& limits           = host.sim().settings();
+    limits.checks_per_tick = 2;
+    limits.starts_per_tick = 1;
+    for (int32 x = 4; x <= 7; ++x) {
+        host.place({x, 7, 1}, grain);
+    }
+    host.advance(3);
+    REQUIRE(host.sim().stats().starts == 1);
+    host.place({0, 7, 1}, grain);
+    host.advance(2);
+    auto& grid = host.grid();
+    REQUIRE(host.sim().stats().starts == 3);
+    REQUIRE(grid.matter_at({7, 7, 1}) == grain);
+    REQUIRE(grid.matter_at({0, 7, 1}) == grain);
+    host.advance(1);
+    CHECK(host.sim().stats().starts == 4);
+    CHECK(grid.matter_at({7, 7, 1}).is_empty());
+    CHECK(grid.matter_at({7, 6, 1}) == grain);
+    CHECK(grid.matter_at({0, 7, 1}) == grain);
+    CHECK(grid.matter_at({0, 6, 1}).is_empty());
+    host.advance(1);
+    CHECK(host.sim().stats().starts == 5);
+    CHECK(grid.matter_at({0, 6, 1}) == grain);
+}
+
+TEST_CASE(
+    "repeated wakes on one page do not starve an older check on another page",
+    "[world][cells][budget]"
+) {
+    cell_world host;
+    auto& limits           = host.sim().settings();
+    limits.pages_per_tick  = 1;
+    limits.checks_per_tick = 1;
+    limits.starts_per_tick = 1;
+    auto edit              = host.grid().begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->fill_voxels({0, 4, 1}, {7, 4, 1}, support) == 8);
+    REQUIRE(edit->fill_voxels({0, 5, 1}, {7, 5, 1}, grain) == 8);
+    REQUIRE(edit->set_voxel({9, 3, 1}, support));
+    REQUIRE(edit->set_voxel({9, 5, 1}, grain));
+    REQUIRE(edit->commit());
+    for (int32 tick = 1; tick <= 18; ++tick) {
+        host.grid().wake_cells({0, 5, 1}, {7, 5, 1});
+        const auto before = host.sim().stats().checks;
+        host.advance(1);
+        REQUIRE(host.sim().stats().checks - before <= 1);
+    }
+    REQUIRE(host.grid().matter_at({9, 4, 1}) == grain);
+    CHECK(host.sim().stats().starts == 1);
+    CHECK(host.sim().stats().moves == 1);
+    host.advance(15);
+    REQUIRE(host.grid().find_chunk({})->activity().none());
+    CHECK(host.sim().stats().ready_pages == 0);
+    const auto idle = host.sim().stats();
+    host.advance(9);
+    CHECK(host.sim().stats().jobs == idle.jobs);
+    CHECK(host.sim().stats().checks == idle.checks);
+}
+
+TEST_CASE(
+    "flights keep their deadlines across saturated pages and worker counts",
+    "[world][cells][budget][motion]"
+) {
+    cell_world server{1};
+    cell_world parallel{4};
+    uint32 pages = 4;
+    uint32 moves = 2;
+    SECTION("only one page fits") {
+        pages = 1;
+    }
+    SECTION("only one move fits") {
+        moves = 1;
+    }
+    for (auto* host : {&server, &parallel}) {
+        auto& limits           = host->sim().settings();
+        limits.pages_per_tick  = pages;
+        limits.moves_per_tick  = moves;
+        limits.checks_per_tick = 2;
+        limits.starts_per_tick = 1;
+        for (int32 x = -12; x <= 12; x += 4) {
+            host->place({x, 1, 1}, support);
+        }
+        host->place({12, 7, 1}, grain, voxel_state{28});
+        host->advance(3);
+        REQUIRE(host->sim().stats().starts == 1);
+        for (int32 i = 0; i < 6; ++i) {
+            const int32 x = host == &server ? -12 + 4 * i : 8 - 4 * i;
+            host->place({x, 7, 1}, grain, voxel_state{static_cast<uint8>(x + 16)});
+        }
+    }
+    std::array<uint64, 7> previous{};
+    previous.back() = 3;
+    for (uint64 tick = 4; tick <= 72; ++tick) {
+        INFO("tick " << tick);
+        const auto a = server.grid().edit_serial();
+        const auto b = parallel.grid().edit_serial();
+        server.grid().wake_cells({-12, 7, 1}, {12, 7, 1});
+        REQUIRE(server.grid().edit_serial() == a);
+        const auto before = server.sim().stats();
+        server.advance(1);
+        parallel.advance(1);
+        const auto& after = server.sim().stats();
+        REQUIRE(after.moves - before.moves <= moves);
+        REQUIRE(after.pages - before.pages <= pages);
+        REQUIRE(after.checks - before.checks <= 2);
+        REQUIRE(after.starts - before.starts <= 1);
+        REQUIRE(after.late_moves == 0);
+        CHECK(after.checks == parallel.sim().stats().checks);
+        CHECK(after.starts == parallel.sim().stats().starts);
+        CHECK(after.moves == parallel.sim().stats().moves);
+        const auto edits = server.grid().edits_since(a);
+        const auto other = parallel.grid().edits_since(b);
+        REQUIRE(edits);
+        REQUIRE(other);
+        REQUIRE(edits->size() == other->size());
+        for (std::size_t i = 0; i < edits->size(); ++i) {
+            const auto& batch = (*edits)[i];
+            REQUIRE(batch.moves == (*other)[i].moves);
+            REQUIRE(batch.cells == (*other)[i].cells);
+            for (const auto& move : batch.moves) {
+                const auto lane = static_cast<std::size_t>((move.from.x + 12) / 4);
+                REQUIRE(lane < previous.size());
+                if (previous[lane]) {
+                    REQUIRE(tick == previous[lane] + 3);
+                }
+                previous[lane] = tick;
+            }
+        }
+        if (tick == 6) {
+            REQUIRE(server.grid().matter_at({12, 5, 1}) == grain);
+        }
+        if (!edits->empty()) {
+            require_equal(server, parallel);
+        }
+    }
+    REQUIRE(server.sim().stats().starts == 7);
+    REQUIRE(server.sim().stats().moves == 35);
+    REQUIRE(server.sim().stats().ready_pages == 0);
+    CHECK(server.grid().moving_cells().empty());
+    CHECK(parallel.grid().moving_cells().empty());
+    for (int32 x = -12; x <= 12; x += 4) {
+        CHECK(server.grid().matter_at({x, 2, 1}) == grain);
+        CHECK(server.grid().get_state({x, 2, 1}) == voxel_state{static_cast<uint8>(x + 16)});
+    }
+}
+
+TEST_CASE(
+    "grains at different heights reserve separate turns before crossing a page seam",
+    "[world][cells][budget][motion]"
+) {
+    cell_world host;
+    auto& limits           = host.sim().settings();
+    limits.pages_per_tick  = 1;
+    limits.moves_per_tick  = 2;
+    limits.checks_per_tick = 2;
+    limits.starts_per_tick = 2;
+    auto& grid             = host.grid();
+    auto edit              = grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->set_voxel({2, 1, 1}, support));
+    REQUIRE(edit->set_voxel({5, 1, 1}, support));
+    REQUIRE(edit->set_voxel({2, 12, 1}, grain));
+    REQUIRE(edit->set_voxel({5, 13, 1}, grain));
+    REQUIRE(edit->commit());
+    std::array<uint64, 2> starts{};
+    std::array<uint64, 2> previous{};
+    std::array<uint64, 2> crossings{};
+    for (uint64 tick = 1; tick <= 42; ++tick) {
+        INFO("tick " << tick);
+        const auto cursor = grid.edit_serial();
+        const auto pages  = host.sim().stats().pages;
+        host.advance(1);
+        REQUIRE(host.sim().stats().pages - pages <= 1);
+        REQUIRE(host.sim().stats().late_moves == 0);
+        if (tick == 3) {
+            CHECK(host.sim().stats().checks == 2);
+            REQUIRE(host.sim().stats().starts == 1);
+        }
+        const auto edits = grid.edits_since(cursor);
+        REQUIRE(edits);
+        for (const auto& batch : *edits) {
+            for (const auto& move : batch.moves) {
+                const auto lane = move.from.x == 2 ? 0U : 1U;
+                if (previous[lane]) {
+                    REQUIRE(tick == previous[lane] + 3);
+                } else {
+                    starts[lane] = tick;
+                }
+                previous[lane] = tick;
+                if (move.from.y == 8 && move.to.y == 7) {
+                    crossings[lane] = tick;
+                }
+            }
+        }
+    }
+    CHECK(starts[0] % 3 != starts[1] % 3);
+    CHECK(crossings[0] != 0);
+    CHECK(crossings[1] != 0);
+    CHECK(host.sim().stats().starts == 2);
+    CHECK(host.sim().stats().moves == 21);
+    CHECK(grid.matter_at({2, 2, 1}) == grain);
+    CHECK(grid.matter_at({5, 2, 1}) == grain);
+    CHECK(grid.moving_cells().empty());
+    CHECK(grid.find_chunk({})->activity().none());
+}
+
+TEST_CASE(
+    "a large wave checks more cells than it admits in the same order across worker counts",
+    "[world][cells][budget]"
+) {
+    cell_world server{1};
+    cell_world parallel{4};
+    for (auto* host : {&server, &parallel}) {
+        auto& limits           = host->sim().settings();
+        limits.pages_per_tick  = 80;
+        limits.checks_per_tick = 4352;
+        limits.starts_per_tick = 1024;
+        auto edit              = host->grid().begin_edit();
+        REQUIRE(edit);
+        REQUIRE(edit->fill_voxels({-48, 5, 0}, {47, 5, 47}, support) == 4608);
+        for (int32 half = 0; half < 2; ++half) {
+            const int32 x = (host == &server ? half : 1 - half) * 48 - 48;
+            REQUIRE(edit->fill_voxels({x, 7, 0}, {x + 47, 7, 47}, grain) == 2304);
+        }
+        REQUIRE(edit->commit());
+    }
+    for (int32 tick = 1; tick <= 15; ++tick) {
+        INFO("tick " << tick);
+        const auto a      = server.grid().edit_serial();
+        const auto b      = parallel.grid().edit_serial();
+        const auto before = server.sim().stats();
+        server.advance(1);
+        parallel.advance(1);
+        const auto& after = server.sim().stats();
+        CHECK(after.checks - before.checks <= 4352);
+        CHECK(after.starts - before.starts <= 1024);
+        if (tick == 3) {
+            REQUIRE(after.checks == 4352);
+            REQUIRE(after.starts == 1024);
+            CHECK(after.jobs == 68);
+        }
+        const auto edits = server.grid().edits_since(a);
+        const auto other = parallel.grid().edits_since(b);
+        REQUIRE(edits);
+        REQUIRE(other);
+        REQUIRE(edits->size() == other->size());
+        for (std::size_t i = 0; i < edits->size(); ++i) {
+            REQUIRE((*edits)[i].moves == (*other)[i].moves);
+            REQUIRE((*edits)[i].cells == (*other)[i].cells);
+        }
+    }
+    for (auto* host : {&server, &parallel}) {
+        CHECK(host->sim().stats().starts == 4608);
+        CHECK(host->sim().stats().moves == 4608);
+        CHECK(host->sim().stats().ready_pages == 0);
+        CHECK(host->grid().moving_cells().empty());
+    }
+}
+
+TEST_CASE(
+    "a refused step preserves flights and pending starts until the retry commits",
+    "[world][cells][budget][motion]"
+) {
+    cell_world host;
+    auto& limits           = host.sim().settings();
+    limits.checks_per_tick = 2;
+    limits.starts_per_tick = 1;
+    auto& grid             = host.grid();
+    for (const int32 x : {1, 3, 5, 9}) {
+        host.place({x, 2, 1}, support);
+    }
+    host.place({1, 7, 1}, grain);
+    host.advance(3);
+    const auto first = moving_at(grid, {1, 6, 1});
+    for (const int32 x : {3, 5, 9}) {
+        host.place({x, 7, 1}, grain);
+    }
+    host.advance(2);
+    const auto* held = grid.find_chunk({});
+    REQUIRE(held);
+    REQUIRE(held->active_cells(0));
+    REQUIRE(held->active_cells(1));
+    const auto left  = *held->active_cells(0);
+    const auto right = *held->active_cells(1);
+    REQUIRE(left.count() == 3);
+    REQUIRE(right.count() == 1);
+    const auto cursor = grid.edit_serial();
+    {
+        auto busy = grid.begin_edit();
+        REQUIRE(busy);
+        host.advance(1);
+        REQUIRE(grid.edit_serial() == cursor);
+        REQUIRE(host.sim().stats().retries == 1);
+        CHECK(host.sim().stats().starts == 1);
+        CHECK(host.sim().stats().moves == 1);
+        CHECK(host.sim().stats().late_moves == 0);
+        CHECK(moving_at(grid, {1, 6, 1}).id == first.id);
+        REQUIRE(held->active_cells(0));
+        REQUIRE(held->active_cells(1));
+        CHECK(*held->active_cells(0) == left);
+        CHECK(*held->active_cells(1) == right);
+    }
+    host.advance(1);
+    CHECK(moving_at(grid, {1, 5, 1}).id == first.id);
+    CHECK(host.sim().stats().late_moves == 1);
+    CHECK(host.sim().stats().starts == 2);
+    host.advance(24);
+    CHECK(host.sim().stats().late_moves == 1);
+    CHECK(host.sim().stats().starts == 4);
+    CHECK(host.sim().stats().moves == 16);
+    CHECK(host.sim().stats().ready_pages == 0);
+    CHECK(grid.moving_cells().empty());
+    CHECK(held->activity().none());
+    for (const int32 x : {1, 3, 5, 9}) {
+        CHECK(grid.matter_at({x, 3, 1}) == grain);
     }
 }
 

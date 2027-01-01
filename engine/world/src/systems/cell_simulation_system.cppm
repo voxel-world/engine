@@ -7,10 +7,12 @@ export namespace vw::ecs {
 class world;
 
 struct cell_simulation_settings {
-    uint32 pages_per_tick = 64;
-    uint32 moves_per_tick = 2048;
-    bool enabled          = true;
-    bool stagger          = true;
+    uint32 pages_per_tick  = 64;
+    uint32 moves_per_tick  = 2048;
+    bool enabled           = true;
+    bool stagger           = true;
+    uint32 checks_per_tick = 2048;
+    uint32 starts_per_tick = 512;
 };
 
 struct cell_simulation_stats {
@@ -18,6 +20,9 @@ struct cell_simulation_stats {
     uint64 pages          = 0;
     uint64 jobs           = 0;
     uint64 retries        = 0;
+    uint64 checks         = 0;
+    uint64 starts         = 0;
+    uint64 late_moves     = 0;
     uint32 ready_pages    = 0;
     uint32 deferred_pages = 0;
 };

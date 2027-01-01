@@ -249,12 +249,40 @@ TEST_CASE(
         world.update(0.0F);
         auto& grid = *host.grid();
         grid.register_column({0, 0}, {});
-        const auto form               = make_falling_formation(shape);
-        auto& sim                     = world.system<ecs::cell_simulation_system>();
-        sim.settings().pages_per_tick = 256;
-        sim.settings().moves_per_tick = static_cast<uint32>(form.cells.size());
+        const auto form    = make_falling_formation(shape);
+        auto& sim          = world.system<ecs::cell_simulation_system>();
+        const auto& limits = sim.settings();
+        REQUIRE(limits.pages_per_tick == 64);
+        REQUIRE(limits.checks_per_tick == 2048);
+        REQUIRE(limits.starts_per_tick == 512);
+        REQUIRE(limits.moves_per_tick == 2048);
+        const auto advance = [&] {
+            const auto before = sim.stats();
+            world.step();
+            const auto& after = sim.stats();
+            REQUIRE(after.pages - before.pages <= limits.pages_per_tick);
+            REQUIRE(after.checks - before.checks <= limits.checks_per_tick);
+            REQUIRE(after.starts - before.starts <= limits.starts_per_tick);
+            REQUIRE(after.moves - before.moves <= limits.moves_per_tick);
+            REQUIRE(after.late_moves == 0);
+        };
         constexpr vec3i base{32, 2, 32};
         constexpr vec3i origin{32, 24, 32};
+        const auto count_grains = [&] {
+            const ecs::world_read_context read{grid};
+            std::size_t count = 0;
+            const auto low    = base + form.bounds.low;
+            const auto high   = origin + form.bounds.high;
+            for (int32 z = low.z; z <= high.z; ++z) {
+                for (int32 x = low.x; x <= high.x; ++x) {
+                    for (int32 y = low.y; y <= high.y; ++y) {
+                        count +=
+                            read.matter_at({x, y, z}).material == falling_voxel.material ? 1U : 0U;
+                    }
+                }
+            }
+            return count;
+        };
         auto edit = grid.begin_edit();
         REQUIRE(edit);
         REQUIRE(edit->fill_voxels({8, 1, 20}, {56, 1, 44}, color_ids::gray[5]));
@@ -265,26 +293,36 @@ TEST_CASE(
         const auto* held = grid.find_chunk({});
         REQUIRE(held);
         for (int32 tick = 0; tick < 8; ++tick) {
-            world.step();
+            advance();
         }
         REQUIRE(held->activity().none());
         CHECK(sim.stats().jobs == 0);
+        CHECK(count_grains() == form.cells.size());
         const vec3f eye{shape == falling_shape::mountain ? 32.5F : 49.5F, 26.5F, 62.5F};
         const auto hit = pick_voxel(grid, eye, {0.0F, 0.0F, -1.0F}, 48);
         REQUIRE(hit);
         grid.wake_cells(hit->solid_voxel_pos - vec3i{2}, hit->solid_voxel_pos + vec3i{2});
         for (int32 tick = 0; tick < 6; ++tick) {
-            world.step();
+            advance();
         }
         CHECK(sim.stats().moves > 0);
         CHECK(sim.stats().moves < form.cells.size());
         grid.wake_cells(origin + form.bounds.low, origin + form.bounds.high);
-        for (int32 tick = 0; tick < 360 && held->activity().any(); ++tick) {
-            world.step();
+        for (int32 tick = 0; tick < 600 && held->activity().any(); ++tick) {
+            advance();
+            if (tick == 40) {
+                CHECK_FALSE(grid.moving_cells().empty());
+                CHECK(count_grains() == form.cells.size());
+            }
         }
         REQUIRE(held->activity().none());
         CHECK(grid.moving_cells().empty());
+        CHECK(count_grains() == form.cells.size());
+        CHECK(sim.stats().starts >= form.cells.size());
+        CHECK(sim.stats().checks >= sim.stats().starts);
+        CHECK(sim.stats().late_moves == 0);
         CHECK(sim.stats().moves == form.moves_for(22));
+        CHECK(sim.stats().ready_pages == 0);
         CHECK(sim.stats().deferred_pages == 0);
         REQUIRE(std::ranges::all_of(form.cells, [&](const auto& cell) {
             return grid.matter_at(base + cell.resting_offset()) == cell.value;
