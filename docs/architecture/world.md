@@ -315,7 +315,7 @@ ECS входит в партиции `vw.world:ecs.*`, пространство 
 | `testbed` | `terrain_params{}` | `all` | без файла |
 | `testbed --scene=terrain-lab` | `terrain_params{}` | 0 | `assets/data/world_gen.json` |
 | `arena` | `terrain_params{}` | 0 | `assets/data/world_gen.json` |
-| [Atlas](../tools/atlas.md), `testbed --prototype`, `arena --prototype` | `prototype_terrain()` | 1 | `assets/data/world_gen.json` |
+| [Atlas](../tools/atlas.md), `testbed --prototype`, `arena --prototype` | `prototype_terrain()` | 2 | `assets/data/world_gen.json` |
 
 В Testbed ключ `--islands` задаёт радиус 0, если нет `--region-radius`. Только в Testbed
 есть ключ `--landmarks` для тестовых объектов. Режимы `--prototype` и `--map-probe` требуют
