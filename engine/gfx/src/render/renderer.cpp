@@ -589,6 +589,7 @@ auto renderer::track(
     const auto& changed = world.changed<model_component>();
     changed_model_entities_.insert(changed_model_entities_.end(), changed.begin(), changed.end());
     combined_buffer_pool_->track(world);
+    cells_.track_edits(world);
 }
 
 auto renderer::sync_meshes_(

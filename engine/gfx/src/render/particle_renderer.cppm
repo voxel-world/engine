@@ -29,6 +29,7 @@ struct particle_draw_stats {
 
 class cell_instances {
 public:
+    auto track_edits(const ecs::world& world) -> void;
     auto update(
         const ecs::world& world,
         std::span<const ecs::entity> pending,
@@ -52,6 +53,8 @@ private:
         bool current = false;
     };
     const ecs::world_grid* grid_ = nullptr;
+    uint64 seen_edit_            = 0;
+    std::vector<vec3i> placed_;
     ecs::coord_map<vec2i, uint32> slots_;
     std::vector<track> tracks_;
     std::vector<particle_instance> shown_;

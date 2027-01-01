@@ -35,6 +35,8 @@ TEST_CASE(
     world.update(0.0F);
     auto& grid = *host.grid();
     grid.register_column({0, 0}, {});
+    gfx::cell_instances instances;
+    instances.track_edits(world);
     auto edit = grid.begin_edit();
     REQUIRE(edit);
     REQUIRE(edit->set_voxel({1, 0, 2}, {color_ids::gray[5], material_ids::stone}));
@@ -55,7 +57,20 @@ TEST_CASE(
     REQUIRE(original->simulated);
     CHECK(original->simulated->test(1, 3, 2));
     CHECK_FALSE(original->simulated->test(1, 0, 2));
-    gfx::cell_instances instances;
+    instances.update(world, {});
+    instances.track_edits(world);
+    instances.update(world, pending);
+    gfx::cell_instances first_frame;
+    first_frame.track_edits(world);
+    first_frame.update(world, pending);
+    REQUIRE(first_frame.shown().size() == 1);
+    REQUIRE(instances.shown().size() == 1);
+    CHECK(instances.shown()[0].place == vec4f{3, 7, 5, 2});
+    CHECK(instances.shown()[0].look.w == 37.0F);
+    instances.update(world, pending);
+    CHECK(instances.shown().size() == 1);
+    instances.update(world, {});
+    CHECK(instances.shown().empty());
     for (int32 i = 0; i < 3; ++i) {
         world.step();
     }
@@ -98,6 +113,20 @@ TEST_CASE(
     REQUIRE(instances.shown().size() == 1);
     CHECK(instances.shown()[0].place == vec4f{3, 3, 5, 2});
     CHECK(instances.centers().empty());
+    instances.track_edits(world);
+    auto clear = grid.begin_edit();
+    REQUIRE(clear);
+    REQUIRE(clear->set_voxel({1, 1, 2}, {}));
+    REQUIRE(clear->commit());
+    auto replace = grid.begin_edit();
+    REQUIRE(replace);
+    REQUIRE(replace->set_voxel({1, 1, 2}, {color_ids::amber[9], material_ids::debug_fall}));
+    REQUIRE(replace->set_state({1, 1, 2}, voxel_state{18}));
+    REQUIRE(replace->commit());
+    instances.track_edits(world);
+    instances.update(world, pending);
+    REQUIRE(instances.shown().size() == 1);
+    CHECK(instances.shown()[0].look.w == 18.0F);
     instances.update(world, {});
     CHECK(instances.shown().empty());
 }
