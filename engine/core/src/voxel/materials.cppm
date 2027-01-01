@@ -90,10 +90,12 @@ namespace vw {
 struct material_catalog_entry {
     uint8 id;
     std::string_view name;
-    uint8 glow        = 0;
-    uint8 light_range = 0;
-    bool sways        = false;
-    material_physics physics{};
+    uint8 glow          = 0;
+    uint8 light_range   = 0;
+    bool sways          = false;
+    physical_class kind = physical_class::solid;
+    uint32 period_ticks = 0;
+    cell_rule rule      = cell_rule::none;
 };
 
 }  // namespace vw
@@ -108,36 +110,29 @@ inline constexpr std::array default_material_defs = {
     material_catalog_entry{.id = 4, .name = "lamp", .glow = 8, .light_range = 14},
     material_catalog_entry{.id = 5, .name = "fire", .glow = 12, .light_range = 16},
     material_catalog_entry{
-        .id          = 6,
-        .name        = "lava",
-        .glow        = 8,
-        .light_range = 12,
-        .physics     = {.kind = physical_class::liquid}
+        .id = 6, .name = "lava", .glow = 8, .light_range = 12, .kind = physical_class::liquid
     },
     material_catalog_entry{.id = material_ids::grass.value, .name = "grass"},
     material_catalog_entry{.id = material_ids::dirt.value, .name = "dirt"},
     material_catalog_entry{.id = material_ids::stone.value, .name = "stone"},
     material_catalog_entry{
-        .id      = material_ids::sand.value,
-        .name    = "sand",
-        .physics = {.kind = physical_class::granular}
+        .id = material_ids::sand.value, .name = "sand", .kind = physical_class::granular
     },
     material_catalog_entry{.id = material_ids::sandstone.value, .name = "sandstone"},
     material_catalog_entry{.id = material_ids::peat.value, .name = "peat"},
     material_catalog_entry{.id = material_ids::clay.value, .name = "clay"},
     material_catalog_entry{.id = material_ids::dry_grass.value, .name = "dry_grass"},
     material_catalog_entry{
-        .id      = material_ids::gravel.value,
-        .name    = "gravel",
-        .physics = {.kind = physical_class::granular}
+        .id = material_ids::gravel.value, .name = "gravel", .kind = physical_class::granular
     },
     material_catalog_entry{.id = material_ids::snow.value, .name = "snow"},
     material_catalog_entry{.id = material_ids::ice.value, .name = "ice"},
     material_catalog_entry{
-        .id   = material_ids::debug_fall.value,
-        .name = "debug_fall",
-        .physics =
-            {.kind = physical_class::granular, .period_ticks = 12, .rule = cell_rule::fall_down}
+        .id           = material_ids::debug_fall.value,
+        .name         = "debug_fall",
+        .kind         = physical_class::granular,
+        .period_ticks = 12,
+        .rule         = cell_rule::fall_down
     },
 };
 

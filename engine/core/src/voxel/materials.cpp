@@ -24,7 +24,7 @@ material_catalog::material_catalog(
                 entry.glow,
                 entry.light_range,
                 entry.sways,
-                entry.physics
+                {.kind = entry.kind, .period_ticks = entry.period_ticks, .rule = entry.rule}
             }
         );
     }
