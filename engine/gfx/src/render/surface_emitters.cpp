@@ -440,8 +440,20 @@ auto surface_emitters::update(
     auto& system                = world.system<ecs::world_grid_system>();
     const ecs::world_grid* grid = system.grid();
     records_.clear();
+    scanned_chunks_ = 0;
     if (grid != nullptr) {
-        collect_world_(system, request.emission, request.eye);
+        const auto serial = grid->edit_serial();
+        if (emission_ != request.emission) {
+            emission_ = request.emission;
+            chunks_.clear();
+        } else if (edit_cursor_ != serial && !chunks_.empty() &&
+                   emission_ == world.catalog().materials.emission()) {
+            advance_revisions_(*grid);
+        }
+        edit_cursor_ = serial;
+        collect_world_(*grid, request.eye);
+    } else {
+        chunks_.clear();
     }
     trim_world_(request.carried.size(), request.eye);
     collect_carried_(request.carried);
@@ -458,10 +470,30 @@ auto surface_emitters::update(
     }
 }
 
-auto surface_emitters::collect_world_(
-    ecs::world_grid_system& system, const material_levels& emission, vec3f eye
+auto surface_emitters::advance_revisions_(
+    const ecs::world_grid& grid
 ) -> void {
-    const ecs::world_grid& grid = *system.grid();
+    const auto edits = grid.edits_since(edit_cursor_);
+    if (!edits) {
+        return;
+    }
+    for (const auto& batch : *edits) {
+        for (const auto& change : batch.chunks) {
+            if (change.emission || change.after_revision <= change.before_revision) {
+                continue;
+            }
+            const auto cached = chunks_.find(change.coord);
+            if (cached != chunks_.end() && cached->second.model == change.model &&
+                cached->second.revision == change.before_revision) {
+                cached->second.revision = change.after_revision;
+            }
+        }
+    }
+}
+
+auto surface_emitters::collect_world_(
+    const ecs::world_grid& grid, vec3f eye
+) -> void {
     ++turn_;
     constexpr int32 side = ::vw::content::voxel_occupancy::side;
     bool reshaped        = false;
@@ -478,14 +510,18 @@ auto surface_emitters::collect_world_(
                 if (!view.valid()) {
                     continue;
                 }
-                held_chunk& held = chunks_[at];
-                held.seen        = turn_;
-                if (const uint64 now = version_of(*placed->get_volume()); held.version != now) {
-                    held.version = now;
-                    reshaped     = true;
+                const auto& model   = placed->get_volume()->voxel_resource();
+                auto [entry, fresh] = chunks_.try_emplace(at);
+                held_chunk& held    = entry->second;
+                held.seen           = turn_;
+                if (fresh || held.model != model.id() || held.revision != view.revision()) {
+                    held.model    = model.id();
+                    held.revision = view.revision();
+                    reshaped      = true;
                     held.emitters.clear();
                     found_.clear();
-                    ::vw::content::collect_emitters(view, emission, found_);
+                    ++scanned_chunks_;
+                    ::vw::content::collect_emitters(view, emission_, found_);
                     merge_emitting_voxels(found_, at * side, held.emitters);
                 }
             }

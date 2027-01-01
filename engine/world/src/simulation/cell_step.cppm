@@ -1,0 +1,120 @@
+export module vw.world:simulation.cell_step;
+
+import std;
+import vw.core;
+import vw.world.content;
+import :grid.coord_map;
+import :grid.cell_activity;
+import :grid.world_edit_stream;
+import :systems.cell_simulation;
+import :residency.shells;
+
+export namespace vw::ecs {
+class world_grid;
+}
+
+namespace vw::ecs {
+
+struct page_turn {
+    vec3i page;
+    uint64 due;
+};
+
+struct cell_page_order {
+    auto operator()(
+        vec3i a, vec3i b
+    ) const -> bool {
+        return std::tie(a.y, a.z, a.x) < std::tie(b.y, b.z, b.x);
+    }
+};
+
+struct cell_step_input {
+    page_turn turn;
+    cell_activity cells;
+    ::vw::content::model_view voxels;
+    ::vw::content::model_view below;
+    const material_set* simulated = nullptr;
+    bool closed                   = false;
+    bool frozen                   = false;
+    bool outside                  = false;
+};
+
+struct cell_step_result {
+    cell_activity blocked;
+    cell_activity deferred;
+    std::vector<cell_move> moves;
+};
+
+struct cell_step_job {
+    cell_step_input input;
+    cell_step_result result;
+};
+
+struct cell_due {
+    uint64 tick;
+    cell_activity cells;
+};
+
+struct cell_page {
+    std::vector<cell_due> turns;
+    cell_activity blocked;
+
+    [[nodiscard]] auto deadline() const -> std::optional<uint64> {
+        if (turns.empty()) {
+            return std::nullopt;
+        }
+        return std::ranges::min_element(turns, {}, &cell_due::tick)->tick;
+    }
+};
+
+class cell_schedule {
+public:
+    auto publish(world_grid& grid, world_edit_batch& batch) -> void;
+    auto restore(world_grid& grid, vec3i coord, world_edit_batch& batch) -> void;
+    auto forget(vec3i coord) -> void;
+    auto residency_changed() -> void {
+        checks_left_ = blocked_.size();
+    }
+    auto run(
+        world_grid& grid,
+        const residency_planner& planner,
+        task_executor& executor,
+        const cell_simulation_settings& settings,
+        cell_simulation_stats& stats
+    ) -> void;
+    [[nodiscard]] auto idle() const -> bool {
+        return turns_.empty() && checks_left_ == 0;
+    }
+
+private:
+    auto update_deadline_(vec3i page, std::optional<uint64> before, std::optional<uint64> after)
+        -> void;
+    auto clear_if_empty_() -> void;
+    auto activate_(world_grid& grid, vec3i cell, voxel value, world_edit_batch& batch) -> void;
+    auto cancel_(world_grid& grid, vec3i cell, world_edit_batch& batch) -> void;
+    auto schedule_(vec3i page, uint64 tick, const cell_activity& cells) -> void;
+    auto finish_(world_grid& grid, world_edit_batch& batch) -> void;
+    auto retry_() -> void;
+    auto resume_(world_grid& grid, const residency_planner& planner, uint32 budget) -> void;
+    auto prepare_(
+        world_grid& grid,
+        const residency_planner& planner,
+        const page_turn& turn,
+        const cell_activity& cells
+    ) -> bool;
+    auto apply_(world_grid& grid) -> bool;
+
+    coord_map<vec3i, cell_page> pages_;
+    std::map<uint64, std::set<vec3i, cell_page_order>> turns_;
+    uint64 now_       = 0;
+    uint32 scheduled_ = 0;
+    uint32 deferred_  = 0;
+    std::deque<vec3i> blocked_;
+    std::vector<cell_step_job> jobs_;
+    std::vector<::vw::content::model_snapshot> snapshots_;
+    std::vector<cell_move> moves_;
+    std::size_t count_       = 0;
+    bool completing_         = false;
+    std::size_t checks_left_ = 0;
+};
+}  // namespace vw::ecs

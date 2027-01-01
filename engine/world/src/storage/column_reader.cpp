@@ -26,11 +26,16 @@ auto decode_stored_chunk(
     if (!decoded) {
         return std::unexpected(decoded.error());
     }
+    auto metadata = chunk_metadata::from_sections(std::move(decoded->other_sections));
+    if (!metadata) {
+        return std::unexpected(metadata.error());
+    }
     return std::optional<terrain_chunk_draft>{terrain_chunk_draft{
         .coord    = chunk,
         .voxels   = std::move(decoded->voxels),
         .cover    = std::move(decoded->cover),
         .fixtures = std::move(decoded->fixtures),
+        .metadata = std::move(*metadata),
     }};
 }
 

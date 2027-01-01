@@ -312,6 +312,60 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "a voxel-only tile editor preserves ACTV and opaque sections when a chunk becomes air",
+    "[storage][tile][activity]"
+) {
+    auto state      = std::make_shared<shared_device::state>();
+    const auto slot = slot_at(1, -3, 2);
+    std::vector<raw_chunk_section> sections{
+        {.tag = section_tag("FUTR"), .bytes = {9, 0, 3, 0}},
+        {.tag = section_tag("ACTV"), .bytes = std::vector<uint8>(64, 0)},
+        {.tag = section_tag("LIQD"), .bytes = {}},
+    };
+    sections[1].bytes.front() = 0x81;
+    sections[1].bytes.back()  = 0x40;
+    {
+        auto file = open_shared(state);
+        REQUIRE(file);
+        auto draft = model_draft::create(vec3i{64}, 16);
+        REQUIRE(draft);
+        REQUIRE(draft->set_voxel({1, 2, 3}, voxel{color_id{70}, material_id{2}}));
+        auto packed = encode_chunk({.voxels = draft->read(), .other_sections = sections});
+        REQUIRE(packed);
+        tile_change change;
+        change.put(slot, std::move(*packed));
+        REQUIRE(file->commit(change, catalogs()));
+    }
+    const auto read = [](const tile_file& file) -> decoded_chunk {
+        const auto column = file.read_column(1, 2);
+        REQUIRE(column);
+        const auto packed = column->find(-3);
+        REQUIRE(packed);
+        REQUIRE(packed->kind == stored_chunk_kind::data);
+        auto decoded = decode_chunk(*packed, 16);
+        REQUIRE(decoded);
+        return std::move(*decoded);
+    };
+    {
+        auto file = open_shared(state);
+        REQUIRE(file);
+        auto decoded = read(*file);
+        REQUIRE_FALSE(decoded.voxels.read().voxel_at({1, 2, 3}).is_empty());
+        REQUIRE(decoded.voxels.fill(voxel{}));
+        auto packed = encode_chunk(decoded.source());
+        REQUIRE(packed);
+        tile_change change;
+        change.put(slot, std::move(*packed));
+        REQUIRE(file->commit(change, catalogs()));
+    }
+    const auto file = open_shared(state);
+    REQUIRE(file);
+    const auto updated = read(*file);
+    CHECK(updated.voxels.read().voxel_at({1, 2, 3}).is_empty());
+    CHECK(updated.other_sections == sections);
+}
+
+TEST_CASE(
     "the tile directory names data and rock", "[storage][tile][directory]"
 ) {
     auto file = tile_file::open(std::make_unique<memory_tile_device>(), home);

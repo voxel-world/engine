@@ -115,6 +115,11 @@ target_sources(vw_world
             src/flora/grass_tuft.cppm
             src/grid/chunk.cppm
             src/grid/world_grid.cppm
+            src/grid/cell_activity.cppm
+            src/grid/world_edit_stream.cppm
+            src/simulation/cell_step.cppm
+            src/storage/chunk_metadata.cppm
+            src/systems/cell_simulation_system.cppm
             src/grid/grid_voxels.cppm
             src/systems/systems.cppm
             src/tick_events/tick_events.cppm
@@ -164,6 +169,10 @@ target_sources(vw_world
         src/grid/chunk.cpp
         src/grid/world_grid.cpp
         src/grid/world_grid_edit.cpp
+        src/grid/world_edit_stream.cpp
+        src/simulation/cell_step.cpp
+        src/storage/chunk_metadata.cpp
+        src/systems/cell_simulation_system.cpp
         src/grid/world_grid_placements.cpp
         src/grid/placement.cpp
         src/grid/grid_voxels.cpp

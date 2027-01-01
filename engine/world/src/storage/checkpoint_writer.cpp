@@ -99,9 +99,10 @@ auto checkpoint_writer::signature_(
     }
     const auto& volume = *held->get_volume();
     return {
-        .voxels = volume.read_voxels().revision(),
-        .cover  = grid.read_cover(coord).revision(),
-        .extra  = extra_ ? extra_(coord) : 0,
+        .voxels   = volume.read_voxels().revision(),
+        .cover    = grid.read_cover(coord).revision(),
+        .extra    = extra_ ? extra_(coord) : 0,
+        .activity = held->activity_revision(),
     };
 }
 
@@ -158,6 +159,7 @@ auto checkpoint_writer::capture_(
         .voxels   = snapshot->read(),
         .cover    = grid.export_cover_payload(coord),
         .fixtures = fixtures_ ? fixtures_(coord) : std::vector<::vw::content::fixture_record>{},
+        .metadata = held->metadata_,
     };
     auto [entry, fresh] = pending_.try_emplace(tile);
     if (fresh) {
@@ -367,10 +369,12 @@ auto checkpoint_writer::write_(
     uint64 failed = 0;
     finished_job outcome{.serial = job.serial, .tile = job.tile, .failed_slots = {}};
     for (auto& saved : job.chunks) {
-        auto packed = encode_chunk({
-            .voxels   = saved.voxels,
-            .cover    = &saved.cover,
-            .fixtures = saved.fixtures,
+        const auto sections = saved.metadata.sections();
+        auto packed         = encode_chunk({
+                    .voxels         = saved.voxels,
+                    .cover          = &saved.cover,
+                    .fixtures       = saved.fixtures,
+                    .other_sections = sections,
         });
         if (!packed) {
             ++failed;

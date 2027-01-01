@@ -151,6 +151,10 @@ public:
         return dropped_;
     }
 
+    [[nodiscard]] auto get_scanned_chunks() const -> uint32 {
+        return scanned_chunks_;
+    }
+
     [[nodiscard]] auto get_change() const -> const surface_emitter_change& {
         return change_;
     }
@@ -173,13 +177,14 @@ public:
 
 private:
     struct held_chunk {
-        uint64 version = 0;
-        uint64 seen    = 0;
+        ::vw::content::model_id model;
+        ::vw::content::model_revision revision = 0;
+        uint64 seen                            = 0;
         std::vector<gpu_surface_emitter> emitters;
     };
 
-    auto collect_world_(ecs::world_grid_system& system, const material_levels& emission, vec3f eye)
-        -> void;
+    auto advance_revisions_(const ecs::world_grid& grid) -> void;
+    auto collect_world_(const ecs::world_grid& grid, vec3f eye) -> void;
     auto trim_world_(std::size_t reserved, vec3f eye) -> void;
     auto collect_carried_(std::span<const point_light_record> carried) -> void;
     auto seal_(const ecs::world_grid& grid) -> void;
@@ -194,10 +199,13 @@ private:
     surface_emitter_change change_;
     surface_lit_tiles lit_;
     surface_near_lights near_;
-    uint64 lit_turn_  = 0;
-    uint64 near_turn_ = 0;
-    uint64 turn_      = 0;
-    uint32 dropped_   = 0;
+    material_levels emission_{};
+    uint64 edit_cursor_    = 0;
+    uint32 scanned_chunks_ = 0;
+    uint64 lit_turn_       = 0;
+    uint64 near_turn_      = 0;
+    uint64 turn_           = 0;
+    uint32 dropped_        = 0;
 };
 
 }  // namespace vw::gfx

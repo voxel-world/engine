@@ -180,6 +180,14 @@ private:
         }
     };
 
+    struct light_edit {
+        vec3i coord{};
+        std::span<const cell_delta> cells{};
+        bool whole = false;
+    };
+
+    using light_rows = std::array<uint64, chunk::size>;
+
     // см. docs/architecture/world.md#резидентность
     struct chunk_layer {
         bool reseeded = false;
@@ -211,8 +219,12 @@ private:
         std::unordered_set<vec3i> light_blind;
         std::unordered_map<vec3i, ::vw::content::light_field> light_held;
         light_relight relight;
-        bool light_sorted  = true;
-        uint64 light_since = 0;
+        bool light_sorted       = true;
+        uint64 light_since      = 0;
+        uint64 light_edit_since = 0;
+        std::vector<uint8> light_projections;
+        std::vector<light_edit> light_edits;
+        std::vector<cell_span> light_spans;
         std::vector<chunk_data> retired_staged;
         std::vector<std::unique_ptr<chunk>> retired_chunks;
         std::vector<std::shared_ptr<::vw::content::chunk_volume>> retired_volumes;
@@ -248,14 +260,14 @@ private:
     auto accept_light_(chunk_layer& layer) -> void;
     auto apply_light_(chunk_layer& layer, vec3i coord, ::vw::content::light_field field) -> void;
     auto relight_(chunk_layer& layer, vec3i low, vec3i high) -> void;
-    [[nodiscard]] auto spread_edit_(
-        chunk_layer& layer, vec3i low, vec3i high, const ::vw::content::top_map_ptr& before
-    ) -> bool;
+    [[nodiscard]] auto spread_edit_(chunk_layer& layer, vec3i low, vec3i high, int32 before_high)
+        -> bool;
     auto run_relight_(chunk_layer& layer) -> void;
     [[nodiscard]] auto find_top_(const chunk_layer& layer, vec3i from) const
         -> std::pair<int32, bool>;
-    auto settle_tops_(chunk_layer& layer, vec3i chunk_coord, std::optional<vec3i> cell)
+    auto settle_tops_(chunk_layer& layer, vec3i chunk_coord, const light_rows* rows = nullptr)
         -> cell_span;
+    auto follow_sky_edits_(chunk_layer& layer, std::span<const light_edit> edits) -> void;
     auto fill_face_(
         chunk_layer& layer,
         ::vw::content::chunk_volume& vol,

@@ -427,6 +427,19 @@ auto testbed_app::storage_ui_() -> void {
             gs.save_all();
             storage_action_ = "saved";
         }
+        if (interactive_) {
+            ImGui::BeginDisabled(!world_ready_ || world_waiting());
+            if (ImGui::Button("Dig pit")) {
+                dig_pit_();
+            }
+            ImGui::SetItemTooltip("Dig a 13 x 13 pit under the camera.");
+            ImGui::SameLine();
+            if (ImGui::Button("Drop 7x7")) {
+                drop_layer_();
+            }
+            ImGui::SetItemTooltip("Drop a layer of Debug fall from 48 voxels above the camera.");
+            ImGui::EndDisabled();
+        }
     }
     if (!storage_action_.empty()) {
         ImGui::TextUnformatted(storage_action_.c_str());

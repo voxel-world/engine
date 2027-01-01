@@ -2,6 +2,7 @@ export module vw.testbed:scenes;
 
 export import :scenes.terrain;
 export import :scenes.voxel_edits;
+export import :scenes.falling_cells;
 export import :scenes.lamp_edits;
 export import :scenes.standing_lights;
 export import :scenes.model_dormancy;

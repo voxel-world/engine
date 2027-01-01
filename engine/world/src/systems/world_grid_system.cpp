@@ -174,9 +174,10 @@ auto world_grid_system::set_grid(
     drop_all_fixtures_();
     ++context_epoch_;
     clear_transient_state_(chunks_);
-    chunks_.grid        = std::move(grid);
-    chunks_.reseeded    = true;
-    chunks_.light_since = chunks_.grid ? chunks_.grid->occupancy_serial() : 0;
+    chunks_.grid             = std::move(grid);
+    chunks_.reseeded         = true;
+    chunks_.light_since      = chunks_.grid ? chunks_.grid->occupancy_serial() : 0;
+    chunks_.light_edit_since = chunks_.grid ? chunks_.grid->edit_serial() : 0;
 }
 
 auto world_grid_system::set_generator(
@@ -323,6 +324,7 @@ auto world_grid_system::update(
         layer.entered = false;
     }
     if (moved || reseeded) {
+        layer.grid->cells_.residency_changed();
         layer.status_revision = {};
         stats_.plan_ms += measure_ms([&] {
             plan_tiles_(layer);
@@ -715,7 +717,9 @@ auto world_grid_system::integrate_ready_(
             }
         });
         create_total += measure_ms([&] {
-            layer.grid->place_chunk(coord, std::move(data.volume), std::move(data.owner));
+            auto* placed =
+                layer.grid->place_chunk(coord, std::move(data.volume), std::move(data.owner));
+            placed->metadata_ = std::move(data.metadata);
             static_cast<void>(layer.grid->take_air_sky(coord));
             layer.grid->bare_stone_around(coord, spatial::cube::all_faces_mask);
             for (const vec3i side : chunk_sides) {
@@ -732,6 +736,7 @@ auto world_grid_system::integrate_ready_(
         if (saver_) {
             saver_->adopt(*layer.grid, coord);
         }
+        layer.grid->restore_cells_(coord);
         slice.done_one();
     }
     stats_.boundary_from_ms = faces_total;
@@ -979,7 +984,7 @@ auto world_grid_system::stage_(
     layer.touched.insert(column);
     const auto tops = layer.grid->tops_of(column);
     if (tops && tops->unresolved().has(coord.y)) {
-        const auto moved = settle_tops_(layer, coord, std::nullopt);
+        const auto moved = settle_tops_(layer, coord);
         if (moved.any()) {
             const vec3i low = coord * chunk::size;
             relight_(
@@ -1032,7 +1037,7 @@ auto world_grid_system::accept_tops_(
             read = read | staged->second;
         }
         read.for_each([&](int32 level) {
-            static_cast<void>(settle_tops_(layer, {column.x, level, column.y}, std::nullopt));
+            static_cast<void>(settle_tops_(layer, {column.x, level, column.y}));
         });
         layer.touched.insert(column);
     }
@@ -1359,7 +1364,7 @@ auto world_grid_system::relight_(
 }
 
 auto world_grid_system::spread_edit_(
-    chunk_layer& layer, vec3i low, vec3i high, const ::vw::content::top_map_ptr& before
+    chunk_layer& layer, vec3i low, vec3i high, int32 before_high
 ) -> bool {
     auto& grid = *layer.grid;
     const vec3i from{(low.x - sky_reach) >> 6, (low.y - sky_reach) >> 6, (low.z - sky_reach) >> 6};
@@ -1370,10 +1375,10 @@ auto world_grid_system::spread_edit_(
         for (int32 x = from.x; x <= to.x; ++x) {
             const vec2i column{x, z};
             const auto tops = grid.tops_of(column);
-            const auto was  = column == edited ? before : tops;
-            if (!tops || !was || !::vw::content::inside_world_columns(column)) {
+            if (!tops || !::vw::content::inside_world_columns(column)) {
                 return false;
             }
+            const int32 was = column == edited ? before_high : tops->high();
             for (int32 y = from.y; y <= to.y; ++y) {
                 const vec3i coord{x, y, z};
                 if (!::vw::content::inside_world_height(y)) {
@@ -1395,7 +1400,7 @@ auto world_grid_system::spread_edit_(
                 if (kind == world_chunk_kind::stone) {
                     continue;
                 }
-                if (kind != world_chunk_kind::air || was->high() >= y * chunk::size) {
+                if (kind != world_chunk_kind::air || was >= y * chunk::size) {
                     return false;
                 }
                 if (tops->high() >= y * chunk::size) {
@@ -1407,7 +1412,6 @@ auto world_grid_system::spread_edit_(
     for (const vec3i coord : opened) {
         grid.set_air_sky(coord, ::vw::content::light_field{::vw::content::light_field::max_level});
     }
-    layer.relight.note_span(low, high);
     return true;
 }
 
@@ -1470,7 +1474,7 @@ auto world_grid_system::find_top_(
 
 // см. docs/architecture/world.md#свет-мира
 auto world_grid_system::settle_tops_(
-    chunk_layer& layer, vec3i chunk_coord, std::optional<vec3i> cell
+    chunk_layer& layer, vec3i chunk_coord, const light_rows* rows
 ) -> cell_span {
     cell_span moved;
     const vec2i column{chunk_coord.x, chunk_coord.z};
@@ -1485,6 +1489,11 @@ auto world_grid_system::settle_tops_(
         if (held != found) {
             constexpr int32 below = ::vw::content::world_chunk_min_y * chunk::size;
             moved.add(std::max(held, below), std::max(found, below));
+            if (rows != nullptr) {
+                layer.light_spans[static_cast<std::size_t>(z * chunk::size + x)].add(
+                    std::max(held, below), std::max(found, below)
+                );
+            }
             tops->set(x, z, found);
         }
     };
@@ -1495,21 +1504,31 @@ auto world_grid_system::settle_tops_(
         }
         place(x, z, found);
     };
-    if (cell) {
-        const int32 x    = cell->x & 63;
-        const int32 z    = cell->z & 63;
-        const int32 held = tops->at(x, z);
-        const bool solid = !voxels.voxel_at({x, cell->y & 63, z}).is_empty();
-        if (solid && cell->y > held) {
-            place(x, z, cell->y);
-        } else if (!solid && cell->y == held) {
-            lower(x, z, cell->y);
+    if (rows != nullptr) {
+        for (int32 z = 0; z < chunk::size; ++z) {
+            for (uint64 row = (*rows)[static_cast<std::size_t>(z)]; row != 0; row &= row - 1) {
+                const int32 x    = std::countr_zero(row);
+                const auto span  = layer.light_spans[static_cast<std::size_t>(z * chunk::size + x)];
+                const int32 held = tops->at(x, z);
+                if (span.high < held) {
+                    continue;
+                }
+                int32 y = span.high;
+                while (y >= span.low && y > held && voxels.voxel_at({x, y - low.y, z}).is_empty()) {
+                    --y;
+                }
+                if (y >= span.low && y > held) {
+                    place(x, z, y);
+                } else if (held >= span.low && voxels.voxel_at({x, held - low.y, z}).is_empty()) {
+                    lower(x, z, held - 1);
+                }
+            }
         }
     } else {
         ::vw::content::top_map own;
-        auto rows = std::make_unique<::vw::content::voxel_occupancy>();
-        if (::vw::content::build_x_rows(voxels, *rows)) {
-            own.cover(chunk_coord.y, *rows);
+        auto occupancy = std::make_unique<::vw::content::voxel_occupancy>();
+        if (::vw::content::build_x_rows(voxels, *occupancy)) {
+            own.cover(chunk_coord.y, *occupancy);
         }
         for (int32 z = 0; z < chunk::size; ++z) {
             for (int32 x = 0; x < chunk::size; ++x) {
@@ -1534,59 +1553,153 @@ auto world_grid_system::settle_tops_(
     return moved;
 }
 
+auto world_grid_system::follow_sky_edits_(
+    chunk_layer& layer, std::span<const light_edit> edits
+) -> void {
+    const vec3i coord = edits.front().coord;
+    const vec3i base  = coord * chunk::size;
+    const bool whole  = std::ranges::any_of(edits, &light_edit::whole);
+    vec3i low         = base;
+    vec3i high        = base + vec3i{chunk::size - 1};
+    light_rows rows{};
+    int32 before_high = ::vw::content::top_map::none;
+    if (!whole) {
+        std::swap(low, high);
+        bool changed = false;
+        for (const auto& edit : edits) {
+            for (const auto& delta : edit.cells) {
+                if (delta.before.is_empty() == delta.after.is_empty()) {
+                    continue;
+                }
+                if (!changed) {
+                    layer.light_spans.resize(::vw::content::top_map::cells);
+                    changed = true;
+                }
+                const vec3i cell  = delta.cell;
+                const vec3i local = cell - base;
+                const uint64 bit  = uint64{1} << local.x;
+                auto& row         = rows[static_cast<std::size_t>(local.z)];
+                auto& span =
+                    layer.light_spans[static_cast<std::size_t>(local.z * chunk::size + local.x)];
+                if ((row & bit) == 0) {
+                    row |= bit;
+                    span = {};
+                }
+                span.add(cell.y, cell.y);
+                for (std::size_t axis = 0; axis < 3; ++axis) {
+                    low[axis]  = std::min(low[axis], cell[axis]);
+                    high[axis] = std::max(high[axis], cell[axis]);
+                }
+            }
+        }
+        if (!changed) {
+            return;
+        }
+        if (const auto tops = layer.grid->tops_of({coord.x, coord.z})) {
+            before_high = tops->high();
+        }
+    }
+    const auto moved = settle_tops_(layer, coord, whole ? nullptr : &rows);
+    if (moved.any()) {
+        low.y  = std::min(low.y, moved.low);
+        high.y = std::max(high.y, moved.high);
+    }
+    if (whole || !spread_edit_(layer, low, high, before_high)) {
+        relight_(layer, low, high);
+        return;
+    }
+    for (int32 z = low.z - base.z; z <= high.z - base.z; ++z) {
+        uint64 row = rows[static_cast<std::size_t>(z)];
+        while (row != 0) {
+            const int32 x = std::countr_zero(row);
+            row &= row - 1;
+            const auto span = layer.light_spans[static_cast<std::size_t>(z * chunk::size + x)];
+            int32 end       = x;
+            while (row != 0 && std::countr_zero(row) == end + 1) {
+                const auto next =
+                    layer.light_spans[static_cast<std::size_t>(z * chunk::size + end + 1)];
+                if (next.low != span.low || next.high != span.high) {
+                    break;
+                }
+                ++end;
+                row &= row - 1;
+            }
+            layer.relight.note_span(
+                {base.x + x, span.low, base.z + z}, {base.x + end, span.high, base.z + z}
+            );
+        }
+    }
+}
+
 // см. docs/architecture/world.md#свет-мира
 auto world_grid_system::follow_edits_(
     chunk_layer& layer
 ) -> void {
-    const auto changes  = layer.grid->occupancy_changes_since(layer.light_since);
-    layer.light_since   = layer.grid->occupancy_serial();
-    const auto arrivals = std::exchange(layer.arrivals, {});
-    const auto follow   = [&](vec3i coord, std::optional<vec3i> cell) {
-        auto* held = layer.grid->get_chunk(coord);
+    auto& grid             = *layer.grid;
+    const auto since       = layer.light_since;
+    const auto changes     = grid.occupancy_changes_since(since);
+    const auto edits       = grid.edits_since(layer.light_edit_since);
+    layer.light_since      = grid.occupancy_serial();
+    layer.light_edit_since = grid.edit_serial();
+    auto& pending          = layer.light_edits;
+    if (!changes || !edits) {
+        grid.for_each_chunk([&](vec3i coord, const chunk&) {
+            pending.push_back({.coord = coord, .whole = true});
+        });
+    } else {
+        auto& projected = layer.light_projections;
+        projected.assign(changes->size(), 0);
+        for (const auto& batch : *edits) {
+            for (const auto& delta : batch.chunks) {
+                pending.push_back({.coord = delta.coord, .cells = batch.cells_of(delta)});
+                if (delta.occupancy_serial > since && delta.occupancy_serial <= layer.light_since) {
+                    projected[static_cast<std::size_t>(delta.occupancy_serial - since - 1)] = 1;
+                }
+            }
+        }
+        for (std::size_t i = 0; i < changes->size(); ++i) {
+            const auto& change = (*changes)[i];
+            if (change.whole_column || projected[i] ||
+                std::ranges::contains(layer.arrivals, change.chunk)) {
+                continue;
+            }
+            pending.push_back({.coord = change.chunk, .whole = true});
+        }
+    }
+    layer.arrivals.clear();
+    if (pending.empty()) {
+        return;
+    }
+    std::ranges::sort(pending, {}, [](const light_edit& edit) {
+        return std::tuple{edit.coord.x, edit.coord.z, -edit.coord.y};
+    });
+    auto groups =
+        pending | std::views::chunk_by([](const light_edit& a, const light_edit& b) {
+            return a.coord == b.coord;
+        });
+    for (auto group : groups) {
+        const vec3i coord = group.front().coord;
+        auto* held        = grid.get_chunk(coord);
         if (held == nullptr || held->get_volume() == nullptr) {
-            return;
+            continue;
         }
         if (saver_) {
             saver_->track(coord);
         }
         auto& volume = *held->get_volume();
         if (!volume.is_lit()) {
-            auto sky = layer.grid->take_air_sky(coord);
+            auto sky = grid.take_air_sky(coord);
             volume.set_light(
-                sky ? std::move(*sky) : ::vw::content::light_field{layer.grid->absent_sky(coord)}
+                sky ? std::move(*sky) : ::vw::content::light_field{grid.absent_sky(coord)}
             );
         }
-        const auto before = layer.grid->tops_of({coord.x, coord.z});
-        const auto moved  = settle_tops_(layer, coord, cell);
-        vec3i low         = cell ? *cell : coord * chunk::size;
-        vec3i high        = cell ? *cell : low + vec3i{chunk::size - 1};
-        if (moved.any()) {
-            low.y  = std::min(low.y, moved.low);
-            high.y = std::max(high.y, moved.high);
-        }
-        if (!cell || !spread_edit_(layer, low, high, before)) {
-            relight_(layer, low, high);
-        }
-    };
-    if (!changes) {
-        std::vector<vec3i> resident;
-        layer.grid->for_each_chunk([&](vec3i coord, const chunk&) { resident.push_back(coord); });
-        for (const vec3i coord : resident) {
-            follow(coord, std::nullopt);
-        }
-        return;
     }
-    std::unordered_set<vec3i> whole;
-    for (const occupancy_change& change : *changes) {
-        if (change.whole_column || std::ranges::contains(arrivals, change.chunk)) {
-            continue;
-        }
-        if (!change.whole_chunk) {
-            follow(change.chunk, change.position);
-        } else if (whole.insert(change.chunk).second) {
-            follow(change.chunk, std::nullopt);
+    for (auto group : groups) {
+        if (grid.has_chunk(group.front().coord)) {
+            follow_sky_edits_(layer, group);
         }
     }
+    pending.clear();
 }
 
 template <typename C>

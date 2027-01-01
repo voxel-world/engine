@@ -4,9 +4,134 @@ import std;
 
 import vw.core;
 import vw.world.content;
+import vw.world;
 import vw.gfx;
 
 using namespace vw;
+
+namespace {
+
+constexpr voxel lamp{color_ids::red[5], material_ids::lamp};
+constexpr voxel rock{color_ids::gray[5], material_ids::stone};
+constexpr vec3i source{3, 5, 2};
+
+struct emitter_scene {
+    ecs::world world;
+    gfx::surface_emitters lights;
+    material_levels emission = world.catalog().materials.emission();
+
+    emitter_scene() {
+        world.system<ecs::world_grid_system>().set_grid(
+            std::make_unique<ecs::world_grid>(world, 1)
+        );
+        place_source(lamp);
+        update();
+        REQUIRE(lights.get_records().size() == 1);
+        REQUIRE(lights.get_scanned_chunks() == 1);
+    }
+
+    auto grid() -> ecs::world_grid& {
+        return *world.system<ecs::world_grid_system>().grid();
+    }
+
+    auto place_source(
+        voxel value
+    ) -> void {
+        grid().register_column({0, 0}, {});
+        auto edit = grid().begin_edit();
+        REQUIRE(edit);
+        REQUIRE(edit->set_voxel(source, value));
+        REQUIRE(edit->commit());
+        REQUIRE(grid().get_voxel(source) == value);
+    }
+
+    auto update(
+        vec3f eye = {}
+    ) -> void {
+        lights.update(world, {.emission = emission, .carried = {}, .eye = eye});
+    }
+};
+
+}  // namespace
+
+TEST_CASE(
+    "surface emitters skip non-emitting edit batches but keep shadow seals current",
+    "[surface_light][world_edit]"
+) {
+    emitter_scene scene;
+    auto& grid = scene.grid();
+    REQUIRE(grid.fill_voxels({10, 10, 10}, {19, 19, 19}, rock) == 1000);
+    grid.set_voxel({8, 8, 8}, rock);
+    scene.update();
+    CHECK(scene.lights.get_scanned_chunks() == 0);
+    gfx::surface_emitters fresh;
+    fresh.update(scene.world, {.emission = scene.emission, .carried = {}, .eye = {}});
+    CHECK(std::ranges::equal(scene.lights.get_records(), fresh.get_records()));
+
+    grid.set_voxel({8, 8, 8}, {});
+    grid.set_voxel(source, rock);
+    grid.set_voxel({9, 8, 8}, rock);
+    scene.update();
+    CHECK(scene.lights.get_scanned_chunks() == 1);
+    CHECK(scene.lights.get_records().empty());
+    scene.update();
+    CHECK(scene.lights.get_scanned_chunks() == 0);
+}
+
+TEST_CASE(
+    "surface emitters detect an untracked revision and recover after the edit cursor expires",
+    "[surface_light][world_edit]"
+) {
+    emitter_scene scene;
+    auto& grid = scene.grid();
+    auto* held = grid.get_chunk({});
+    REQUIRE(held != nullptr);
+    held->set_voxel(source, rock);
+    grid.set_voxel({9, 8, 8}, rock);
+    scene.update();
+    CHECK(scene.lights.get_scanned_chunks() == 1);
+    CHECK(scene.lights.get_records().empty());
+
+    const auto cursor = grid.edit_serial();
+    grid.set_voxel(source, lamp);
+    for (int32 i = 0; i < 1024 && grid.edits_since(cursor); ++i) {
+        grid.set_voxel({9, 8, 8}, i % 2 == 0 ? voxel{} : rock);
+    }
+    REQUIRE_FALSE(grid.edits_since(cursor));
+    scene.update();
+    CHECK(scene.lights.get_scanned_chunks() == 1);
+    CHECK(scene.lights.get_records().size() == 1);
+    grid.set_voxel({7, 7, 7}, rock);
+    scene.update();
+    CHECK(scene.lights.get_scanned_chunks() == 0);
+}
+
+TEST_CASE(
+    "surface emitters refresh replaced chunks, window entries and custom material levels",
+    "[surface_light][world_edit]"
+) {
+    emitter_scene scene;
+    auto& grid = scene.grid();
+    grid.unload_column({0, 0});
+    scene.place_source(rock);
+    scene.update();
+    CHECK(scene.lights.get_scanned_chunks() == 1);
+    CHECK(scene.lights.get_records().empty());
+
+    scene.emission[material_ids::stone.value] = 9;
+    scene.update();
+    CHECK(scene.lights.get_scanned_chunks() == 1);
+    REQUIRE(scene.lights.get_records().size() == 1);
+    CHECK(scene.lights.get_records().front().range == 9.0F);
+    grid.set_voxel(source, {});
+    scene.update();
+    CHECK(scene.lights.get_records().empty());
+    scene.update({1024.0F, 0.0F, 0.0F});
+    grid.set_voxel(source, lamp);
+    scene.update();
+    CHECK(scene.lights.get_scanned_chunks() == 1);
+    CHECK(scene.lights.get_records().size() == 1);
+}
 
 TEST_CASE(
     "a slab of glowing voxels becomes one box and keeps its place", "[surface_light]"

@@ -11,7 +11,9 @@ struct voxel_choice {
     voxel id;
 };
 
-inline constexpr std::array<voxel_choice, 15> voxel_menu{{
+inline constexpr voxel falling_voxel{color_ids::amber[9], material_ids::debug_fall};
+
+inline constexpr std::array<voxel_choice, 16> voxel_menu{{
     {"Stone", color_ids::gray[10]},
     {"Dark stone", color_ids::gray[4]},
     {"Grass", color_ids::green[10]},
@@ -27,6 +29,7 @@ inline constexpr std::array<voxel_choice, 15> voxel_menu{{
     {"White lamp", voxel{color_ids::white, material_ids::lamp}},
     {"Fire", voxel{color_ids::amber[9], material_ids::fire}},
     {"Crystal", voxel{color_ids::blue[8], material_ids::glow}},
+    {"Debug fall", falling_voxel},
 }};
 
 inline constexpr std::array<int32, 4> brush_sizes{1, 3, 5, 7};

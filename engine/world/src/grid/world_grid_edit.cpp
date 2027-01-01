@@ -130,6 +130,7 @@ struct world_edit_storage {
         bool geometry     = false;
         bool state        = false;
         uint8 boundaries  = 0;
+        uint32 delta      = no_edit;
     };
 
     struct cell_edit {
@@ -205,6 +206,7 @@ struct world_edit_storage {
         committing_.clear();
         chunks_.clear();
         dirty_.clear();
+        batch_ = {};
         actual_.clear();
         geometry_.clear();
         carved_.clear();
@@ -1105,6 +1107,7 @@ struct world_edit_storage {
         for (const auto& edit : cover_edits_) {
             const uint8 value = cover_value(edit);
             if (value != edit.before) {
+                batch_.cover.push_back({edit.cell, edit.before, value});
                 const vec3i support = edit.cell - vec3i{0, 1, 0};
                 cover_changes_.push_back(
                     {.chunk = chunk_of(support), .key = key_of(support), .value = value}
@@ -1179,6 +1182,10 @@ struct world_edit_storage {
     auto publish_cover() -> void {
         for (uint32 index = 0; index < cover_batch_count_; ++index) {
             const auto& batch = cover_batches_[index];
+            const auto part   = index_of(batch.coord);
+            if (part == no_edit || chunks_[part].delta == no_edit) {
+                batch_.chunks.push_back({.coord = batch.coord});
+            }
             if (batch.count == 1) {
                 const auto& change  = cover_changes_[batch.first];
                 const vec3i support = batch.coord * chunk::size +
@@ -1240,6 +1247,25 @@ struct world_edit_storage {
             if (!geometry && !state) {
                 continue;
             }
+            if (edit.delta == no_edit) {
+                edit.delta = static_cast<uint32>(batch_.chunks.size());
+                batch_.chunks.push_back(
+                    {.coord = edit.coord, .first = static_cast<uint32>(batch_.cells.size())}
+                );
+            }
+            auto& delta = batch_.chunks[edit.delta];
+            ++delta.count;
+            const voxel old      = before.valid() ? before.voxel_at(local) : voxel{};
+            const auto& emission = grid_->world_->catalog().materials.emission();
+            delta.emission |= geometry &&
+                (emission[old.material.value] != 0 || emission[value.material.value] != 0);
+            batch_.cells.push_back(
+                {edit.coord * chunk::size + local,
+                 old,
+                 value,
+                 before.valid() ? before.state_at(local) : voxel_state{},
+                 after->state_at(local)}
+            );
             if (geometry) {
                 actual_.push_back(
                     {.cell = edit.coord * chunk::size + local, .filled = !value.is_empty()}
@@ -1443,6 +1469,7 @@ struct world_edit_storage {
     std::vector<::vw::content::model_edit> sessions_;
     std::vector<::vw::content::model_edit> committing_;
     std::vector<uint64> dirty_;
+    world_edit_batch batch_;
     std::vector<cell_edit> actual_;
     std::vector<vec3i> geometry_;
     std::vector<entity> carved_;
@@ -1467,6 +1494,7 @@ world_grid::world_grid(
     : world_(&w)
     , world_units_per_voxel_(world_units_per_voxel)
     , occupancy_first_serial_(fresh_occupancy_serial())
+    , edits_(occupancy_first_serial_)
     , edit_storage_(std::make_unique<world_edit_storage>(*this)) {}
 
 world_grid::~world_grid() {
@@ -1651,8 +1679,18 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
         }
     }
     storage.publish_cover();
+    grid_->publishing_ = &storage.batch_;
     storage.publish_fixtures();
+    grid_->publishing_ = nullptr;
     for (const auto& edit : storage.chunks_) {
+        if (edit.delta == no_edit) {
+            continue;
+        }
+        auto& delta           = storage.batch_.chunks[edit.delta];
+        delta.model           = edit.target->get_model().id();
+        delta.before_revision = edit.before.valid() ? edit.revision : 0;
+        delta.after_revision  = edit.target->get_volume()->read_voxels().revision();
+        delta.boundaries      = edit.boundaries;
         if (!edit.geometry) {
             continue;
         }
@@ -1663,7 +1701,9 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
         } else {
             grid_->note_occupancy_change_({.chunk = edit.coord});
         }
+        delta.occupancy_serial = grid_->occupancy_serial();
     }
+    grid_->publish_edits_(storage.batch_);
     storage.notify_fixture_transforms();
     storage.notify_new_chunks();
     for (const auto& edit : storage.chunks_) {

@@ -493,6 +493,101 @@ auto shoot(
 }  // namespace
 
 TEST_CASE(
+    "ACTV encodes 512 pages in little endian bit order and rejects malformed masks",
+    "[storage][activity]"
+) {
+    chunk_metadata metadata;
+    REQUIRE(metadata.empty());
+    CHECK(metadata.sections().empty());
+    metadata.activity.set(0);
+    metadata.activity.set(7);
+    metadata.activity.set(8);
+    metadata.activity.set(64);
+    metadata.activity.set(3 + 8 * 2 + 64 * 5);
+    metadata.activity.set(511);
+    content::raw_chunk_section expected{
+        .tag = content::section_tag("ACTV"), .bytes = std::vector<uint8>(64, 0)
+    };
+    expected.bytes[0]  = 0x81;
+    expected.bytes[1]  = 0x01;
+    expected.bytes[8]  = 0x01;
+    expected.bytes[42] = 0x08;
+    expected.bytes[63] = 0x80;
+    CHECK(metadata.sections() == std::vector{expected});
+    const auto decoded = chunk_metadata::from_sections({expected});
+    REQUIRE(decoded);
+    CHECK(decoded->activity == metadata.activity);
+    CHECK_FALSE(chunk_metadata::from_sections({expected, expected}));
+    expected.bytes.resize(63);
+    CHECK_FALSE(chunk_metadata::from_sections({expected}));
+    expected.bytes.resize(65);
+    CHECK_FALSE(chunk_metadata::from_sections({expected}));
+}
+
+TEST_CASE(
+    "a change to activity alone survives unloading, restart and a later sleep checkpoint",
+    "[storage][checkpoint][persistence][activity]"
+) {
+    const testing::scratch_directory scratch{"world-activity"};
+    const auto root = scratch.path() / "world";
+    task_executor jobs;
+    constexpr vec3i coord{0, 40, 0};
+    constexpr vec2i column{coord.x, coord.z};
+    const std::vector<content::raw_chunk_section> opaque{
+        {.tag = content::section_tag("FUTR"), .bytes = {0, 7, 0, 2}},
+    };
+    cell_activity active;
+    active.set(6);
+    active.set(400);
+    {
+        auto store = make_store(root);
+        auto draft = content::model_draft::create(vec3i{chunk::size}, units);
+        REQUIRE(draft);
+        auto packed = content::encode_chunk({.voxels = draft->read(), .other_sections = opaque});
+        REQUIRE(packed);
+        content::tile_change change;
+        change.put(*content::chunk_slot(coord), std::move(*packed));
+        REQUIRE(store->update_tile(content::tile_of_chunk(coord), change));
+        stored_world session{store, nullptr, jobs};
+        auto* held = session.grid().get_chunk(coord);
+        REQUIRE(held != nullptr);
+        REQUIRE(held->activity().none());
+        const auto before = held->activity_revision();
+        held->set_activity(active);
+        held->set_activity(active);
+        CHECK(held->activity_revision() == before + 1);
+        REQUIRE(session.leave_column(column));
+        session.move_to_column(column);
+        const auto* back = session.grid().find_chunk(coord);
+        REQUIRE(back != nullptr);
+        CHECK(back->activity() == active);
+        CHECK(session.saver().stats().failures == 0);
+    }
+    {
+        stored_world session{reopen_store(root), nullptr, jobs};
+        auto* held = session.grid().get_chunk(coord);
+        REQUIRE(held != nullptr);
+        REQUIRE(held->activity() == active);
+        checkpoint_now(session);
+        const auto saved = session.saver().stats().chunks_saved;
+        CHECK(saved == 0);
+        held->set_activity({});
+        checkpoint_now(session);
+        CHECK(session.saver().stats().chunks_saved == saved + 1);
+        CHECK(session.saver().stats().failures == 0);
+    }
+    const auto store = reopen_store(root);
+    const auto read  = store->load_column(column);
+    REQUIRE(read);
+    REQUIRE(*read);
+    const auto packed = (*read)->find(coord.y);
+    REQUIRE(packed);
+    const auto decoded = content::decode_chunk(*packed, units);
+    REQUIRE(decoded);
+    CHECK(decoded->other_sections == opaque);
+}
+
+TEST_CASE(
     "a checkpoint waits for its interval and writes a chunk once however often it was edited",
     "[storage][checkpoint]"
 ) {

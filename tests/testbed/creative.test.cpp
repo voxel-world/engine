@@ -37,7 +37,7 @@ TEST_CASE(
     }
     CHECK(selection.slot() == 1);
     selection.scroll(-2.0);
-    CHECK(selection.slot() == 14);
+    CHECK(selection.slot() == static_cast<int32>(voxel_menu.size()) - 1);
     selection.select(0);
     selection.scroll(-1.0);
     CHECK(selection.selected() == voxel_menu.back().id);
@@ -62,7 +62,7 @@ TEST_CASE(
     CHECK(selection.slot() == 13);
     const voxel custom{color_ids::white, material_ids::wood};
     selection.sample(custom);
-    CHECK(selection.slot() == 16);
+    CHECK(selection.slot() == static_cast<int32>(voxel_menu.size()) + 1);
     CHECK(selection.selected() == custom);
     selection.scroll(1.0);
     CHECK(selection.slot() == 1);
@@ -71,11 +71,34 @@ TEST_CASE(
     CHECK(selection.selected() == custom);
     selection.sample(color_ids::black);
     selection.sample(voxel{});
-    CHECK(selection.slot() == 16);
+    CHECK(selection.slot() == static_cast<int32>(voxel_menu.size()) + 1);
     CHECK(selection.selected() == voxel{color_ids::black});
     selection.select(0);
     selection.scroll(-1.0);
     CHECK(selection.selected() == voxel{color_ids::black});
+}
+
+TEST_CASE(
+    "testbed creative places the falling material over an empty shaft", "[testbed][creative]"
+) {
+    ecs::world world;
+    ecs::world_grid grid{world};
+    grid.register_column({0, 0}, {});
+    creative_selection selection;
+    selection.scroll(-1.0);
+    REQUIRE(selection.selected() == falling_voxel);
+    REQUIRE(selection.selected()->material == material_ids::debug_fall);
+    const voxel_pick hit{{1, 7, 2}, {2, 7, 2}};
+    put(grid, hit.solid_voxel_pos);
+    selection.set_brush_size(3);
+    const auto placed = apply_brush(grid, hit, edit_action::place, selection, {1, 10, 2});
+    REQUIRE(placed);
+    CHECK(placed->voxels == 27);
+    CHECK(grid.matter_at({3, 5, 2}).is_empty());
+    CHECK(grid.matter_at({3, 6, 2}) == falling_voxel);
+    selection.select(0);
+    selection.sample(grid.matter_at({3, 6, 2}));
+    CHECK(selection.slot() == static_cast<int32>(voxel_menu.size()));
 }
 
 TEST_CASE(

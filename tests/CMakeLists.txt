@@ -263,6 +263,8 @@ vw_use_std_module(ecs_tests)
 catch_discover_tests(ecs_tests)
 
 add_executable(world_tests
+    world/cell_simulation.test.cpp
+    world/cell_simulation_persistence.test.cpp
     world/generation_queue.test.cpp
     world/residency.test.cpp
     world/storage/world_persistence.test.cpp

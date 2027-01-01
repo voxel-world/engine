@@ -59,6 +59,7 @@ auto world::add_engine_systems_() -> void {
     add_system<hierarchy_system>(tick_stage::simulate);
     add_system<animation_fsm_system>(tick_stage::simulate);
     add_system<physics_system>(tick_stage::simulate);
+    add_system<cell_simulation_system>(tick_stage::post_physics);
     add_system<transform_system>(tick_stage::pose);
     add_system<model_system>(tick_stage::pose);
     add_system<spatial_system>(tick_stage::pose);

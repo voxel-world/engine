@@ -27,7 +27,8 @@ chunk::chunk(
     }
     volume_->adopt_light(content->take_light());
     create_owner_(std::move(owner));
-    fill_ = ::vw::content::scan_fill(volume_->read_voxels());
+    fill_           = ::vw::content::scan_fill(volume_->read_voxels());
+    loaded_terrain_ = fill_ != ::vw::content::model_fill::air;
     for (const spatial::cube::face face : spatial::cube::faces) {
         if (volume_->has_boundary_slice(face)) {
             known_neighbors_ |= spatial::cube::face_mask(face);
@@ -148,7 +149,10 @@ chunk::chunk(
     , fill_(other.fill_)
     , known_neighbors_(other.known_neighbors_)
     , drawn_(other.drawn_)
-    , bared_stone_(other.bared_stone_) {
+    , loaded_terrain_(other.loaded_terrain_)
+    , bared_stone_(other.bared_stone_)
+    , metadata_(std::move(other.metadata_))
+    , activity_revision_(other.activity_revision_) {
     other.world_ = nullptr;
     other.ent_   = invalid_entity;
     other.drawn_ = false;
@@ -169,7 +173,10 @@ auto chunk::operator=(
         fill_                  = other.fill_;
         known_neighbors_       = other.known_neighbors_;
         drawn_                 = other.drawn_;
+        loaded_terrain_        = other.loaded_terrain_;
         bared_stone_           = other.bared_stone_;
+        metadata_              = std::move(other.metadata_);
+        activity_revision_     = other.activity_revision_;
         other.world_           = nullptr;
         other.ent_             = invalid_entity;
         other.drawn_           = false;
@@ -185,6 +192,9 @@ auto chunk::get_voxel(
 
 auto chunk::refresh_fill() -> void {
     fill_ = ::vw::content::scan_fill(volume_->read_voxels());
+    if (fill_ == ::vw::content::model_fill::air) {
+        loaded_terrain_ = false;
+    }
 }
 
 auto chunk::set_voxel(
@@ -295,6 +305,15 @@ auto chunk::set_known_neighbors(
     uint8 mask
 ) -> void {
     known_neighbors_ = mask;
+}
+
+auto chunk::set_activity(
+    const cell_activity& value
+) -> void {
+    if (metadata_.activity != value) {
+        metadata_.activity = value;
+        ++activity_revision_;
+    }
 }
 
 }  // namespace vw::ecs

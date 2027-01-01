@@ -1,0 +1,77 @@
+export module vw.testbed:scenes.falling_cells;
+
+import std;
+import vw.core;
+import vw.world;
+import vw.gfx;
+import :app;
+import :args;
+import :camera;
+import :scene;
+
+export namespace vw::testbed {
+
+class falling_cells_scene final : public scene {
+public:
+    falling_cells_scene(testbed_app& stand, const arg_reader& args);
+
+    [[nodiscard]] auto name() const -> std::string_view override {
+        return "falling-cells";
+    }
+
+    [[nodiscard]] auto default_camera() const -> camera_hint override {
+        return framing_;
+    }
+
+    [[nodiscard]] auto is_ready() const -> bool override {
+        return started_ || failed_;
+    }
+
+    auto on_world_ready() -> void override;
+    auto tick(float32 delta_time) -> void override;
+    auto on_bench_sample() -> void override;
+    auto collect_report(gfx::report& out) const -> void override;
+    auto ui() -> void override;
+
+private:
+    static constexpr int32 width  = 40;
+    static constexpr int32 depth  = 25;
+    static constexpr int32 height = 60;
+    static constexpr uint32 cells = width * depth;
+
+    [[nodiscard]] auto fill_layer_(ecs::world_edit_transaction& edit, int32 y, voxel value) const
+        -> bool;
+    [[nodiscard]] auto lift_layer_() -> bool;
+    [[nodiscard]] auto count_layer_() const -> uint32;
+
+    camera_hint framing_{};
+    bool idle_        = false;
+    bool single_drop_ = false;
+    uint32 period_    = 0;
+    bool started_     = false;
+    bool failed_      = false;
+    int32 floor_      = 0;
+    int32 remaining_  = 0;
+    uint64 armed_at_  = 0;
+    uint64 next_lift_ = 0;
+    uint64 lifts_     = 0;
+    uint64 last_step_ = 0;
+    ecs::cell_simulation_stats previous_{};
+    uint64 moves_          = 0;
+    uint64 pages_          = 0;
+    uint64 jobs_           = 0;
+    uint64 samples_        = 0;
+    uint64 measured_moves_ = 0;
+    uint64 measured_pages_ = 0;
+    uint64 measured_jobs_  = 0;
+    uint64 motion_steps_   = 0;
+    uint64 smallest_step_  = 0;
+    uint64 largest_step_   = 0;
+    uint64 missed_steps_   = 0;
+    uint64 mesh_lag_       = 0;
+    uint64 light_lag_      = 0;
+    uint64 deferred_peak_  = 0;
+    uint64 loading_frames_ = 0;
+};
+
+}  // namespace vw::testbed

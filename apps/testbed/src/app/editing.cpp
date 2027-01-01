@@ -123,4 +123,17 @@ auto testbed_app::dig_pit_() -> void {
         done ? std::format("pit at {},{},{}", vx, *top, vz) : std::string{"the pit was refused"};
 }
 
+auto testbed_app::drop_layer_() -> void {
+    const vec3i at = grid().cell_of(camera().get_position()) + vec3i{0, 48, 0};
+    constexpr vec3i radius{3, 0, 3};
+    auto edit = grid().begin_edit();
+    if (!edit || edit->fill_voxels(at - radius, at + radius, falling_voxel, true) != 49U ||
+        !edit->commit()) {
+        storage_action_ = "could not place a full 7x7 layer";
+        return;
+    }
+    selection_.sample(falling_voxel);
+    storage_action_ = std::format("falling from {},{},{}", at.x, at.y, at.z);
+}
+
 }  // namespace vw::testbed

@@ -78,8 +78,12 @@ auto main(
     const testbed::arg_reader args{argc, argv};
 
     const auto wanted_scene = args.text("--scene").value_or("terrain");
-    const bool probe        = args.flag("--map-probe");
-    const bool lab          = wanted_scene == "terrain-lab";
+    if (wanted_scene == "falling-cells" && (args.text("--world") || args.flag("--no-generator"))) {
+        log::error("falling-cells requires a fresh in-memory world with generation enabled");
+        return 1;
+    }
+    const bool probe = args.flag("--map-probe");
+    const bool lab   = wanted_scene == "terrain-lab";
     game::world_options defaults;
     if (!lab) {
         defaults.settings.region_radius.reset();

@@ -1,5 +1,7 @@
 export module vw.world:grid.chunk;
+import :grid.cell_activity;
 import :grid.visibility;
+import :storage.chunk_metadata;
 
 import std;
 
@@ -8,6 +10,9 @@ import vw.world.content;
 import :ecs;
 
 export namespace vw::ecs {
+
+class world_grid_system;
+class checkpoint_writer;
 
 class chunk {
 public:
@@ -63,12 +68,25 @@ public:
 
     [[nodiscard]] auto get_entity() const -> entity;
     [[nodiscard]] auto is_drawn() const -> bool;
+    [[nodiscard]] auto has_loaded_terrain() const -> bool {
+        return loaded_terrain_;
+    }
     [[nodiscard]] auto is_solid() const -> bool;
     [[nodiscard]] auto get_fill() const -> ::vw::content::model_fill {
         return fill_;
     }
 
     [[nodiscard]] auto known_neighbors() const -> uint8;
+
+    [[nodiscard]] auto activity() const -> const cell_activity& {
+        return metadata_.activity;
+    }
+
+    [[nodiscard]] auto activity_revision() const -> uint64 {
+        return activity_revision_;
+    }
+
+    auto set_activity(const cell_activity& value) -> void;
 
     auto ensure_entity() -> bool;
 
@@ -86,6 +104,8 @@ public:
 
 private:
     friend class world_grid;
+    friend class world_grid_system;
+    friend class checkpoint_writer;
     friend struct world_edit_storage;
     chunk(
         world& w,
@@ -105,7 +125,10 @@ private:
     ::vw::content::model_fill fill_ = ::vw::content::model_fill::mixed;
     uint8 known_neighbors_          = 0;
     bool drawn_                     = false;
+    bool loaded_terrain_            = false;
     bool bared_stone_               = false;
+    chunk_metadata metadata_;
+    uint64 activity_revision_ = 0;
 };
 
 }  // namespace vw::ecs

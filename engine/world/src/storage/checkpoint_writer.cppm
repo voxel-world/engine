@@ -1,5 +1,6 @@
 export module vw.world:storage.checkpoint_writer;
 import :grid;
+import :storage.chunk_metadata;
 
 import std;
 
@@ -9,9 +10,10 @@ import vw.world.content;
 export namespace vw::ecs {
 
 struct chunk_signature {
-    uint64 voxels = 0;
-    uint64 cover  = 0;
-    uint64 extra  = 0;
+    uint64 voxels   = 0;
+    uint64 cover    = 0;
+    uint64 extra    = 0;
+    uint64 activity = 0;
 
     auto operator==(const chunk_signature&) const -> bool = default;
 };
@@ -68,6 +70,7 @@ private:
         ::vw::content::model_view voxels;
         ::vw::content::cover_layer cover;
         std::vector<::vw::content::fixture_record> fixtures;
+        chunk_metadata metadata;
     };
 
     struct column_order {

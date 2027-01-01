@@ -55,6 +55,14 @@ auto level_of(
 auto light_relight::note_span(
     vec3i low, vec3i high
 ) -> void {
+    if (!scans_.empty()) {
+        auto& last = scans_.back();
+        if (last.cursor == last.low && last.high.z + 1 == low.z && last.low.x == low.x &&
+            last.high.x == high.x && last.low.y == low.y && last.high.y == high.y) {
+            last.high.z = high.z;
+            return;
+        }
+    }
     scans_.push_back({.low = low, .high = high, .cursor = low});
 }
 
@@ -159,8 +167,8 @@ auto light_relight::brighten_(
         for (const vec3i side : sides) {
             const vec3i next = from + side;
             auto* place      = place_of_(find, next);
-            if (place == nullptr || place->field == nullptr ||
-                level_of(*place, next) >= carried || is_solid(*place, next)) {
+            if (place == nullptr || place->field == nullptr || level_of(*place, next) >= carried ||
+                is_solid(*place, next)) {
                 continue;
             }
             place->field->set(local_of(next), carried);

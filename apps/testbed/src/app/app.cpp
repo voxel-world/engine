@@ -455,6 +455,7 @@ auto testbed_app::tick_shot_() -> void {
 }
 
 auto testbed_app::on_bench_sample() -> void {
+    scene_->on_bench_sample();
     pipeline_.collect(renderer());
     if (streaming_.wanted()) {
         streaming_.record(renderer(), camera(), world_waiting());

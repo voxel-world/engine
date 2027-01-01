@@ -4,6 +4,8 @@ import :grid.visibility;
 import :grid.chunk;
 import :grid.chunk_storage;
 import :grid.cell;
+import :grid.world_edit_stream;
+import :simulation.cell_step;
 import :grid.placement;
 import :generation.tile_builder;
 
@@ -260,6 +262,14 @@ public:
     auto refresh_chunk(vec3i chunk_coord) -> void;
 
     [[nodiscard]] auto occupancy_serial() const -> uint64;
+    [[nodiscard]] auto edit_serial() const -> uint64 {
+        return edits_.serial();
+    }
+    [[nodiscard]] auto edits_since(
+        uint64 serial
+    ) const -> std::optional<std::span<const world_edit_batch>> {
+        return edits_.since(serial);
+    }
     [[nodiscard]] inline auto topology_revision() const -> uint64 {
         return topology_revision_;
     }
@@ -282,6 +292,12 @@ public:
 private:
     friend class world_edit_transaction;
     friend struct world_edit_storage;
+    friend class cell_simulation_system;
+    friend class world_grid_system;
+    friend class cell_schedule;
+    auto publish_edits_(world_edit_batch& batch) -> void;
+    auto note_fixture_edit_(const fixture_entry& entry, bool added) -> void;
+    auto restore_cells_(vec3i coord) -> void;
     auto begin_edit_(bool skip_absent) -> std::expected<world_edit_transaction, world_edit_error>;
     auto set_cover_(vec3i support, uint8 form) -> void;
     auto stage_cover_payload_(vec3i source_chunk, const ::vw::content::cover_layer& payload)
@@ -349,6 +365,9 @@ private:
     uint64 occupancy_first_serial_;
     uint64 topology_revision_ = 1;
     std::vector<occupancy_change> occupancy_log_;
+    world_edit_stream edits_;
+    cell_schedule cells_;
+    world_edit_batch* publishing_ = nullptr;
     std::unique_ptr<world_edit_storage> edit_storage_;
 };
 

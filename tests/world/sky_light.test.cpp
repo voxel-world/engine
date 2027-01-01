@@ -605,6 +605,86 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "a thousand columns falling through a chunk seam share a budgeted sky wave",
+    "[sky_light][world][grid][world_edit]"
+) {
+    task_executor jobs;
+    const testing::scratch_directory scratch{"sky-batch"};
+    lit_world live{rolling_store(scratch), rolling_ground(), jobs, 0};
+    auto& grid       = live.grid();
+    const auto left  = grid.tops_of({-1, 0});
+    const auto right = grid.tops_of({0, 0});
+    REQUIRE(left);
+    REQUIRE(right);
+    const int32 level = (std::max(left->high(), right->high()) + 4) >> 6;
+    live.look_from(level);
+    const int32 lid = (level + 1) * side;
+    auto place      = grid.begin_edit();
+    REQUIRE(place);
+    REQUIRE(place->fill_voxels({-20, lid, 20}, {19, lid, 44}, brick));
+    const auto placed = place->commit();
+    REQUIRE(placed);
+    REQUIRE(placed->voxels == 1000);
+    live.settle();
+    const uint64 built = live.light_stats().built;
+    const auto tops    = grid.tops_of({0, 0});
+    REQUIRE(tops);
+    REQUIRE(tops->at(0, 20) == lid);
+
+    auto edit = grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->fill_voxels({-20, lid, 20}, {19, lid, 44}, voxel{}));
+    REQUIRE(edit->fill_voxels({-20, lid - 1, 20}, {19, lid - 1, 44}, brick));
+    const auto committed = edit->commit();
+    REQUIRE(committed);
+    REQUIRE(committed->voxels == 2000);
+    live.settings().voxels_per_tick = 200;
+    REQUIRE(live.step(200) == 200);
+    CHECK_FALSE(live.light_settled());
+    CHECK(tops->at(0, 20) == lid);
+    for (const int32 x : {-1, 0}) {
+        const auto now = grid.tops_of({x, 0});
+        REQUIRE(now);
+        CHECK(now->at(x & 63, 20) == lid - 1);
+    }
+
+    live.settings().voxels_per_tick = 16384;
+    live.require_reference("fall", -3, std::max(4, level + 1));
+    CHECK(live.light_stats().built == built);
+    grid.set_voxel(vec3i{0, lid - 1, 20} * grid_units, color_ids::gray[4]);
+    CHECK(live.step(16384) == 0);
+    CHECK(live.light_settled());
+    CHECK(live.light_stats().built == built);
+}
+
+TEST_CASE(
+    "sky rebuilds lost edits when only the edit cursor has expired",
+    "[sky_light][world][grid][world_edit]"
+) {
+    task_executor jobs;
+    const testing::scratch_directory scratch{"sky-stale"};
+    lit_world live{rolling_store(scratch), rolling_ground(), jobs, 0};
+    auto& grid      = live.grid();
+    const auto tops = grid.tops_of({0, 0});
+    REQUIRE(tops);
+    const int32 lid = tops->at(20, 20) + 4;
+    live.look_from(lid >> 6);
+    const auto first     = grid.edit_serial();
+    const auto occupancy = grid.occupancy_serial();
+    const vec3i at       = vec3i{20, lid, 20} * grid_units;
+    grid.set_voxel(at, brick);
+    for (uint32 i = 0; i < 600 && grid.edits_since(first); ++i) {
+        grid.set_state(at, voxel_state{static_cast<uint8>(1 + (i & 1))});
+    }
+    REQUIRE_FALSE(grid.edits_since(first));
+    REQUIRE(grid.occupancy_changes_since(occupancy));
+    live.require_reference("expired cursor", -3, 4);
+    const auto now = grid.tops_of({0, 0});
+    REQUIRE(now);
+    CHECK(now->at(20, 20) == lid);
+}
+
+TEST_CASE(
     "edits made while chunks stream in still end at the reference light", "[sky_light][world][grid]"
 ) {
     task_executor jobs;
@@ -681,6 +761,10 @@ TEST_CASE(
     const auto far_wall = [&](bool solid) {
         const voxel put = solid ? brick : voxel{};
         REQUIRE(grid.fill_voxels({3, floor + 1, 3}, {12, floor + 6, 12}, put) > 0);
+        const vec3i at{0, level, 0};
+        const auto* placed = grid.find_chunk(at);
+        REQUIRE(placed);
+        REQUIRE(grid.place_chunk(at, placed->get_volume()) != nullptr);
     };
     REQUIRE(grid.fill_voxels({-10, floor + 1, -10}, {100, (level * side) + 63, 60}, voxel{}) > 0);
     static_cast<void>(grid.fill_voxels({-10, lid, -10}, {100, lid, 60}, brick));

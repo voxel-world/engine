@@ -285,7 +285,8 @@ auto read_fixtures(
 auto uniform_of(
     const chunk_source& source
 ) -> std::optional<uniform_chunk> {
-    if ((source.cover != nullptr && !source.cover->empty()) || !source.fixtures.empty()) {
+    if ((source.cover != nullptr && !source.cover->empty()) || !source.fixtures.empty() ||
+        !source.other_sections.empty()) {
         return std::nullopt;
     }
     std::optional<uniform_chunk> held;
@@ -313,6 +314,15 @@ auto uniform_of(
 
 }  // namespace
 
+auto decoded_chunk::source() const& -> chunk_source {
+    return {
+        .voxels         = voxels.read(),
+        .cover          = &cover,
+        .fixtures       = fixtures,
+        .other_sections = other_sections,
+    };
+}
+
 auto encode_chunk(
     const chunk_source& source
 ) -> std::expected<encoded_chunk, store_error> {
@@ -329,6 +339,17 @@ auto encode_chunk(
     }
     if (!source.fixtures.empty()) {
         put_fixtures(out, source.fixtures);
+    }
+    for (const auto& section : source.other_sections) {
+        const auto tag = static_cast<chunk_section>(section.tag);
+        if (tag == chunk_section::voxels || tag == chunk_section::cover ||
+            tag == chunk_section::fixtures ||
+            out.size() + 8 + section.bytes.size() > chunk_frame_limit) {
+            return std::unexpected(store_error::malformed);
+        }
+        const auto at = out.open_section(section.tag);
+        out.put_bytes(section.bytes);
+        out.close_section(at);
     }
     const auto plain = std::move(out).take();
     auto packed      = compress::compress_bytes(plain, source.compression_level);
@@ -409,6 +430,9 @@ auto decode_chunk(
                 break;
             }
             default:
+                result.other_sections.push_back(
+                    {.tag = tag, .bytes = {payload.begin(), payload.end()}}
+                );
                 break;
         }
     }
