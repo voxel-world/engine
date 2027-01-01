@@ -63,7 +63,7 @@ auto cell_instances::track_edits(
 auto cell_instances::update(
     const ecs::world& world,
     std::span<const ecs::entity> pending,
-    const combined_buffer_pool* pool,
+    std::span<const pending_cell_mesh> meshes,
     const occupancy_clipmap* occupancy
 ) -> void {
     shown_.clear();
@@ -71,12 +71,12 @@ auto cell_instances::update(
     const auto* grid      = world.system<ecs::world_grid_system>().grid();
     const auto& materials = world.catalog().materials;
     if (!grid || grid != grid_ ||
-        (placed_.empty() && tracks_.empty() && grid->moving_cells().empty())) {
+        (meshes.empty() && placed_.empty() && tracks_.empty() && grid->moving_cells().empty())) {
         return;
     }
     const auto units  = static_cast<float32>(grid->world_units_per_voxel());
     const auto center = [units](vec3i cell) { return (vec3f{cell} + vec3f{0.5F}) * units; };
-    const auto emit   = [&](track& held, vec3f position) {
+    const auto emit   = [&](track& held, vec3f position, bool open_sky = false) {
         const auto glow = std::min(materials.get(held.value.material).glow, glow_max);
         shown_.push_back({
               .place = {position.x, position.y, position.z, units},
@@ -85,7 +85,7 @@ auto cell_instances::update(
                  static_cast<float32>(glow) / static_cast<float32>(glow_max),
                  static_cast<float32>(held.value.material.value),
                  static_cast<float32>(shown_code(held.state))},
-              .previous = {held.previous.x, held.previous.y, held.previous.z, 0.0F},
+              .previous = {held.previous.x, held.previous.y, held.previous.z, open_sky ? 1.0F : 0.0F},
         });
         held.previous = position;
     };
@@ -98,8 +98,46 @@ auto cell_instances::update(
         if (!chunk || !std::binary_search(pending.begin(), pending.end(), chunk->get_entity())) {
             return false;
         }
-        return !pool || pool->shows_cell(chunk->get_entity(), cell) == departure;
+        const auto it = std::ranges::lower_bound(
+            meshes, chunk->get_entity(), std::less<>{}, &pending_cell_mesh::owner
+        );
+        const bool present = it != meshes.end() && it->owner == chunk->get_entity() &&
+            it->simulated->test(cell.x & 63, cell.y & 63, cell.z & 63);
+        return departure ? present && !it->separate : !present;
     };
+    for (const auto& mesh : meshes) {
+        if (!mesh.separate) {
+            continue;
+        }
+        const auto* grid_cell = world.try_get<ecs::world_grid_component>(mesh.owner);
+        const auto* transform = world.try_get<ecs::transform_component>(mesh.owner);
+        if (!grid_cell || !grid_cell->volume || !transform) {
+            continue;
+        }
+        const auto base = grid->cell_of(transform->get_position());
+        const auto view = grid_cell->volume->stationary_voxels();
+        for (int32 y = 0; y < ecs::chunk::size; ++y) {
+            for (int32 z = 0; z < ecs::chunk::size; ++z) {
+                for (uint64 row = mesh.simulated->row(y, z); row; row &= row - 1) {
+                    const vec3i local{std::countr_zero(row), y, z};
+                    const auto value = view.voxel_at(local);
+                    if (value.is_empty() || !materials.simulated()[value.material.value]) {
+                        continue;
+                    }
+                    const auto cell = base + local;
+                    const auto at   = center(cell);
+                    track held{
+                        .key      = {},
+                        .to       = cell,
+                        .value    = value,
+                        .state    = view.state_at(local),
+                        .previous = at
+                    };
+                    emit(held, at);
+                }
+            }
+        }
+    }
     std::erase_if(placed_, [&](vec3i cell) {
         const bool mesh_pending = waiting(cell, false);
         const bool rays_pending = occupancy && occupancy->awaiting_edit(cell);
@@ -126,6 +164,8 @@ auto cell_instances::update(
         return false;
     });
     const auto tick = world.tick_count();
+    vec2i column{};
+    ::vw::content::top_map_ptr tops;
     for (const auto& grain : grid->moving_cells()) {
         const vec2i key{static_cast<int32>(grain.id), static_cast<int32>(grain.id >> 32)};
         auto* slot = slots_.find(key);
@@ -151,7 +191,12 @@ auto cell_instances::update(
         const float32 alpha  = std::min(1.0F, age / static_cast<float32>(period));
         const vec3f from     = center(grain.move.from);
         const vec3f position = from + (center(held.to) - from) * alpha;
-        emit(held, position);
+        const vec2i here{held.to.x >> 6, held.to.z >> 6};
+        if (!tops || column != here) {
+            column = here;
+            tops   = grid->tops_of(column);
+        }
+        emit(held, position, tops && held.to.y > tops->at(held.to.x & 63, held.to.z & 63));
         centers_.push_back(position);
     }
     for (uint32 i = 0; i < tracks_.size();) {

@@ -8,12 +8,13 @@ struct RaySurface {
     vec3 normal;
     float viewDepth;
     uint rayFlags;
+    bool openSky;
 };
 
 RaySurface raySurfaceAt(ivec2 pixel) {
     float depth = texelFetch(depthMap, pixel, 0).r;
     if (depth <= 0.0) {
-        return RaySurface(false, vec3(0.0), vec3(0.0, 1.0, 0.0), RAY_SKY_DISTANCE, 0u);
+        return RaySurface(false, vec3(0.0), vec3(0.0, 1.0, 0.0), RAY_SKY_DISTANCE, 0u, false);
     }
 
     vec4 packed  = texelFetch(normalMap, pixel, 0);
@@ -21,7 +22,7 @@ RaySurface raySurfaceAt(ivec2 pixel) {
     vec3 world   = ubo.viewPos + (mat3(ubo.inverse_view) * eyeTo);
     vec3 normal  = decodeNormal(packed.xy);
     uint flags   = uint(round(packed.w * GBUFFER_RAY_STEPS));
-    return RaySurface(true, voxelsFromWorld(world), normal, -eyeTo.z, flags);
+    return RaySurface(true, voxelsFromWorld(world), normal, -eyeTo.z, flags, openSkyOf(packed.z));
 }
 
 float markedDepth(RaySurface surface) {

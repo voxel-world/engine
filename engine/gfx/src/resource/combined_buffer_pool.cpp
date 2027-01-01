@@ -95,6 +95,52 @@ auto combined_buffer_pool::release_volume_(
     info.volume_model.reset();
 }
 
+auto pending_cell_mesh::departing(
+    const ecs::world& world, entity owner
+) -> bool {
+    const auto* part = world.try_get<world_grid_component>(owner);
+    if (!part || !part->volume) {
+        return false;
+    }
+    if (part->volume->stationary_snapshot()) {
+        return true;
+    }
+    const auto* grid = world.system<world_grid_system>().grid();
+    if (!grid || grid->moving_cells().empty()) {
+        return false;
+    }
+    const auto base = grid->cell_of(world.get<transform_component>(owner).get_position());
+    return std::ranges::any_of(grid->moving_cells(), [&](const auto& grain) {
+        const auto local = grain.origin - base;
+        return local.x >= 0 && local.x < chunk::size && local.y >= 0 && local.y < chunk::size &&
+            local.z >= 0 && local.z < chunk::size;
+    });
+}
+
+auto pending_cell_mesh::before_upload(
+    const ecs::world& world, entity owner, std::span<const pending_cell_mesh> previous
+) -> std::optional<pending_cell_mesh> {
+    const auto* part = world.try_get<world_grid_component>(owner);
+    if (!part || !part->volume) {
+        return std::nullopt;
+    }
+    const auto it =
+        std::ranges::lower_bound(previous, owner, std::less<>{}, &pending_cell_mesh::owner);
+    if (it != previous.end() && it->owner == owner) {
+        return pending_cell_mesh{owner, it->simulated, true};
+    }
+    if (!departing(world, owner)) {
+        return std::nullopt;
+    }
+    auto mask = std::make_shared<vw::content::voxel_occupancy>();
+    if (!vw::content::build_rows_of(
+            part->volume->stationary_voxels(), *mask, world.catalog().materials.simulated()
+        )) {
+        return std::nullopt;
+    }
+    return pending_cell_mesh{owner, std::move(mask), true};
+}
+
 auto combined_buffer_pool::track(
     world_type& world
 ) -> void {
@@ -389,8 +435,9 @@ auto combined_buffer_pool::update_meshes_(
                     } else if (buffer_info.volume_model) {
                         fresh = model_volumes_->refresh(model_comp.handle);
                     }
-                    if (fresh != buffer_info.corners) {
-                        buffer_info.corners = fresh;
+                    if (fresh != buffer_info.corners || buffer_info.separate_cells) {
+                        buffer_info.separate_cells = false;
+                        buffer_info.corners        = fresh;
                         buffer->write_transform(
                             key_of(ent),
                             transform_matrix,
@@ -453,6 +500,17 @@ auto combined_buffer_pool::update_meshes_(
         return std::binary_search(settled_entities_.begin(), settled_entities_.end(), ent);
     });
     stats_.mesh_pending = static_cast<uint32>(mesh_pending_entities_.size());
+    separating_.clear();
+    for (const auto ent : mesh_pending_entities_) {
+        const auto* info = entity_buffer_infos_.get(ent);
+        if (!info || !info->simulated || info->separate_cells) {
+            continue;
+        }
+        if (pending_cell_mesh::departing(world, ent)) {
+            separating_.push_back(ent);
+        }
+    }
+    sorted_merge_range(transform_pending_entities_, separating_.begin(), separating_.end());
 
     evict_uploaded_(world, pool);
 }
@@ -784,13 +842,20 @@ auto combined_buffer_pool::update_transforms_(
             break;
         }
 
-        auto& info                        = *stored_info;
+        auto& info = *stored_info;
+        if (std::binary_search(separating_.begin(), separating_.end(), ent)) {
+            info.separate_cells = true;
+        }
         const vw::spatial::aabb tr_bounds = shown_bounds(world, ent);
         buffers_[info.buffer_index]->write_transform(
             key_of(ent),
             model_matrix(shown_matrix_of(world, ent), *shown),
             tr_bounds,
-            instance_shading{.corners = info.corners, .flash = flash_of(world, ent)}
+            instance_shading{
+                .corners        = info.corners,
+                .flash          = flash_of(world, ent),
+                .separate_cells = info.separate_cells
+            }
         );
         info.bounds = tr_bounds;
     }
@@ -798,6 +863,19 @@ auto combined_buffer_pool::update_transforms_(
     std::sort(merge_buffer_.begin(), merge_buffer_.end());
     transform_pending_entities_.swap(merge_buffer_);
     stats_.transform_pending = static_cast<uint32>(transform_pending_entities_.size());
+    cell_meshes_.swap(previous_cell_meshes_);
+    for (const auto ent : mesh_pending_entities_) {
+        const auto* info = entity_buffer_infos_.get(ent);
+        if (info && info->simulated) {
+            cell_meshes_.push_back({ent, info->simulated, info->separate_cells});
+        } else if (!info) {
+            if (auto initial =
+                    pending_cell_mesh::before_upload(world, ent, previous_cell_meshes_)) {
+                cell_meshes_.push_back(std::move(*initial));
+            }
+        }
+    }
+    previous_cell_meshes_.clear();
 }
 
 auto combined_buffer_pool::rewrite_swapped_(
@@ -814,7 +892,8 @@ auto combined_buffer_pool::rewrite_swapped_(
 
     instance_shading shading{.flash = flash_of(world, swapped)};
     if (const auto* info = entity_buffer_infos_.get(swapped)) {
-        shading.corners = info->corners;
+        shading.corners        = info->corners;
+        shading.separate_cells = info->separate_cells;
     }
 
     buffers_[buffer_index]->write_transform(

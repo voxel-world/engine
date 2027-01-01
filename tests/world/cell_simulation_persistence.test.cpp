@@ -314,6 +314,121 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "a wide fall relights the exposed surface without a long queue of column scans",
+    "[world][cells][sky]"
+) {
+    const auto store = testing::prepared_world(testing::prepared_terrain::shallow);
+    REQUIRE(store);
+    task_executor jobs;
+    world w;
+    const auto viewer = install(w, jobs, *store);
+    auto& host        = w.system<world_grid_system>();
+    auto& grid        = *host.grid();
+    constexpr vec3i low{20, level * chunk::size + 32, 20};
+    constexpr vec3i high  = low + vec3i{15, 0, 15};
+    constexpr vec3i floor = down * 20;
+    auto edit             = grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->fill_voxels(low + floor, high + floor, color_ids::gray[5], true) == 256);
+    REQUIRE(edit->fill_voxels(low, high, falling, true) == 256);
+    REQUIRE(edit->commit());
+    observe(w, viewer, level);
+    host.get_light_settings().voxels_per_tick = 1024;
+    advance_material(w);
+    REQUIRE(grid.moving_cells().size() == 256);
+    w.update(0.0F);
+    CHECK(host.get_stats().light_relit == 0);
+    observe(w, viewer, level);
+    const auto* sky = grid.sky_of({0, level, 0});
+    REQUIRE(sky);
+    CHECK(sky->level_at({28, 13, 28}) == content::light_field::max_level);
+    CHECK(sky->level_at({28, 31, 28}) == content::light_field::max_level);
+    CHECK(sky->level_at({28, 12, 28}) == 0);
+    REQUIRE(grid.tops_of({0, 0}));
+    CHECK(grid.tops_of({0, 0})->at(28, 28) == low.y + floor.y);
+}
+
+TEST_CASE(
+    "a layer crossing four chunks lands without accumulating sky scans", "[world][cells][sky]"
+) {
+    const auto store = testing::prepared_world(testing::prepared_terrain::shallow);
+    REQUIRE(store);
+    task_executor jobs;
+    world w;
+    const auto viewer      = install(w, jobs, *store);
+    auto& host             = w.system<world_grid_system>();
+    auto& grid             = *host.grid();
+    const auto& simulation = w.system<cell_simulation_system>();
+    constexpr int32 rest   = 16;
+    constexpr int32 drop   = 24;
+    constexpr vec3i low{-16, level * chunk::size + rest + drop, -16};
+    constexpr vec3i high    = low + vec3i{31, 0, 31};
+    constexpr vec3i floor   = down * (drop + 1);
+    constexpr uint32 grains = 32 * 32;
+    auto edit               = grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->fill_voxels(low + floor, high + floor, color_ids::gray[5], true) == grains);
+    REQUIRE(edit->fill_voxels(low, high, falling, true) == grains);
+    REQUIRE(edit->commit());
+    observe(w, viewer, level);
+
+    host.get_light_settings().voxels_per_tick = 1024;
+    const uint32 period = w.catalog().materials.get(falling.material).physics.period_ticks;
+    REQUIRE(period > 0);
+    const auto sleep_tick = (drop + 1) * period;
+    uint32 peak_backlog   = 0;
+    uint64 scans          = 0;
+    for (uint32 tick = 1; tick <= sleep_tick; ++tick) {
+        w.step();
+        INFO("tick " << tick);
+        const auto& lighting = host.get_stats();
+        peak_backlog         = std::max(peak_backlog, lighting.light_backlog);
+        scans += lighting.light_relit;
+        const auto steps = std::min<uint32>(tick / period, drop);
+        REQUIRE(simulation.stats().moves == uint64{grains} * steps);
+        REQUIRE(simulation.stats().deferred_pages == 0);
+        if (tick >= period && tick < sleep_tick) {
+            REQUIRE(grid.moving_cells().size() == grains);
+        }
+    }
+    CHECK(scans == 0);
+    constexpr uint32 chunks_with_neighbors = 4 * 4 * 3;
+    CHECK(peak_backlog <= chunks_with_neighbors);
+    CHECK(simulation.stats().ready_pages == 0);
+    CHECK(grid.moving_cells().empty());
+    observe(w, viewer, level);
+    REQUIRE(host.get_stats().light_backlog == 0);
+
+    for (int32 z = low.z; z <= high.z; ++z) {
+        for (int32 x = low.x; x <= high.x; ++x) {
+            INFO("column " << x << ", " << z);
+            const vec3i coord{x >> 6, level, z >> 6};
+            const vec3i at{x & 63, rest, z & 63};
+            const auto* held = grid.find_chunk(coord);
+            const auto* sky  = grid.sky_of(coord);
+            const auto tops  = grid.tops_of({coord.x, coord.z});
+            REQUIRE(held);
+            REQUIRE(sky);
+            REQUIRE(tops);
+            REQUIRE(held->activity().none());
+            const auto voxels = held->get_volume()->read_voxels();
+            REQUIRE(voxels.voxel_at(at) == falling);
+            REQUIRE(tops->at(at.x, at.z) == level * chunk::size + rest);
+            REQUIRE(sky->level_at(at) == 0);
+            REQUIRE(sky->level_at(at + down) == 0);
+            const auto depth = 1 + std::min({x - low.x, high.x - x, z - low.z, high.z - z});
+            const auto shade = std::max(0, content::light_field::max_level - depth * sky_falloff);
+            REQUIRE(sky->level_at(at + down * 2) == shade);
+            REQUIRE(std::ranges::all_of(std::views::iota(1, drop + 1), [&](int32 rise) {
+                const auto above = at - down * rise;
+                return voxels.voxel_at(above).is_empty() &&
+                    sky->level_at(above) == content::light_field::max_level;
+            }));
+        }
+    }
+}
+
+TEST_CASE(
     "replacing a moving grain with solid terrain raises the sky surface", "[world][cells][sky]"
 ) {
     const auto store = testing::prepared_world(testing::prepared_terrain::shallow);

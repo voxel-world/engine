@@ -9,11 +9,11 @@ import vw.gfx;
 
 using namespace vw;
 
-TEST_CASE(
-    "cell instances interpolate between ticks and hand off only on mesh upload", "[gfx][cells]"
-) {
-    task_executor executor{2};
-    ecs::world world;
+namespace {
+
+auto install(
+    ecs::world& world, task_executor& executor
+) -> ecs::world_grid& {
     auto& host = world.system<ecs::world_grid_system>();
     host.set_grid(std::make_unique<ecs::world_grid>(world, 2));
     host.set_generator(
@@ -35,6 +35,79 @@ TEST_CASE(
     world.update(0.0F);
     auto& grid = *host.grid();
     grid.register_column({0, 0}, {});
+    return grid;
+}
+
+}  // namespace
+
+TEST_CASE(
+    "cell instances cover cold meshes and grains leaving across a vertical seam", "[gfx][cells]"
+) {
+    task_executor executor{2};
+    ecs::world world;
+    auto& grid = install(world, executor);
+    auto edit  = grid.begin_edit();
+    REQUIRE(edit);
+    constexpr voxel grain{color_ids::amber[9], material_ids::debug_fall};
+    REQUIRE(edit->set_voxel({1, 64, 2}, grain));
+    REQUIRE(edit->set_voxel({7, 64, 2}, {color_ids::gray[5], material_ids::stone}));
+    REQUIRE(edit->set_voxel({7, 65, 2}, grain));
+    REQUIRE(edit->set_voxel({1, 62, 2}, {color_ids::gray[5], material_ids::stone}));
+    REQUIRE(edit->set_voxel({1, 65, 2}, {color_ids::gray[5], material_ids::stone}));
+    REQUIRE(edit->set_voxel({7, 8, 2}, grain));
+    REQUIRE(edit->set_voxel({7, 7, 2}, {color_ids::gray[5], material_ids::stone}));
+    REQUIRE(edit->commit());
+    const auto* top    = grid.find_chunk({0, 1, 0});
+    const auto* bottom = grid.find_chunk({});
+    REQUIRE(top);
+    REQUIRE(bottom);
+    const auto source      = top->get_entity();
+    const auto destination = bottom->get_entity();
+    CHECK_FALSE(gfx::pending_cell_mesh::departing(world, source));
+    const auto period = world.catalog().materials.get(grain.material).physics.period_ticks;
+    for (uint32 step = 0; step < period; ++step) {
+        world.step();
+    }
+    REQUIRE(grid.moving_cells().size() == 1);
+    REQUIRE_FALSE(top->get_volume()->stationary_snapshot());
+    REQUIRE(gfx::pending_cell_mesh::departing(world, source));
+    const auto upper = gfx::pending_cell_mesh::before_upload(world, source, {});
+    REQUIRE(upper);
+    CHECK(upper->simulated->test(7, 1, 2));
+    const auto first = gfx::pending_cell_mesh::before_upload(world, destination, {});
+    REQUIRE(first);
+    REQUIRE(first->simulated->test(7, 8, 2));
+    CHECK_FALSE(first->simulated->test(1, 63, 2));
+    gfx::cell_instances instances;
+    instances.track_edits(world);
+    instances.update(world, std::array{destination}, std::array{*first});
+    REQUIRE(instances.shown().size() == 2);
+    CHECK(instances.shown()[0].place == vec4f{15, 17, 5, 2});
+    CHECK(instances.shown()[1].place == vec4f{3, 129, 5, 2});
+    REQUIRE(instances.centers().size() == 1);
+    for (uint32 step = 0; step < period; ++step) {
+        world.step();
+    }
+    REQUIRE(grid.moving_cells().empty());
+    const auto retained =
+        gfx::pending_cell_mesh::before_upload(world, destination, std::array{*first});
+    REQUIRE(retained);
+    CHECK(retained->simulated == first->simulated);
+    instances.update(world, std::array{destination}, std::array{*retained});
+    REQUIRE(instances.shown().size() == 2);
+    CHECK(instances.shown()[0].place == vec4f{15, 17, 5, 2});
+    CHECK(instances.shown()[1].place == vec4f{3, 127, 5, 2});
+    instances.update(world, {});
+    CHECK(instances.shown().empty());
+}
+
+TEST_CASE(
+    "cell instances interpolate between ticks and hand off through pending terrain meshes",
+    "[gfx][cells]"
+) {
+    task_executor executor{2};
+    ecs::world world;
+    auto& grid = install(world, executor);
     gfx::cell_instances instances;
     instances.track_edits(world);
     auto edit = grid.begin_edit();
@@ -55,6 +128,10 @@ TEST_CASE(
     const auto* original = pool.get(version);
     REQUIRE(original);
     REQUIRE(original->simulated);
+    const auto mask = original->simulated;
+    std::array meshes{gfx::pending_cell_mesh{pending.front(), mask, false}};
+    CHECK(gfx::palette_material_of(world.catalog(), material_ids::debug_fall).y == 1.0F);
+    CHECK(gfx::palette_material_of(world.catalog(), material_ids::stone).y == 0.0F);
     CHECK(original->simulated->test(1, 3, 2));
     CHECK_FALSE(original->simulated->test(1, 0, 2));
     instances.update(world, {});
@@ -64,6 +141,7 @@ TEST_CASE(
     first_frame.track_edits(world);
     first_frame.update(world, pending);
     REQUIRE(first_frame.shown().size() == 1);
+    CHECK(first_frame.shown()[0].previous.w == 0.0F);
     REQUIRE(instances.shown().size() == 1);
     CHECK(instances.shown()[0].place == vec4f{3, 7, 5, 2});
     CHECK(instances.shown()[0].look.w == 37.0F);
@@ -71,6 +149,13 @@ TEST_CASE(
     CHECK(instances.shown().size() == 1);
     instances.update(world, {});
     CHECK(instances.shown().empty());
+    meshes[0].separate = true;
+    instances.update(world, pending, meshes);
+    REQUIRE(instances.shown().size() == 1);
+    CHECK(instances.shown()[0].place == vec4f{3, 7, 5, 2});
+    CHECK(instances.shown()[0].look.w == 37.0F);
+    CHECK(instances.centers().empty());
+    meshes[0].separate = false;
     for (int32 i = 0; i < 3; ++i) {
         world.step();
     }
@@ -82,18 +167,35 @@ TEST_CASE(
     const auto* terrain = pool.get(still);
     REQUIRE(terrain);
     CHECK_FALSE(terrain->simulated);
-    instances.update(world, pending);
+    CHECK(gfx::pending_cell_mesh::departing(world, pending.front()));
+    CHECK_FALSE(gfx::pending_cell_mesh::before_upload(world, pending.front(), {}));
+    instances.update(world, pending, meshes);
     CHECK(instances.shown().empty());
     REQUIRE(instances.centers().size() == 1);
     CHECK(instances.centers()[0] == vec3f{3, 7, 5});
-    instances.update(world, {});
+    meshes[0].separate = true;
+    instances.update(world, pending, meshes);
     REQUIRE(instances.shown().size() == 1);
     CHECK(instances.shown()[0].place == vec4f{3, 7, 5, 2});
     CHECK(instances.shown()[0].look.x == static_cast<float32>(color_ids::amber[9].value));
     CHECK(instances.shown()[0].look.z == static_cast<float32>(material_ids::debug_fall.value));
     CHECK(instances.shown()[0].look.w == 37.0F);
+    grid.set_tops({}, std::make_shared<content::top_map>(2));
+    instances.update(world, {});
+    REQUIRE(instances.shown().size() == 1);
+    CHECK(instances.shown()[0].previous.w == 0.0F);
+    grid.set_tops({}, std::make_shared<content::top_map>(1));
+    instances.update(world, {});
+    REQUIRE(instances.shown().size() == 1);
+    CHECK(instances.shown()[0].previous.w == 1.0F);
+    CHECK(instances.shown()[0].look.w == 37.0F);
+    grid.drop_tops({});
+    instances.update(world, {});
+    REQUIRE(instances.shown().size() == 1);
+    CHECK(instances.shown()[0].previous.w == 0.0F);
+    grid.set_tops({}, std::make_shared<content::top_map>(0));
     world.update(physics::step_clock::step_seconds * 0.5F);
-    instances.update(world, pending);
+    instances.update(world, pending, meshes);
     REQUIRE(instances.shown().size() == 1);
     REQUIRE(instances.centers().size() == 1);
     CHECK(instances.shown()[0].place.y == Catch::Approx(7.0F - 1.0F / 3.0F));
@@ -105,14 +207,17 @@ TEST_CASE(
     instances.update(world, {});
     REQUIRE(instances.shown().size() == 1);
     CHECK(instances.shown()[0].previous.y == Catch::Approx(7.0F - 1.0F / 3.0F));
+    CHECK(instances.shown()[0].previous.w == 1.0F);
     for (int32 i = 0; i < 3; ++i) {
         world.step();
     }
     REQUIRE(grid.moving_cells().empty());
+    CHECK_FALSE(gfx::pending_cell_mesh::departing(world, pending.front()));
     instances.update(world, pending);
     REQUIRE(instances.shown().size() == 1);
     CHECK(instances.shown()[0].place == vec4f{3, 3, 5, 2});
     CHECK(instances.centers().empty());
+    CHECK(instances.shown()[0].previous.w == 0.0F);
     instances.track_edits(world);
     auto clear = grid.begin_edit();
     REQUIRE(clear);

@@ -408,14 +408,18 @@ auto mesh_pool::generate_(
     mesh_generation_task& task, mesh_generation_storage& storage
 ) -> void {
     const mesh_source source{
-        .voxels = task.voxels, .boundary = task.boundary.get(), .materials = &catalog_->materials
+        .voxels    = task.voxels,
+        .boundary  = task.boundary.get(),
+        .materials = &catalog_->materials,
+        .terrain   = task.terrain
     };
 
     try {
         const auto started = std::chrono::steady_clock::now();
         mesh data          = greedy_mesh_generator::generate_mesh_data(storage, source, task.opts);
         const auto& simulated = catalog_->materials.simulated();
-        if (task.terrain && std::ranges::any_of(data.quads, [&](const quad& face) {
+        if (task.terrain && data.lod_step != 1 &&
+            std::ranges::any_of(data.quads, [&](const quad& face) {
                 return simulated[face.data0 >> quad::material_shift];
             })) {
             auto occupied = std::make_shared<vw::content::voxel_occupancy>();

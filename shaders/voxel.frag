@@ -22,6 +22,7 @@ const uint FLAT_ONLY     = 1u << 8u;
 const uint FACE_SHIFT    = 9u;
 const uint STATE_SHIFT   = 12u;
 const uint MATERIAL_SHIFT = 18u;
+const uint OPEN_SKY = 1u << 26u;
 
 float bitShare(uint bits, uint bit) {
     return (bits & bit) != 0u ? 1.0 : 0.0;
@@ -146,6 +147,7 @@ void main() {
     surface.flash     = fract(fragInstanceLight.x) * (256.0 / 255.0);
     surface.normal    = normal;
     surface.state     = (fragConvexMask >> STATE_SHIFT) & 63u;
+    surface.openSky   = (fragConvexMask & OPEN_SKY) != 0u;
     surface.rayFlags  = ((fragConvexMask & FLAT_ONLY) != 0u ? RAY_SWAYS : 0u) |
                        (abs(fragInstanceLight.z) > 0.5 ? RAY_OFF_GRID : 0u);
     surface.occlusion = pow(corners.x * corners.z, ubo.corner_shading.ao_curve);

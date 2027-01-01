@@ -41,6 +41,7 @@ const vec3 NORMALS[6] = vec3[6](
 const uint FACE_SHIFT = 9u;
 const uint STATE_SHIFT = 12u;
 const uint MATERIAL_SHIFT = 18u;
+const uint OPEN_SKY = 1u << 26u;
 
 const vec3 FACE_VERTS[6][4] = vec3[6][4](
     vec3[4](vec3(1, 0, 0), vec3(1, 0, 1), vec3(1, 1, 1), vec3(1, 1, 0)),
@@ -70,7 +71,8 @@ void main() {
     fragColor         = palette[uint(shown.look.x)].color.rgb;
     fragGlow          = shown.look.y;
     fragConvexMask    = (face << FACE_SHIFT) | (uint(shown.look.z) << MATERIAL_SHIFT) |
-                        (uint(shown.look.w) << STATE_SHIFT);
+                        (uint(shown.look.w) << STATE_SHIFT) |
+                        (face == 2u && shown.previous.w > 0.5 ? OPEN_SKY : 0u);
 
     fragClipNow    = ubo.proj * ubo.view * worldPos;
     fragClipBefore = ubo.previous_view_projection * worldBefore;

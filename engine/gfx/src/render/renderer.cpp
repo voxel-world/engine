@@ -763,7 +763,7 @@ auto renderer::render(
         cells_.update(
             world,
             combined_buffer_pool_->meshes_to_write(),
-            combined_buffer_pool_.get(),
+            combined_buffer_pool_->cell_meshes(),
             occupancy_.get()
         );
         model_rays_->update(model_volume_instances_, cells_.centers(), grid, eye, current_frame_);

@@ -136,13 +136,15 @@ void main() {
         palette[palette_idx].color.rgb, palette[uint(floor(flash))].color.rgb,
         fract(flash) * FLASH_FULL
     );
-    fragGlow  = materials[q.data0 >> 24].look.x;
+    vec4 material = materials[q.data0 >> 24].look;
+    fragGlow  = material.x;
 
     fragConvexMask = (sways ? FLAT_ONLY : 0u) | (normal_id << FACE_SHIFT) |
                      ((q.data1 >> 26) << STATE_SHIFT) | ((q.data0 >> 24) << MATERIAL_SHIFT);
 
     fragClipNow    = ubo.proj * ubo.view * worldPos;
     fragClipBefore = ubo.previous_view_projection * worldBefore;
-    gl_Position    = fragClipNow;
+    gl_Position    = normalMatrix[3].y > 0.5 && material.y > 0.5
+                         ? vec4(0.0, 0.0, -1.0, 1.0) : fragClipNow;
     gl_Position.xy += ubo.jitter.xy * gl_Position.w;
 }

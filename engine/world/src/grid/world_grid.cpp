@@ -40,7 +40,10 @@ auto world_grid::renew_seam_(
         return;
     }
     it->get_volume()->set_boundary_slice(
-        face, source->get_volume()->stationary_voxels(), world_->catalog().materials.swaying()
+        face,
+        source->get_volume()->stationary_voxels(),
+        world_->catalog().materials.swaying(),
+        world_->catalog().materials.simulated()
     );
     redraw_chunk_(chunk_coord);
 }
@@ -395,7 +398,10 @@ auto world_grid::refresh_chunk(
             continue;
         }
         vol.set_boundary_slice(
-            face, neighbor->get_volume()->stationary_voxels(), world_->catalog().materials.swaying()
+            face,
+            neighbor->get_volume()->stationary_voxels(),
+            world_->catalog().materials.swaying(),
+            world_->catalog().materials.simulated()
         );
         mask |= spatial::cube::face_mask(face);
     }
@@ -813,7 +819,8 @@ auto world_grid::bare_stone(
             volume->set_boundary_slice(
                 face,
                 beside->get_volume()->stationary_voxels(),
-                world_->catalog().materials.swaying()
+                world_->catalog().materials.swaying(),
+                world_->catalog().materials.simulated()
             );
             continue;
         }

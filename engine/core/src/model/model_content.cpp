@@ -895,40 +895,57 @@ auto voxel_content::collect_emitters(
 }
 
 auto build_rows_of(
-    model_view view, voxel_occupancy& out, const material_set& wanted
+    model_view view,
+    voxel_occupancy& out,
+    const material_set& wanted,
+    const material_set& extra,
+    std::shared_ptr<voxel_occupancy>* extra_out
 ) -> bool {
     const auto size      = view.size();
     const auto counts    = detail::voxel_page_of(view.size() + vec3i{voxel_page_size - 1});
     constexpr int32 ps   = voxel_page_size;
     constexpr int32 side = voxel_occupancy::side;
 
+    if (extra_out) {
+        extra_out->reset();
+    }
     out.clear();
     if (size.x != side || size.y != side || size.z != side ||
         !detail::model_view_access::has_materials(view)) {
         return false;
     }
 
+    const auto extra_rows = [&]() -> voxel_occupancy& {
+        if (!*extra_out) {
+            *extra_out = std::make_shared<voxel_occupancy>();
+        }
+        return **extra_out;
+    };
     bool any = false;
     for (int32 pz = 0; pz < counts.z; ++pz) {
         for (int32 py = 0; py < counts.y; ++py) {
             for (int32 px = 0; px < counts.x; ++px) {
                 const auto page      = view.page_at({px, py, pz});
                 const auto materials = page.materials;
-                if (materials.is_uniform() && !wanted.test(materials.uniform.value)) {
-                    continue;
-                }
-
-                const int32 x0 = px * ps;
-                const int32 y0 = py * ps;
-                const int32 z0 = pz * ps;
+                const int32 x0       = px * ps;
+                const int32 y0       = py * ps;
+                const int32 z0       = pz * ps;
 
                 if (materials.is_uniform()) {
-                    any = true;
-                    for (int32 ly = 0; ly < ps; ++ly) {
-                        for (int32 l = 0; l < ps; ++l) {
-                            out.set_row(y0 + ly, z0 + l, uint64{0xFF} << x0);
-                            out.set_zrow(y0 + ly, x0 + l, uint64{0xFF} << z0);
+                    const auto fill = [&](voxel_occupancy& target) {
+                        for (int32 ly = 0; ly < ps; ++ly) {
+                            for (int32 l = 0; l < ps; ++l) {
+                                target.set_row(y0 + ly, z0 + l, uint64{0xFF} << x0);
+                                target.set_zrow(y0 + ly, x0 + l, uint64{0xFF} << z0);
+                            }
                         }
+                    };
+                    if (wanted.test(materials.uniform.value)) {
+                        any = true;
+                        fill(out);
+                    }
+                    if (extra_out && extra.test(materials.uniform.value)) {
+                        fill(extra_rows());
                     }
                     continue;
                 }
@@ -936,14 +953,19 @@ auto build_rows_of(
                 std::array<material_id, voxel_page_volume> scratch;
                 const auto cells = materials.cells(scratch);
                 for (int32 ly = 0; ly < ps; ++ly) {
-                    uint64 rows = 0;
+                    uint64 rows       = 0;
+                    uint64 other_rows = 0;
                     for (int32 lz = 0; lz < ps; ++lz) {
-                        uint64 bits = 0;
+                        uint64 bits       = 0;
+                        uint64 other_bits = 0;
                         for (int32 lx = 0; lx < ps; ++lx) {
                             const material_id held =
                                 cells[static_cast<std::size_t>(voxel_page_local_index(lx, ly, lz))];
                             if (wanted.test(held.value)) {
                                 bits |= uint64{1} << lx;
+                            }
+                            if (extra_out && extra.test(held.value)) {
+                                other_bits |= uint64{1} << lx;
                             }
                         }
                         if (bits != 0) {
@@ -951,9 +973,16 @@ auto build_rows_of(
                             out.set_row(y0 + ly, z0 + lz, bits << x0);
                             rows |= bits << (lz * 8);
                         }
+                        if (other_bits != 0) {
+                            extra_rows().set_row(y0 + ly, z0 + lz, other_bits << x0);
+                            other_rows |= other_bits << (lz * 8);
+                        }
                     }
                     if (rows != 0) {
                         spread_columns(out, y0 + ly, x0, z0, rows);
+                    }
+                    if (other_rows != 0) {
+                        spread_columns(extra_rows(), y0 + ly, x0, z0, other_rows);
                     }
                 }
             }
@@ -973,14 +1002,26 @@ auto extract_face(
     spatial::cube::face face,
     face_occupancy& out,
     const material_set& wanted,
-    face_occupancy& wanted_out
+    face_occupancy& wanted_out,
+    const material_set& extra,
+    face_occupancy* extra_out
 ) -> bool {
     constexpr int32 side  = face_occupancy::side;
     constexpr int32 ps    = voxel_page_size;
     constexpr int32 pages = side / ps;
 
     wanted_out.clear();
-    if (!extract_face(view, face, out)) {
+    if (extra_out) {
+        extra_out->clear();
+    }
+    const auto fill = extra_out && view.size() == vec3i{side} ? scan_fill(view) : model_fill::mixed;
+    if (fill == model_fill::air) {
+        out.clear();
+        return true;
+    }
+    if (fill == model_fill::solid) {
+        out.rows.fill(~uint64{0});
+    } else if (!extract_face(view, face, out)) {
         return false;
     }
     if (!detail::model_view_access::has_materials(view)) {
@@ -1002,13 +1043,19 @@ auto extract_face(
                         wanted_out.rows[(pb * ps) + b] |= uint64{0xFF} << (pa * ps);
                     }
                 }
+                if (extra_out && extra.test(materials.uniform.value)) {
+                    for (int32 b = 0; b < ps; ++b) {
+                        extra_out->rows[(pb * ps) + b] |= uint64{0xFF} << (pa * ps);
+                    }
+                }
                 continue;
             }
 
             std::array<material_id, voxel_page_volume> scratch;
             const auto cells = materials.cells(scratch);
             for (int32 b = 0; b < ps; ++b) {
-                uint64 held_bits = 0;
+                uint64 held_bits  = 0;
+                uint64 extra_bits = 0;
                 for (int32 a = 0; a < ps; ++a) {
                     const auto cell = spatial::cube::lift_off_face_plane(face, vec2i{a, b}, ll);
                     const material_id held = cells[static_cast<std::size_t>(
@@ -1017,8 +1064,14 @@ auto extract_face(
                     if (wanted.test(held.value)) {
                         held_bits |= uint64{1} << a;
                     }
+                    if (extra_out && extra.test(held.value)) {
+                        extra_bits |= uint64{1} << a;
+                    }
                 }
                 wanted_out.rows[(pb * ps) + b] |= held_bits << (pa * ps);
+                if (extra_bits) {
+                    extra_out->rows[(pb * ps) + b] |= extra_bits << (pa * ps);
+                }
             }
         }
     }

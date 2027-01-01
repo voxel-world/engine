@@ -83,7 +83,8 @@ export namespace vw::gfx {
 
 struct instance_shading {
     instance_corners corners{};
-    float32 flash = 0.0f;
+    float32 flash       = 0.0f;
+    bool separate_cells = false;
 };
 
 struct instance_allocation {

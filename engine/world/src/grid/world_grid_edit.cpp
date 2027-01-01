@@ -1403,7 +1403,8 @@ struct world_edit_storage {
                         volume.set_boundary_slice(
                             face,
                             neighbor->get_volume()->stationary_voxels(),
-                            grid_->world_->catalog().materials.swaying()
+                            grid_->world_->catalog().materials.swaying(),
+                            grid_->world_->catalog().materials.simulated()
                         );
                     } else {
                         const auto kind =
@@ -1425,7 +1426,8 @@ struct world_edit_storage {
                     neighbor->get_volume()->set_boundary_slice(
                         opposite,
                         edit.target->get_volume()->stationary_voxels(),
-                        grid_->world_->catalog().materials.swaying()
+                        grid_->world_->catalog().materials.swaying(),
+                        grid_->world_->catalog().materials.simulated()
                     );
                     neighbor->set_known_neighbors(
                         neighbor->known_neighbors() | spatial::cube::face_mask(opposite)

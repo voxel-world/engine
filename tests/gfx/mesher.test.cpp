@@ -1229,6 +1229,133 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "terrain keeps the wall and ceiling behind falling grains", "[mesh][cells]"
+) {
+    model_fixture fixture{64};
+    constexpr voxel grain{color_ids::amber[9], material_ids::debug_fall};
+    REQUIRE(fixture.draft().set_voxel({8, 7, 11}, grain));
+    REQUIRE(fixture.draft().set_voxel({9, 7, 11}, grain));
+    REQUIRE(fixture.draft().set_voxel({7, 7, 11}, color_ids::gray[10]));
+    REQUIRE(fixture.draft().set_voxel({8, 8, 11}, color_ids::gray[10]));
+    REQUIRE(fixture.draft().set_voxel({8, 7, 12}, leaf_of(2)));
+    gfx::mesh_generation_storage storage;
+    auto source      = fixture.source();
+    source.terrain   = true;
+    const auto check = [](const gfx::mesh& mesh) {
+        CHECK(has_face(mesh, {7, 7, 11}, 0));
+        CHECK(has_face(mesh, {8, 7, 11}, 1));
+        CHECK(has_face(mesh, {8, 8, 11}, 3));
+        CHECK(has_face(mesh, {8, 7, 11}, 2));
+        CHECK(has_face(mesh, {8, 7, 11}, 4));
+        CHECK(has_face(mesh, {8, 7, 12}, 5));
+        CHECK_FALSE(has_face(mesh, {8, 7, 11}, 0));
+        CHECK_FALSE(has_face(mesh, {9, 7, 11}, 1));
+        for (const auto& face : mesh.quads) {
+            CHECK(unpack_sways(face) == (unpack_material(face) == material_ids::leaves));
+        }
+    };
+    const auto mesh = gfx::greedy_mesh_generator::generate_mesh_data(storage, source);
+    check(mesh);
+    check(gfx::simple_mesh_generator::generate_mesh_data(source));
+    check(gfx::strip_mesh_generator::generate_mesh_data(storage, source));
+    REQUIRE(mesh.simulated);
+    CHECK(mesh.simulated->test(8, 7, 11));
+    CHECK(mesh.simulated->test(9, 7, 11));
+    CHECK_FALSE(mesh.simulated->test(7, 7, 11));
+    CHECK_FALSE(mesh.simulated->test(8, 7, 12));
+    CHECK_FALSE(has_face(fixture.greedy(), {7, 7, 11}, 0));
+    CHECK_FALSE(has_face(
+        gfx::greedy_mesh_generator::generate_mesh_data(storage, source, {.lod_step = 2}),
+        {7, 7, 11},
+        0
+    ));
+    REQUIRE(fixture.draft().set_voxel({8, 7, 11}, {}));
+    REQUIRE(fixture.draft().set_voxel({9, 7, 11}, {}));
+    source.voxels      = fixture.draft().read();
+    const auto cleared = gfx::greedy_mesh_generator::generate_mesh_data(storage, source);
+    CHECK_FALSE(cleared.simulated);
+    CHECK(has_face(cleared, {7, 7, 11}, 0));
+    CHECK(has_face(cleared, {8, 8, 11}, 3));
+}
+
+TEST_CASE(
+    "terrain separates grain and stone on all six chunk seams", "[mesh][cells][boundary]"
+) {
+    constexpr voxel grain{color_ids::amber[9], material_ids::debug_fall};
+    constexpr voxel stone{color_ids::gray[10], material_ids::stone};
+    gfx::mesh_generation_storage storage;
+    for (const auto face : spatial::cube::faces) {
+        const auto opposite = spatial::cube::opposite(face);
+        const auto cell     = [&](spatial::cube::face side) {
+            return spatial::cube::lift_off_face_plane(
+                side, {13, 37}, spatial::cube::boundary_coordinate(side, 64)
+            );
+        };
+        const auto here  = cell(face);
+        const auto there = cell(opposite);
+        model_fixture left{64};
+        model_fixture right{64};
+        const auto visible = [&](voxel own, voxel beyond) {
+            left.draft().set_voxel(here, own).value();
+            right.draft().set_voxel(there, beyond).value();
+            left.chunk().set_boundary_slice(face, right.draft().read());
+            auto source       = left.source();
+            source.terrain    = true;
+            const auto result = gfx::greedy_mesh_generator::generate_mesh_data(storage, source);
+            return has_face(result, here, static_cast<int32>(face));
+        };
+        CHECK(visible(stone, grain));
+        CHECK(left.chunk().is_boundary_solid(face, here.x, here.y, here.z));
+        const auto revision = left.chunk().boundary_revision();
+        CHECK_FALSE(visible(grain, grain));
+        CHECK(left.chunk().boundary_revision() == revision);
+        CHECK(visible(grain, stone));
+        CHECK(left.chunk().boundary_revision() > revision);
+        CHECK_FALSE(visible(stone, stone));
+        CHECK(visible(stone, grain));
+        left.chunk().set_boundary_stone(face);
+        CHECK_FALSE(left.chunk().share_boundary()->simulated_faces[face]);
+        CHECK(visible(stone, grain));
+        left.chunk().set_boundary_air(face);
+        CHECK_FALSE(left.chunk().share_boundary()->simulated_faces[face]);
+    }
+}
+
+TEST_CASE(
+    "uniform grain pages retain their terrain seams only at full detail", "[mesh][cells][lod]"
+) {
+    model_fixture left{64};
+    model_fixture right{64};
+    constexpr voxel grain{color_ids::amber[9], material_ids::debug_fall};
+    REQUIRE(left.draft().fill(color_ids::gray[10]));
+    REQUIRE(right.draft().fill(grain));
+    left.chunk().set_boundary_slice(spatial::cube::face::pos_x, right.draft().read());
+    auto source    = left.source();
+    source.terrain = true;
+    gfx::mesh_generation_storage storage;
+    const auto stone = gfx::greedy_mesh_generator::generate_mesh_data(storage, source);
+    CHECK_FALSE(stone.simulated);
+    CHECK(stone.face_counts[0] == 1);
+    const auto coarse =
+        gfx::greedy_mesh_generator::generate_mesh_data(storage, source, {.lod_step = 2});
+    CHECK(coarse.face_counts[0] == 0);
+    source.voxels     = right.draft().read();
+    const auto grains = gfx::greedy_mesh_generator::generate_mesh_data(storage, source);
+    REQUIRE(grains.simulated);
+    CHECK(grains.simulated->test(63, 13, 37));
+    CHECK(grains.face_counts[0] == 0);
+    CHECK(grains.quads.size() == 5);
+    REQUIRE(right.draft().fill(leaf_of(1)));
+    constexpr auto seam = spatial::cube::face::pos_x;
+    left.chunk().set_boundary_slice(seam, right.draft().read());
+    const auto revision = left.chunk().boundary_revision();
+    left.chunk().set_boundary_stone(seam);
+    CHECK(left.chunk().boundary_revision() == revision + 1);
+    left.chunk().set_boundary_stone(seam);
+    CHECK(left.chunk().boundary_revision() == revision + 1);
+}
+
+TEST_CASE(
     "a leaf and the wood it touches both keep the face between them", "[mesh][sway]"
 ) {
     model_fixture fixture{64};

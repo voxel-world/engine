@@ -619,7 +619,12 @@ auto world_grid_system::fill_face_(
 ) -> bool {
     const auto at = chunk_coord + spatial::cube::normal_offset(face);
     if (auto neighbor = model_at_(layer, at); neighbor.valid()) {
-        vol.set_boundary_slice(face, neighbor, world_->catalog().materials.swaying());
+        vol.set_boundary_slice(
+            face,
+            neighbor,
+            world_->catalog().materials.swaying(),
+            world_->catalog().materials.simulated()
+        );
         return true;
     }
     if (layer.grid->chunk_kind(at) == world_chunk_kind::air) {
@@ -1623,6 +1628,21 @@ auto world_grid_system::follow_sky_edits_(
         low.y  = std::min(low.y, moved.low);
         high.y = std::max(high.y, moved.high);
     }
+    if (!whole && moved.any() && layer.light_builder &&
+        std::ranges::any_of(edits, &light_edit::moving)) {
+        uint32 probes = 0;
+        for (int32 z = low.z - base.z; z <= high.z - base.z; ++z) {
+            for (uint64 row = rows[static_cast<std::size_t>(z)]; row != 0; row &= row - 1) {
+                const int32 x   = std::countr_zero(row);
+                const auto span = layer.light_spans[static_cast<std::size_t>(z * chunk::size + x)];
+                probes += static_cast<uint32>(span.high - span.low + 1);
+            }
+            if (probes > light_settings_.voxels_per_tick) {
+                relight_(layer, low, high);
+                return;
+            }
+        }
+    }
     if (whole || !spread_edit_(layer, low, high, before_high)) {
         relight_(layer, low, high);
         return;
@@ -1674,7 +1694,8 @@ auto world_grid_system::follow_edits_(
                     {.coord = delta.coord,
                      .cells =
                          delta.motion_only ? std::span<const cell_delta>{} : batch.cells_of(delta),
-                     .whole = delta.settled}
+                     .whole  = delta.settled,
+                     .moving = !batch.moves.empty()}
                 );
                 if (delta.occupancy_serial > since && delta.occupancy_serial <= layer.light_since) {
                     projected[static_cast<std::size_t>(delta.occupancy_serial - since - 1)] = 1;

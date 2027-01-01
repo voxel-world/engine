@@ -33,8 +33,8 @@ public:
     auto update(
         const ecs::world& world,
         std::span<const ecs::entity> pending,
-        const combined_buffer_pool* pool   = nullptr,
-        const occupancy_clipmap* occupancy = nullptr
+        std::span<const pending_cell_mesh> meshes = {},
+        const occupancy_clipmap* occupancy        = nullptr
     ) -> void;
     [[nodiscard]] auto shown() const -> std::span<const particle_instance> {
         return shown_;

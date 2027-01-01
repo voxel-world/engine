@@ -641,14 +641,21 @@ auto build_bit_rows(model_view view, std::span<uint32> out) -> void;
 auto collect_emitters(
     model_view view, const material_levels& emission_of_material, std::vector<emitting_voxel>& out
 ) -> void;
-[[nodiscard]] auto build_rows_of(model_view view, voxel_occupancy& out, const material_set& wanted)
-    -> bool;
+[[nodiscard]] auto build_rows_of(
+    model_view view,
+    voxel_occupancy& out,
+    const material_set& wanted,
+    const material_set& extra                   = {},
+    std::shared_ptr<voxel_occupancy>* extra_out = nullptr
+) -> bool;
 [[nodiscard]] auto extract_face(
     model_view view,
     spatial::cube::face face,
     face_occupancy& out,
     const material_set& wanted,
-    face_occupancy& wanted_out
+    face_occupancy& wanted_out,
+    const material_set& extra = {},
+    face_occupancy* extra_out = nullptr
 ) -> bool;
 [[nodiscard]] inline auto build_x_rows(
     model_view view, voxel_occupancy& out

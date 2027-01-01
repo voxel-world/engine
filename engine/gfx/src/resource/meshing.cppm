@@ -137,7 +137,9 @@ struct mesh_source {
     const material_id* lod_materials              = nullptr;
     const uint8* lod_state_codes                  = nullptr;
 
-    const vw::content::voxel_occupancy* leaves = nullptr;
+    const vw::content::voxel_occupancy* leaves    = nullptr;
+    const vw::content::voxel_occupancy* simulated = nullptr;
+    bool terrain                                  = false;
 
     [[nodiscard]] auto has_boundary_slice(
         spatial::cube::face face

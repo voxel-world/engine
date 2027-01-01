@@ -11,6 +11,7 @@ export namespace vw::content {
 struct model_boundary {
     spatial::cube::per_face<face_occupancy> faces{};
     spatial::cube::per_face<face_occupancy> leaf_faces{};
+    spatial::cube::per_face<std::shared_ptr<const face_occupancy>> simulated_faces{};
 
     uint8 valid = 0;
 };
@@ -60,7 +61,8 @@ public:
     auto set_boundary_slice(
         spatial::cube::face face,
         model_view neighbor,
-        const material_set& swaying = default_voxel_catalog().materials.swaying()
+        const material_set& swaying   = default_voxel_catalog().materials.swaying(),
+        const material_set& simulated = default_voxel_catalog().materials.simulated()
     ) -> void;
     auto set_boundary_air(spatial::cube::face face) -> void;
     auto set_boundary_stone(spatial::cube::face face) -> void;

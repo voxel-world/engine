@@ -2,7 +2,7 @@
 
 - **C++:** `normal_matrix_of` в `resource/combined_buffer.cpp` — столбец 3
   нормальной матрицы (`normal[row, 3]`, float 12…15 в памяти) равен
-  `(flash, 0, packed_size, word_offset)`: адрес — из `instance_corners`
+  `(flash, separate_cells, packed_size, word_offset)`: адрес — из `instance_corners`
   (`resource/model_occupancy.cppm`), `flash` — `flash_component::packed()`
   (`vw.world`, `components/model_component.cppm`), номер цвета палитры в целой
   части и сила в 256-х долях в дробной. Собирает столбец `instance_shading`.
@@ -15,8 +15,10 @@
   альфу albedo G-buffer, а `lighting.comp` подмешивает albedo к итогу на эту долю.
 - **Менять вместе:** смысл `z` и `w` с обеих сторон и у травы; номер location в
   трёх шейдерах; упаковку `x` — в `flash_component::packed`, `voxel.vert` и
-  `voxel.frag` разом (`lighting.comp` получает уже долю). `y` свободен и нулевой: света инстанса больше нет, его
-  читает фрагмент из кеша. Нормаль берёт из матрицы только `mat3` — столбец 3 в
+  `voxel.frag` разом (`lighting.comp` получает уже долю). `y` равен единице, когда вместо
+  симулируемой части старого меша чанка рисуются инстансы клеток. В `voxel.vert`
+  такой флаг вместе с `materials[id].look.y` от `palette_material_of` выносит
+  соответствующие квады за плоскость отсечения. У остальных экземпляров `y` равен нулю. Нормаль берёт из матрицы только `mat3` — столбец 3 в
   неё не попадает.
 - **Сторож:** нет.
 - **Если разошлись:** углы модели читаются из чужого объёма (рябь по
