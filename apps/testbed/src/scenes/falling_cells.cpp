@@ -79,10 +79,23 @@ auto falling_cells_scene::on_world_ready() -> void {
         failed_ = true;
         return;
     }
-    floor_    = *highest + 4;
-    auto edit = grid.begin_edit();
+    floor_               = *highest + 4;
+    const bool suspended = single_drop_ && !idle_;
+    const int32 start    = floor_ + 1 + (suspended ? height : 0);
+    auto edit            = grid.begin_edit();
     if (!edit || !fill_layer_(*edit, floor_, color_ids::gray[5]) ||
-        !fill_layer_(*edit, floor_ + 1, falling_voxel) || !edit->commit()) {
+        !fill_layer_(*edit, start, falling_voxel)) {
+        failed_ = true;
+        return;
+    }
+    auto& enabled       = stand().world().system<ecs::cell_simulation_system>().settings().enabled;
+    const bool previous = enabled;
+    if (suspended) {
+        enabled = false;
+    }
+    const auto placed = edit->commit();
+    enabled           = previous;
+    if (!placed) {
         failed_ = true;
         return;
     }
@@ -156,7 +169,10 @@ auto falling_cells_scene::tick(
         expected_step_ = now + period_;
     }
     if (remaining_moves_ == 0 && now >= next_lift_ && (!single_drop_ || lifts_ == 0)) {
-        if (!lift_layer_()) {
+        if (single_drop_) {
+            const vec3i low{-width_ / 2, floor_ + 1 + height, -depth_ / 2};
+            stand().grid().wake_cells(low, low + vec3i{width_ - 1, 0, depth_ - 1});
+        } else if (!lift_layer_()) {
             failed_ = true;
             return;
         }
