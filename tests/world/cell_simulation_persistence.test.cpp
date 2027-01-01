@@ -31,22 +31,17 @@ auto observe(
     w.edit<transform_component>(viewer).set_position(
         vec3f{0.5F, static_cast<float32>(at) + 0.5F, 0.5F} * units
     );
-    auto& host        = w.system<world_grid_system>();
-    const auto stream = [&] {
+    auto& host       = w.system<world_grid_system>();
+    const auto ready = testing::wait_for_background_work([&] {
         w.update(0.0F);
-        if (host.status().tiles_pending != 0) {
-            host.generator()->wait_idle();
-        }
-    };
-    stream();
-    REQUIRE(
-        testing::wait_until(
-            [&] {
-                return host.status().near_ready && host.streaming_settled() && host.light_settled();
-            },
-            stream
-        )
+        return host.status().near_ready && host.streaming_settled() && host.light_settled();
+    });
+    INFO(
+        "near " << host.status().near_ready << " streaming " << host.streaming_settled()
+                << " light " << host.light_settled() << " reads " << host.get_stats().reads_pending
+                << " tiles " << host.status().tiles_pending
     );
+    REQUIRE(ready);
     REQUIRE(w.tick_count() == tick);
 }
 
@@ -188,9 +183,10 @@ TEST_CASE(
         check_grain(grid, start + down, true);
 
         w.modify(viewer).without<world_view_component>();
-        REQUIRE(
-            testing::wait_until([&] { return !grid.has_column({0, 0}); }, [&] { w.update(0.0F); })
-        );
+        REQUIRE(testing::wait_for_background_work([&] {
+            w.update(0.0F);
+            return !grid.has_column({0, 0});
+        }));
         REQUIRE_FALSE(grid.has_chunk({0, level, 0}));
         w.modify(viewer).with<world_view_component>(world_view_component{.shells = view});
         observe(w, viewer, level);
