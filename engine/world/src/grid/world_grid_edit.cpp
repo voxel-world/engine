@@ -126,11 +126,13 @@ struct world_edit_storage {
         std::optional<::vw::content::model_draft> draft;
         ::vw::content::model_owner owner;
         std::unique_ptr<chunk> prepared;
-        bool materialized = false;
-        bool geometry     = false;
-        bool state        = false;
-        uint8 boundaries  = 0;
-        uint32 delta      = no_edit;
+        bool materialized                              = false;
+        ::vw::content::model_revision previous_surface = 0;
+        bool motion_only                               = false;
+        bool geometry                                  = false;
+        bool state                                     = false;
+        uint8 boundaries                               = 0;
+        uint32 delta                                   = no_edit;
     };
 
     struct cell_edit {
@@ -1378,7 +1380,15 @@ struct world_edit_storage {
                 std::terminate();
             }
         }
-        for (const auto& edit : chunks_) {
+    }
+
+    auto publish_boundaries() -> void {
+        for (auto& edit : chunks_) {
+            if (edit.previous_surface != 0 &&
+                edit.target->get_volume()->stationary_revision() == edit.previous_surface) {
+                edit.motion_only = true;
+                continue;
+            }
             if (!edit.geometry) {
                 continue;
             }
@@ -1392,7 +1402,7 @@ struct world_edit_storage {
                     if (neighbor != nullptr) {
                         volume.set_boundary_slice(
                             face,
-                            neighbor->get_volume()->read_voxels(),
+                            neighbor->get_volume()->stationary_voxels(),
                             grid_->world_->catalog().materials.swaying()
                         );
                     } else {
@@ -1414,7 +1424,7 @@ struct world_edit_storage {
                     const auto opposite = spatial::cube::opposite(face);
                     neighbor->get_volume()->set_boundary_slice(
                         opposite,
-                        edit.target->get_volume()->read_voxels(),
+                        edit.target->get_volume()->stationary_voxels(),
                         grid_->world_->catalog().materials.swaying()
                     );
                     neighbor->set_known_neighbors(
@@ -1673,7 +1683,10 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
         return std::unexpected(error);
     }
     storage.publish_new_chunks();
-    for (const auto& edit : storage.chunks_) {
+    for (auto& edit : storage.chunks_) {
+        if (edit.geometry || edit.state) {
+            edit.previous_surface = edit.target->get_volume()->stationary_revision();
+        }
         if (edit.geometry) {
             edit.target->refresh_fill();
         }
@@ -1704,9 +1717,13 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
         delta.occupancy_serial = grid_->occupancy_serial();
     }
     grid_->publish_edits_(storage.batch_);
+    storage.publish_boundaries();
     storage.notify_fixture_transforms();
     storage.notify_new_chunks();
     for (const auto& edit : storage.chunks_) {
+        if (edit.motion_only) {
+            continue;
+        }
         const bool surface = !edit.materialized ||
             edit.target->get_fill() == ::vw::content::model_fill::mixed ||
             (edit.target->get_fill() == ::vw::content::model_fill::solid &&

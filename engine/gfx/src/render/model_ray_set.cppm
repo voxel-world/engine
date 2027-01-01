@@ -87,6 +87,7 @@ inline constexpr uint32 model_ray_skip_end      = 0xFFFFFFU;
 
 [[nodiscard]] auto pack_model_volume(vec3i size, uint32 word_offset) -> vec4<uint32>;
 [[nodiscard]] auto model_volume_size(const vec4<uint32>& volume) -> vec3i;
+[[nodiscard]] auto cell_ray_entry(vec3f center, vec4f grid) -> model_ray_entry;
 [[nodiscard]] auto model_ray_entry_of(const model_volume_instance& source, vec4f grid)
     -> std::optional<model_ray_entry>;
 auto build_model_ray_scene(std::span<const model_ray_entry> entries, model_ray_scene& out)
@@ -140,8 +141,13 @@ public:
     model_ray_set(model_ray_set&&)                         = delete;
     auto operator=(model_ray_set&&) -> model_ray_set&      = delete;
 
-    auto update(std::span<const model_volume_instance> sources, vec4f grid, vec3f eye, uint32 frame)
-        -> void;
+    auto update(
+        std::span<const model_volume_instance> sources,
+        std::span<const vec3f> cells,
+        vec4f grid,
+        vec3f eye,
+        uint32 frame
+    ) -> void;
     auto update_lights(std::span<const model_ray_light> lights, uint32 frame) -> void;
 
     [[nodiscard]] auto get_layout() const -> vk::DescriptorSetLayout {

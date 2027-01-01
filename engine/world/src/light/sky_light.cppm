@@ -13,6 +13,7 @@ inline constexpr uint8 sky_falloff = light_level_step;
 struct sky_light_source {
     ::vw::content::model_view voxels{};
     bool solid = false;
+    std::shared_ptr<const ::vw::content::model_draft> stationary{};
 };
 
 // см. docs/architecture/world.md#свет-мира
@@ -27,9 +28,7 @@ struct sky_light_input {
     [[nodiscard]] static constexpr auto chunk_index(
         vec3i step
     ) -> std::size_t {
-        return static_cast<std::size_t>(
-            ((step.y + 1) * 9) + ((step.z + 1) * 3) + step.x + 1
-        );
+        return static_cast<std::size_t>(((step.y + 1) * 9) + ((step.z + 1) * 3) + step.x + 1);
     }
 
     [[nodiscard]] static constexpr auto column_index(
@@ -50,9 +49,8 @@ struct sky_light_scratch {
 [[nodiscard]] auto open_tops() -> const ::vw::content::top_map_ptr&;
 [[nodiscard]] auto shut_tops() -> const ::vw::content::top_map_ptr&;
 
-[[nodiscard]] auto uniform_sky(
-    std::span<const ::vw::content::top_map_ptr, 9> tops, int32 chunk_y
-) -> std::optional<uint8>;
+[[nodiscard]] auto uniform_sky(std::span<const ::vw::content::top_map_ptr, 9> tops, int32 chunk_y)
+    -> std::optional<uint8>;
 
 [[nodiscard]] auto build_sky_light(const sky_light_input& input, sky_light_scratch& scratch)
     -> ::vw::content::light_field;

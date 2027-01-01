@@ -311,9 +311,19 @@ auto chunk::set_activity(
     const cell_activity& value
 ) -> void {
     if (metadata_.activity != value) {
-        metadata_.activity = value;
+        metadata_.set_activity(value);
         ++activity_revision_;
     }
+}
+
+auto chunk::set_active_cells(
+    std::size_t page, const cell_activity& cells
+) -> bool {
+    if (!metadata_.set_active_cells(page, cells)) {
+        return false;
+    }
+    ++activity_revision_;
+    return true;
 }
 
 }  // namespace vw::ecs

@@ -169,6 +169,7 @@ target_sources(vw_world
         src/grid/chunk.cpp
         src/grid/world_grid.cpp
         src/grid/world_grid_edit.cpp
+        src/grid/world_grid_motion.cpp
         src/grid/world_edit_stream.cpp
         src/simulation/cell_step.cpp
         src/storage/chunk_metadata.cpp

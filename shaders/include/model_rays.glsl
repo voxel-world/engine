@@ -51,8 +51,8 @@ float traceModelVolume(ModelRay model, vec3 origin, vec3 direction, float reach)
     vec3 inv = modelRayInverse(d);
 
     float t = modelRayBox(vec3(0.0), vec3(size), o, inv, reach);
-    if (t < 0.0) {
-        return -1.0;
+    if (t < 0.0 || model.volume.w == 1u) {
+        return t;
     }
 
     ivec3 cell  = clamp(ivec3(floor(o + (d * t))), ivec3(0), size - 1);

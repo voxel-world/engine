@@ -82,6 +82,13 @@ auto main(
         log::error("falling-cells requires a fresh in-memory world with generation enabled");
         return 1;
     }
+    if (wanted_scene == "falling-cells" && args.text("--cells")) {
+        const auto count = args.count("--cells", 0);
+        if ((count != 1000 && count != 10000) || (args.flag("--large") && count != 10000)) {
+            log::error("falling-cells supports --cells=1000 or --cells=10000 (--large)");
+            return 1;
+        }
+    }
     const bool probe = args.flag("--map-probe");
     const bool lab   = wanted_scene == "terrain-lab";
     game::world_options defaults;

@@ -70,6 +70,9 @@ struct cell_page {
 class cell_schedule {
 public:
     auto publish(world_grid& grid, world_edit_batch& batch) -> void;
+    auto wake_box(world_grid& grid, vec3i low, vec3i high, world_edit_batch& batch) -> void;
+    auto wake_sphere(world_grid& grid, vec3f center, float32 radius, world_edit_batch& batch)
+        -> void;
     auto restore(world_grid& grid, vec3i coord, world_edit_batch& batch) -> void;
     auto forget(vec3i coord) -> void;
     auto residency_changed() -> void {
@@ -90,8 +93,16 @@ private:
     auto update_deadline_(vec3i page, std::optional<uint64> before, std::optional<uint64> after)
         -> void;
     auto clear_if_empty_() -> void;
-    auto activate_(world_grid& grid, vec3i cell, voxel value, world_edit_batch& batch) -> void;
-    auto cancel_(world_grid& grid, vec3i cell, world_edit_batch& batch) -> void;
+    auto activate_(
+        world_grid& grid,
+        vec3i cell,
+        voxel value,
+        const world_edit_batch& batch,
+        bool continuing = false
+    ) -> void;
+    auto cancel_(vec3i cell) -> void;
+    auto note_activity_(vec3i page) -> void;
+    auto flush_activity_(world_grid& grid, world_edit_batch& batch) -> void;
     auto schedule_(vec3i page, uint64 tick, const cell_activity& cells) -> void;
     auto finish_(world_grid& grid, world_edit_batch& batch) -> void;
     auto retry_() -> void;
@@ -113,8 +124,10 @@ private:
     std::vector<cell_step_job> jobs_;
     std::vector<::vw::content::model_snapshot> snapshots_;
     std::vector<cell_move> moves_;
+    std::vector<vec3i> touched_pages_;
     std::size_t count_       = 0;
     bool completing_         = false;
+    bool restoring_          = false;
     std::size_t checks_left_ = 0;
 };
 }  // namespace vw::ecs

@@ -40,7 +40,7 @@ auto world_grid::renew_seam_(
         return;
     }
     it->get_volume()->set_boundary_slice(
-        face, source->get_volume()->read_voxels(), world_->catalog().materials.swaying()
+        face, source->get_volume()->stationary_voxels(), world_->catalog().materials.swaying()
     );
     redraw_chunk_(chunk_coord);
 }
@@ -395,7 +395,7 @@ auto world_grid::refresh_chunk(
             continue;
         }
         vol.set_boundary_slice(
-            face, neighbor->get_volume()->read_voxels(), world_->catalog().materials.swaying()
+            face, neighbor->get_volume()->stationary_voxels(), world_->catalog().materials.swaying()
         );
         mask |= spatial::cube::face_mask(face);
     }
@@ -811,7 +811,9 @@ auto world_grid::bare_stone(
         const vec3i at = chunk_coord + spatial::cube::normal_offset(face);
         if (const chunk* beside = find_chunk(at)) {
             volume->set_boundary_slice(
-                face, beside->get_volume()->read_voxels(), world_->catalog().materials.swaying()
+                face,
+                beside->get_volume()->stationary_voxels(),
+                world_->catalog().materials.swaying()
             );
             continue;
         }
@@ -918,6 +920,7 @@ auto world_grid::unload_chunk(
     if (auto* known = known_columns_.find(column); known != nullptr && !untouched) {
         known->set_data(chunk_coord.y);
     }
+    forget_motion_(chunk_coord);
     auto retired = chunks_.take(chunk_coord);
     if (retired->activity().any()) {
         cells_.forget(chunk_coord);

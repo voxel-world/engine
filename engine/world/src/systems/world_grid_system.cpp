@@ -603,7 +603,7 @@ auto world_grid_system::model_at_(
     const chunk_layer& layer, vec3i chunk_coord
 ) const -> ::vw::content::model_view {
     if (const auto* placed = layer.grid->find_chunk(chunk_coord)) {
-        return placed->get_volume()->read_voxels();
+        return placed->get_volume()->stationary_voxels();
     }
     const auto it = layer.staged.find(chunk_coord);
     return it != layer.staged.end() ?
@@ -765,7 +765,14 @@ auto world_grid_system::unload_chunk_(
         saver_->flush_chunk(*layer.grid, coord);
     }
     drop_fixtures_(coord);
+    std::optional<int32> shadow_floor;
     if (const auto* placed = layer.grid->find_chunk(coord)) {
+        const vec2i column{coord.x, coord.z};
+        if (placed->get_volume()->stationary_snapshot() && layer.planner.keeps_column(column)) {
+            if (const auto tops = layer.grid->tops_of(column)) {
+                shadow_floor = tops->low();
+            }
+        }
         layer.retired_volumes.push_back(placed->get_volume());
     }
     if (auto retired = layer.grid->unload_chunk(coord)) {
@@ -774,6 +781,13 @@ auto world_grid_system::unload_chunk_(
             world_->edit<model_component>(owner).visible = false;
         }
         layer.retired_chunks.push_back(std::move(retired));
+        if (shadow_floor) {
+            const auto corner = coord * chunk::size;
+            const auto high   = corner + vec3i{chunk::size - 1};
+            if (*shadow_floor < high.y) {
+                relight_(layer, {corner.x, *shadow_floor, corner.z}, high);
+            }
+        }
     }
     layer.light_blind.erase(coord);
 }
@@ -1239,6 +1253,11 @@ auto world_grid_system::build_light_(
                         blind = blind || kind == world_chunk_kind::unknown;
                         continue;
                     }
+                    if (volume->stationary_snapshot()) {
+                        source.stationary = volume->stationary_snapshot();
+                        source.voxels     = source.stationary->read();
+                        continue;
+                    }
                     auto snapshot = volume->retained_voxels().valid() ?
                         volume->retained_voxels().retain() :
                         volume->voxel_resource().snapshot();
@@ -1441,7 +1460,7 @@ auto world_grid_system::run_relight_(
         if (volume == nullptr || !volume->is_lit() || !place.tops) {
             return std::nullopt;
         }
-        place.voxels = volume->read_voxels();
+        place.voxels = volume->stationary_voxels();
         place.field  = volume->light();
         return place;
     };
@@ -1651,7 +1670,12 @@ auto world_grid_system::follow_edits_(
         projected.assign(changes->size(), 0);
         for (const auto& batch : *edits) {
             for (const auto& delta : batch.chunks) {
-                pending.push_back({.coord = delta.coord, .cells = batch.cells_of(delta)});
+                pending.push_back(
+                    {.coord = delta.coord,
+                     .cells =
+                         delta.motion_only ? std::span<const cell_delta>{} : batch.cells_of(delta),
+                     .whole = delta.settled}
+                );
                 if (delta.occupancy_serial > since && delta.occupancy_serial <= layer.light_since) {
                     projected[static_cast<std::size_t>(delta.occupancy_serial - since - 1)] = 1;
                 }

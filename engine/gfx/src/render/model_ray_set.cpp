@@ -212,6 +212,19 @@ auto model_volume_size(
     };
 }
 
+auto cell_ray_entry(
+    vec3f center, vec4f grid
+) -> model_ray_entry {
+    const vec3f low = (center - vec3f{grid.x, grid.y, grid.z}) * grid.w - vec3f{0.5F};
+    auto volume     = pack_model_volume({1, 1, 1}, 0);
+    volume.w        = 1;
+    return {
+        .ray  = {.to_model = math::translation_matrix(-low), .volume = volume},
+        .low  = low,
+        .high = low + vec3f{1.0F}
+    };
+}
+
 auto model_ray_entry_of(
     const model_volume_instance& source, vec4f grid
 ) -> std::optional<model_ray_entry> {
@@ -384,8 +397,8 @@ auto trace_model_volume(
         inv,
         reach
     );
-    if (!entered) {
-        return std::nullopt;
+    if (!entered || model.volume.w == 1) {
+        return entered;
     }
 
     float32 t       = *entered;
@@ -622,7 +635,11 @@ auto model_ray_set::write_set_(
 }
 
 auto model_ray_set::update(
-    std::span<const model_volume_instance> sources, vec4f grid, vec3f eye, uint32 frame
+    std::span<const model_volume_instance> sources,
+    std::span<const vec3f> cells,
+    vec4f grid,
+    vec3f eye,
+    uint32 frame
 ) -> void {
     entries_.clear();
     const vec3f low  = eye - vec3f{reach_voxels};
@@ -637,6 +654,14 @@ auto model_ray_set::update(
             entry->low.z > high.z;
         if (!apart) {
             entries_.push_back(*entry);
+        }
+    }
+
+    for (const auto& cell : cells) {
+        const auto entry = cell_ray_entry(cell, grid);
+        if (entry.high.x >= low.x && entry.low.x <= high.x && entry.high.y >= low.y &&
+            entry.low.y <= high.y && entry.high.z >= low.z && entry.low.z <= high.z) {
+            entries_.push_back(entry);
         }
     }
 

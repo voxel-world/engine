@@ -8,8 +8,12 @@ namespace {
 auto entry_count(
     const world_edit_batch& batch
 ) -> std::size_t {
-    return batch.cells.size() + batch.moves.size() + batch.cover.size() + batch.fixtures.size() +
-        batch.chunks.size();
+    auto entries = batch.cells.size() + batch.moves.size() + batch.cover.size() +
+        batch.fixtures.size() + batch.chunks.size();
+    for (const auto& chunk : batch.chunks) {
+        entries += chunk.active_cells.size();
+    }
+    return entries;
 }
 }  // namespace
 

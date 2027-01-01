@@ -26,6 +26,7 @@ struct entity_buffer_info {
     vw::spatial::aabb bounds{};
     instance_corners corners{};
     std::optional<::vw::content::model_id> volume_model;
+    std::shared_ptr<const vw::content::voxel_occupancy> simulated{};
 };
 
 struct buffer_pool_timing_stats {
@@ -109,6 +110,13 @@ public:
         entity ent
     ) const -> bool {
         return entity_buffer_infos_.has(ent);
+    }
+
+    [[nodiscard]] auto shows_cell(
+        entity ent, vec3i at
+    ) const -> bool {
+        const auto* info = entity_buffer_infos_.get(ent);
+        return info && info->simulated && info->simulated->test(at.x & 63, at.y & 63, at.z & 63);
     }
 
     [[nodiscard]] auto meshes_to_write() const -> std::span<const entity> {

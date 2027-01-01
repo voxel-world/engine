@@ -59,6 +59,7 @@ public:
     auto set_span(occupancy_span span) -> void;
     auto update(ecs::world& world, const vec3f& eye, uint32 frame) -> void;
     auto record_uploads(vk::CommandBuffer cmd, uint32 frame) -> void;
+    [[nodiscard]] auto awaiting_edit(vec3i at) const -> bool;
 
     [[nodiscard]] auto get_descriptor_set_layout() const -> vk::DescriptorSetLayout {
         return set_layout_;
@@ -174,7 +175,9 @@ private:
 
     const ecs::world_grid* grid_ = nullptr;
     uint64 seen_serial_          = 0;
-    float32 units_per_voxel_     = 1.0F;
+    uint64 seen_edit_            = 0;
+    std::vector<uint8> motion_only_;
+    float32 units_per_voxel_ = 1.0F;
     vec3i centre_chunk_{};
     vec3i centre_voxel_{};
 

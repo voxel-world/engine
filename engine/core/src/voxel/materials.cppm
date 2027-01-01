@@ -131,7 +131,7 @@ inline constexpr std::array default_material_defs = {
         .id           = material_ids::debug_fall.value,
         .name         = "debug_fall",
         .kind         = physical_class::granular,
-        .period_ticks = 12,
+        .period_ticks = 3,
         .rule         = cell_rule::fall_down
     },
 };

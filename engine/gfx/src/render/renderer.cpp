@@ -614,7 +614,7 @@ auto renderer::sync_meshes_(
             drop_pending(at);
             continue;
         }
-        const mesh_version version{held->handle.id(), view.revision()};
+        const auto version = mesh_version::of(world, ent, held->handle);
         if (const auto* grid = registry.try_get<world_grid_component>(ent);
             grid != nullptr && grid->volume != nullptr) {
             mesh_pool_.invalidate_boundary(version, grid->volume->boundary_revision());
@@ -637,8 +637,8 @@ auto renderer::sync_meshes_(
         if (!view.valid()) {
             continue;
         }
-        const mesh_version version{held->handle.id(), view.revision()};
-        const int32 step = entity_lod_step(world, ent, view);
+        const auto version = mesh_version::of(world, ent, held->handle);
+        const int32 step   = entity_lod_step(world, ent, view);
         if (!mesh_pool_.has(version, step) && !mesh_pool_.is_pending(version, step)) {
             changed_model_entities_.push_back(ent);
         }
@@ -662,10 +662,10 @@ auto renderer::sync_meshes_(
         const auto view  = held && held->visible ? held->read() : ::vw::content::model_view{};
         if (!view.valid())
             continue;
-        const auto& comp = *held;
-        const mesh_version identity{comp.handle.id(), view.revision()};
-        const int32 step = entity_lod_step(world, ent, view);
-        const auto* grid = registry.try_get<world_grid_component>(ent);
+        const auto& comp    = *held;
+        const auto identity = mesh_version::of(world, ent, comp.handle);
+        const int32 step    = entity_lod_step(world, ent, view);
+        const auto* grid    = registry.try_get<world_grid_component>(ent);
         if (grid != nullptr && grid->volume != nullptr) {
             mesh_pool_.invalidate_boundary(identity, grid->volume->boundary_revision());
         }
@@ -759,7 +759,13 @@ auto renderer::render(
         const vec4f grid = grid_push_();
         const vec3f eye  = (camera.get_position() - vec3f{grid.x, grid.y, grid.z}) * grid.w;
         combined_buffer_pool_->collect_model_volumes(world, model_volume_instances_);
-        model_rays_->update(model_volume_instances_, grid, eye, current_frame_);
+        cells_.update(
+            world,
+            combined_buffer_pool_->meshes_to_write(),
+            combined_buffer_pool_.get(),
+            occupancy_.get()
+        );
+        model_rays_->update(model_volume_instances_, cells_.centers(), grid, eye, current_frame_);
     });
     stats_.model_rays           = model_rays_->get_stats();
 
@@ -783,7 +789,9 @@ auto renderer::render(
             std::chrono::duration<float32>(std::chrono::steady_clock::now() - wind_start_).count();
         grass_->prepare(world, camera, grass_settings_, wind_settings_, wind_time_, current_frame_);
     });
-    particles_->prepare(world.system<gfx::particle_system>().pool(), current_frame_);
+    particles_->prepare(
+        world.system<gfx::particle_system>().pool(), cells_.shown(), current_frame_
+    );
 
     stats_.timing.compute_cull_ms = measure_ms([&] {
         gpu_timer_->begin(cmd, gpu_stage::compute_cull);
@@ -2709,6 +2717,7 @@ auto renderer::render_world(
             }
         );
         draw_call_count_ += particles_->get_stats().instances > 0 ? 1 : 0;
+        draw_call_count_ += particles_->get_stats().cells > 0 ? 1 : 0;
     }
 }
 

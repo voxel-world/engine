@@ -484,6 +484,7 @@ if(VW_BUILD_GFX)
         gfx/sky.test.cpp
         gfx/voxel_rays.test.cpp
         gfx/model_ray_set.test.cpp
+        gfx/cell_instances.test.cpp
         gfx/point_light_set.test.cpp
         gfx/light_map.test.cpp
         gfx/surface_light.test.cpp

@@ -87,6 +87,12 @@ public:
     }
 
     auto set_activity(const cell_activity& value) -> void;
+    [[nodiscard]] auto active_cells(
+        std::size_t page
+    ) const -> const cell_activity* {
+        return metadata_.active_cells(page);
+    }
+    auto set_active_cells(std::size_t page, const cell_activity& cells) -> bool;
 
     auto ensure_entity() -> bool;
 

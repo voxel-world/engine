@@ -278,7 +278,7 @@ TEST_CASE(
     const auto& falling = defaults.get(material_ids::debug_fall).physics;
     CHECK(falling.kind == physical_class::granular);
     CHECK(falling.rule == cell_rule::fall_down);
-    CHECK(falling.period_ticks == 12);
+    CHECK(falling.period_ticks == 3);
     CHECK(defaults.simulated().count() == 1);
     CHECK(defaults.get(material_ids::sand).physics.kind == physical_class::granular);
     CHECK(defaults.get(material_ids::gravel).physics.kind == physical_class::granular);

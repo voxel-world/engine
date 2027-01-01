@@ -39,7 +39,10 @@ struct chunk_delta {
     uint8 boundaries                              = 0;
     bool emission                                 = false;
     bool activity                                 = false;
+    bool motion_only                              = false;
+    bool settled                                  = false;
     cell_activity active_pages{};
+    std::vector<page_activity> active_cells{};
 };
 
 struct cover_delta {

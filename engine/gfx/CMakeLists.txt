@@ -158,6 +158,7 @@ target_sources(vw_gfx
         src/render/grass_renderer.cpp
         src/render/post_process.cpp
         src/render/sprite_renderer.cpp
+        src/render/cell_instances.cpp
         src/render/particle_renderer.cpp
         src/render/showcase_renderer.cpp
         src/render/occupancy_view.cpp

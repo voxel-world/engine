@@ -525,6 +525,63 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "ACEL stores only active pages and a pending snapshot retains its own cell masks",
+    "[storage][activity]"
+) {
+    content::raw_chunk_section opaque{.tag = content::section_tag("FUTR"), .bytes = {9, 8, 7}};
+    auto metadata = chunk_metadata::from_sections({opaque});
+    REQUIRE(metadata);
+    cell_activity legacy;
+    legacy.set(73);
+    metadata->set_activity(legacy);
+    cell_activity first;
+    first.set(0);
+    first.set(15);
+    cell_activity last;
+    last.set(511);
+    CHECK_FALSE(metadata->set_active_cells(512, first));
+    REQUIRE(metadata->set_active_cells(511, last));
+    REQUIRE(metadata->set_active_cells(6, first));
+    CHECK_FALSE(metadata->set_active_cells(6, first));
+    const auto captured = *metadata;
+    REQUIRE(metadata->set_active_cells(6, last));
+    REQUIRE(metadata->set_active_cells(511, {}));
+    CHECK(metadata->activity.count() == 2);
+    CHECK(metadata->active_cells(511) == nullptr);
+    REQUIRE(metadata->active_cells(6));
+    CHECK(*metadata->active_cells(6) == last);
+    const auto sections = captured.sections();
+    REQUIRE(sections.size() == 3);
+    CHECK(sections[0] == opaque);
+    CHECK(sections[1].tag == content::section_tag("ACTV"));
+    CHECK(sections[1].bytes.size() == 64);
+    CHECK(sections[2].tag == content::section_tag("ACEL"));
+    std::vector<uint8> expected(3 * 64, 0);
+    expected[0]     = 1;
+    expected[1]     = 0x80;
+    expected.back() = 0x80;
+    CHECK(sections[2].bytes == expected);
+    auto restored = chunk_metadata::from_sections({sections[2], opaque, sections[1]});
+    REQUIRE(restored);
+    REQUIRE(restored->active_cells(6));
+    REQUIRE(restored->active_cells(511));
+    CHECK(*restored->active_cells(6) == first);
+    CHECK(*restored->active_cells(511) == last);
+    CHECK(restored->activity[73]);
+    CHECK(restored->active_cells(73) == nullptr);
+    CHECK(restored->sections() == sections);
+    restored->set_activity(legacy);
+    CHECK(restored->sections().size() == 2);
+    restored->set_activity({});
+    CHECK(restored->sections() == std::vector{opaque});
+    CHECK_FALSE(chunk_metadata::from_sections({sections[2]}));
+    CHECK_FALSE(chunk_metadata::from_sections({sections[1], sections[2], sections[2]}));
+    auto damaged = sections[2];
+    damaged.bytes.pop_back();
+    CHECK_FALSE(chunk_metadata::from_sections({sections[1], damaged}));
+}
+
+TEST_CASE(
     "a change to activity alone survives unloading, restart and a later sleep checkpoint",
     "[storage][checkpoint][persistence][activity]"
 ) {

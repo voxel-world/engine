@@ -195,4 +195,42 @@ auto apply_brush(
     return edit->commit();
 }
 
+auto place_sleeping_bridge(
+    ecs::world& world, vec3i center, bool along_x
+) -> std::expected<ecs::world_edit_result, ecs::world_edit_error> {
+    auto* grid = world.system<ecs::world_grid_system>().grid();
+    if (!grid) {
+        return std::unexpected(ecs::world_edit_error::closed);
+    }
+    const vec3i radius = along_x ? vec3i{7, 0, 1} : vec3i{1, 0, 7};
+    const brush_bounds span{center - radius, center + radius};
+    auto edit = grid->begin_edit();
+    if (!edit) {
+        return std::unexpected(edit.error());
+    }
+    for (int32 z = span.low.z; z <= span.high.z; ++z) {
+        for (int32 x = span.low.x; x <= span.high.x; ++x) {
+            const auto below = edit->read_matter({x, center.y - 1, z});
+            if (!below) {
+                return std::unexpected(below.error());
+            }
+            if (!below->is_empty()) {
+                return std::unexpected(ecs::world_edit_error::occupied);
+            }
+        }
+    }
+    const auto placed = edit->fill_voxels(span.low, span.high, falling_voxel, true);
+    if (!placed) {
+        return std::unexpected(placed.error());
+    }
+    if (*placed != span.cell_count()) {
+        return std::unexpected(ecs::world_edit_error::occupied);
+    }
+    auto& enabled       = world.system<ecs::cell_simulation_system>().settings().enabled;
+    const bool previous = std::exchange(enabled, false);
+    const auto result   = edit->commit();
+    enabled             = previous;
+    return result;
+}
+
 }  // namespace vw::testbed

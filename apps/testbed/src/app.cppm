@@ -122,6 +122,8 @@ private:
     [[nodiscard]] auto open_store_() -> std::shared_ptr<::vw::content::world_store>;
     auto dig_pit_() -> void;
     auto drop_layer_() -> void;
+    auto place_bridge_() -> void;
+    auto wake_nearby_() -> void;
     auto storage_ui_() -> void;
     auto register_debug_panels_() -> void;
     auto streaming_ui_() -> void;

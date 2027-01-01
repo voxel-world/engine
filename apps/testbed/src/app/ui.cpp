@@ -438,6 +438,17 @@ auto testbed_app::storage_ui_() -> void {
                 drop_layer_();
             }
             ImGui::SetItemTooltip("Drop a layer of Debug fall from 48 voxels above the camera.");
+            if (ImGui::Button("Sleeping bridge")) {
+                place_bridge_();
+            }
+            ImGui::SetItemTooltip("Place a floating 15 x 3 bridge in open air 16 voxels ahead.");
+            ImGui::SameLine();
+            if (ImGui::Button("Wake nearby")) {
+                wake_nearby_();
+            }
+            ImGui::SetItemTooltip(
+                "Wake cells within two voxels of the targeted block without digging."
+            );
             ImGui::EndDisabled();
         }
     }

@@ -10,6 +10,7 @@ struct cell_simulation_settings {
     uint32 pages_per_tick = 64;
     uint32 moves_per_tick = 2048;
     bool enabled          = true;
+    bool stagger          = true;
 };
 
 struct cell_simulation_stats {

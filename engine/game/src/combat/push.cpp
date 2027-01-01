@@ -61,6 +61,9 @@ auto body_push_system::update(
     for (const projectile_hit& hit : world_->tick_events<projectile_hit>(hit_cursor_)) {
         if (hit.stun_seconds > 0.0f) {
             physics.push_around(hit.point, tuning_.blast_radius, tuning_.blast_speed);
+            if (auto* grid = world_->system<ecs::world_grid_system>().grid()) {
+                grid->wake_cells(hit.point, tuning_.blast_radius);
+            }
         }
     }
 }

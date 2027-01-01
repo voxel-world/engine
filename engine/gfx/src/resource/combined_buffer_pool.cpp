@@ -330,9 +330,9 @@ auto combined_buffer_pool::update_meshes_(
         const auto view = model_comp.read();
         if (!view.valid())
             continue;
-        const int32 step = entity_lod_step(world, ent, view);
-        const mesh_version version{model_comp.handle.id(), view.revision()};
-        auto mesh_ptr = pool.get(version, step);
+        const int32 step   = entity_lod_step(world, ent, view);
+        const auto version = mesh_version::of(world, ent, model_comp.handle);
+        auto mesh_ptr      = pool.get(version, step);
         if (!mesh_ptr) {
             continue;
         }
@@ -377,7 +377,8 @@ auto combined_buffer_pool::update_meshes_(
                         continue;
                     }
                     buffer->write_mesh(version, *mesh_ptr);
-                    auto fresh = buffer_info.corners;
+                    buffer_info.simulated = mesh_ptr->simulated;
+                    auto fresh            = buffer_info.corners;
                     if (on_world_grid) {
                         release_volume_(buffer_info);
                         fresh = instance_corners::on_world_grid();
@@ -438,6 +439,7 @@ auto combined_buffer_pool::update_meshes_(
                 .bounds       = ent_bounds,
                 .corners      = corners,
                 .volume_model = corners.has_volume() ? std::optional{version.id} : std::nullopt,
+                .simulated    = mesh_ptr->simulated,
             }
         );
         ++mesh_writes;
@@ -471,7 +473,7 @@ auto combined_buffer_pool::evict_uploaded_(
         if (!model_comp.has_model()) {
             continue;
         }
-        const auto identity = mesh_version::of(model_comp.handle);
+        const auto identity = mesh_version::of(world, ent, model_comp.handle);
         for (std::size_t i = 0; i < uploaded_models_.size(); ++i) {
             if (uploaded_models_[i].first == identity) {
                 upload_awaited_[i] = 1;

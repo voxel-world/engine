@@ -414,6 +414,17 @@ auto occupancy_clipmap::move_window_(
     }
 }
 
+auto occupancy_clipmap::awaiting_edit(
+    vec3i at
+) const -> bool {
+    constexpr int32 coarsest = layout::level_count - 1;
+    const auto coord         = occupancy_chunk_of(at);
+    const auto& held =
+        levels_[static_cast<std::size_t>(coarsest)]
+            .slots[static_cast<std::size_t>(slot_index_(coord, coarsest))];
+    return held.chunk == coord && held.touched;
+}
+
 auto occupancy_clipmap::coarsest_slot_(
     vec3i chunk
 ) -> slot& {
@@ -483,7 +494,8 @@ auto occupancy_clipmap::update(
     if (grid == grid_) {
         changes = grid->occupancy_changes_since(seen_serial_);
     }
-    const bool starts_over = !changes.has_value();
+    const auto edits       = grid->edits_since(seen_edit_);
+    const bool starts_over = !changes || !edits;
     if (starts_over) {
         forget_everything_();
         grid_ = grid;
@@ -497,11 +509,27 @@ auto occupancy_clipmap::update(
         }
     }
 
-    if (changes) {
-        for (const auto& change : *changes) {
-            touch_(change);
+    if (!starts_over) {
+        motion_only_.assign(changes->size(), 0);
+        for (const auto& batch : *edits) {
+            for (const auto& delta : batch.chunks) {
+                if (delta.settled && !delta.occupancy_serial) {
+                    touch_({.chunk = delta.coord});
+                }
+                if (delta.motion_only && delta.occupancy_serial > seen_serial_) {
+                    motion_only_[static_cast<std::size_t>(
+                        delta.occupancy_serial - seen_serial_ - 1
+                    )] = 1;
+                }
+            }
+        }
+        for (std::size_t i = 0; i < changes->size(); ++i) {
+            if (!motion_only_[i]) {
+                touch_((*changes)[i]);
+            }
         }
     }
+    seen_edit_   = grid->edit_serial();
     seen_serial_ = grid->occupancy_serial();
 
     pack_queued_(*grid, world.resource<frame_budget>(), current);
@@ -520,15 +548,17 @@ auto occupancy_clipmap::read_chunk_(
             ::vw::content::model_fill::air;
     }
 
-    const auto fill = placed->get_fill();
+    const auto& volume = *placed->get_volume();
+    const auto view    = volume.stationary_voxels();
+    const auto fill =
+        volume.stationary_snapshot() ? ::vw::content::scan_fill(view) : placed->get_fill();
     if (fill != ::vw::content::model_fill::mixed) {
         return fill;
     }
-    const auto view = placed->get_model().read();
-    if (!view || !::vw::content::build_rows_page_by_page(*view, *scratch_)) {
+    if (!view.valid() || !::vw::content::build_rows_page_by_page(view, *scratch_)) {
         return ::vw::content::model_fill::air;
     }
-    sways_ = swaying_->any() && ::vw::content::build_rows_of(*view, *sway_scratch_, *swaying_);
+    sways_ = swaying_->any() && ::vw::content::build_rows_of(view, *sway_scratch_, *swaying_);
     return ::vw::content::model_fill::mixed;
 }
 

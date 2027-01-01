@@ -136,4 +136,29 @@ auto testbed_app::drop_layer_() -> void {
     storage_action_ = std::format("falling from {},{},{}", at.x, at.y, at.z);
 }
 
+auto testbed_app::place_bridge_() -> void {
+    const auto forward  = camera().get_forward();
+    const float32 reach = 16.0F * static_cast<float32>(world_units_per_voxel());
+    const auto at       = grid().cell_of(camera().get_position() + forward * reach);
+    if (!place_sleeping_bridge(world(), at, std::abs(forward.z) >= std::abs(forward.x))) {
+        storage_action_ = "bridge needs open air 16 voxels ahead";
+        return;
+    }
+    selection_.sample(falling_voxel);
+    storage_action_ = std::format("sleeping bridge at {},{},{}", at.x, at.y, at.z);
+}
+
+auto testbed_app::wake_nearby_() -> void {
+    const auto hit =
+        pick_voxel(grid(), camera().get_position(), camera().get_forward(), reach_voxels_);
+    if (!hit) {
+        storage_action_ = "aim at a block within reach to wake nearby cells";
+        return;
+    }
+    const auto at = hit->solid_voxel_pos;
+    constexpr vec3i radius{2};
+    grid().wake_cells(at - radius, at + radius);
+    storage_action_ = std::format("wake near {},{},{}", at.x, at.y, at.z);
+}
+
 }  // namespace vw::testbed

@@ -83,4 +83,7 @@ using brush_bounds = physics::cell_box;
     vec3i camera_cell
 ) -> std::expected<ecs::world_edit_result, ecs::world_edit_error>;
 
+[[nodiscard]] auto place_sleeping_bridge(ecs::world& world, vec3i center, bool along_x)
+    -> std::expected<ecs::world_edit_result, ecs::world_edit_error>;
+
 }  // namespace vw::testbed

@@ -71,6 +71,30 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "a moving cube blocks sky and local lights only at its interpolated position",
+    "[model_rays][cells]"
+) {
+    constexpr vec4f grid{128.0F, 0.0F, -128.0F, 0.5F};
+    const auto grain = gfx::cell_ray_entry({129.0F, 4.5F, -127.0F}, grid);
+    CHECK(grain.low == vec3f{0.0F, 1.75F, 0.0F});
+    CHECK(grain.high == vec3f{1.0F, 2.75F, 1.0F});
+    CHECK(grain.ray.volume.w == 1);
+    gfx::model_ray_scene scene;
+    const std::array entries{grain};
+    REQUIRE(gfx::build_model_ray_scene(entries, scene) == 1);
+    const auto sky = gfx::trace_model_scene(scene, {}, {0.5F, 0.0F, 0.5F}, {0, 1, 0}, 6.0F);
+    REQUIRE(sky);
+    CHECK(*sky == Approx(1.75F));
+    CHECK_FALSE(gfx::trace_model_scene(scene, {}, {0.5F, 0, 0.5F}, {0, 1, 0}, 1.7F));
+    gfx::model_ray_light_lists lists;
+    const std::array lights{gfx::model_ray_light{.centre = {2, 2, 0.5F}, .radius = 5.0F}};
+    gfx::build_model_ray_light_lists(scene, lights, lists);
+    CHECK(gfx::trace_model_light_list(scene, lists, {}, 0, {-1, 2.5F, 0.5F}, {1, 0, 0}, 3));
+    CHECK_FALSE(gfx::trace_model_light_list(scene, lists, {}, 0, {-1, 1.5F, 0.5F}, {1, 0, 0}, 3));
+    CHECK_FALSE(gfx::trace_model_light_list(scene, lists, {}, 0, {-1, 2.8F, 0.5F}, {1, 0, 0}, 3));
+}
+
+TEST_CASE(
     "a ray stops at the first solid cell of a shifted model", "[model_rays]"
 ) {
     volume_words volumes;

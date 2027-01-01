@@ -34,10 +34,7 @@ public:
     auto ui() -> void override;
 
 private:
-    static constexpr int32 width  = 40;
-    static constexpr int32 depth  = 25;
     static constexpr int32 height = 60;
-    static constexpr uint32 cells = width * depth;
 
     [[nodiscard]] auto fill_layer_(ecs::world_edit_transaction& edit, int32 y, voxel value) const
         -> bool;
@@ -45,17 +42,22 @@ private:
     [[nodiscard]] auto count_layer_() const -> uint32;
 
     camera_hint framing_{};
-    bool idle_        = false;
-    bool single_drop_ = false;
-    uint32 period_    = 0;
-    bool started_     = false;
-    bool failed_      = false;
-    int32 floor_      = 0;
-    int32 remaining_  = 0;
-    uint64 armed_at_  = 0;
-    uint64 next_lift_ = 0;
-    uint64 lifts_     = 0;
-    uint64 last_step_ = 0;
+    bool idle_              = false;
+    bool single_drop_       = false;
+    bool stagger_           = false;
+    int32 width_            = 40;
+    int32 depth_            = 25;
+    uint32 cells_           = 1000;
+    uint32 period_          = 0;
+    bool started_           = false;
+    bool failed_            = false;
+    int32 floor_            = 0;
+    uint64 remaining_moves_ = 0;
+    uint64 armed_at_        = 0;
+    uint64 next_lift_       = 0;
+    uint64 lifts_           = 0;
+    uint64 expected_step_   = 0;
+    bool missed_            = false;
     ecs::cell_simulation_stats previous_{};
     uint64 moves_          = 0;
     uint64 pages_          = 0;

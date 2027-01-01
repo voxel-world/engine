@@ -102,6 +102,60 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "testbed bridge sleeps over open air until a local wake", "[testbed][creative][cells]"
+) {
+    ecs::world world;
+    auto& host = world.system<ecs::world_grid_system>();
+    host.set_grid(std::make_unique<ecs::world_grid>(world, 8));
+    auto& grid = *host.grid();
+    grid.register_column({0, 0}, {});
+    auto& settings = world.system<ecs::cell_simulation_system>().settings();
+    REQUIRE(settings.enabled);
+    const auto placed = place_sleeping_bridge(world, {16, 12, 24}, true);
+    REQUIRE(placed);
+    CHECK(placed->voxels == 45);
+    CHECK(settings.enabled);
+    CHECK(settings.stagger);
+    CHECK(grid.matter_at({9, 12, 23}) == falling_voxel);
+    CHECK(grid.matter_at({23, 12, 25}) == falling_voxel);
+    CHECK(grid.matter_at({16, 11, 24}).is_empty());
+    const auto* held = grid.find_chunk({});
+    REQUIRE(held);
+    REQUIRE(held->activity().none());
+    const auto hit = pick_voxel(grid, {132.0F, 100.0F, 68.0F}, {0.0F, 0.0F, 1.0F}, 48);
+    REQUIRE(hit);
+    CHECK(hit->solid_voxel_pos == vec3i{16, 12, 23});
+    grid.wake_cells(hit->solid_voxel_pos - vec3i{2}, hit->solid_voxel_pos + vec3i{2});
+    CHECK(held->activity().any());
+    CHECK(grid.matter_at(hit->solid_voxel_pos) == falling_voxel);
+}
+
+TEST_CASE(
+    "testbed bridge placement is atomic and keeps disabled simulation", "[testbed][creative][cells]"
+) {
+    ecs::world world;
+    auto& host = world.system<ecs::world_grid_system>();
+    host.set_grid(std::make_unique<ecs::world_grid>(world, 8));
+    auto& grid = *host.grid();
+    grid.register_column({0, 0}, {});
+    auto& settings = world.system<ecs::cell_simulation_system>().settings();
+    put(grid, {16, 12, 26});
+    const auto cursor = grid.edit_serial();
+    CHECK_FALSE(place_sleeping_bridge(world, {16, 12, 24}, false));
+    CHECK_FALSE(place_sleeping_bridge(world, {16, 13, 24}, false));
+    CHECK_FALSE(place_sleeping_bridge(world, {16, 12, 63}, false));
+    CHECK(grid.edit_serial() == cursor);
+    CHECK(settings.enabled);
+    CHECK(grid.matter_at({16, 12, 26}) == voxel{color_ids::white});
+    CHECK(grid.matter_at({15, 12, 17}).is_empty());
+    settings.enabled = false;
+    REQUIRE(place_sleeping_bridge(world, {16, 14, 24}, false));
+    CHECK_FALSE(settings.enabled);
+    CHECK(grid.matter_at({15, 14, 17}) == falling_voxel);
+    CHECK(grid.matter_at({17, 14, 31}) == falling_voxel);
+}
+
+TEST_CASE(
     "testbed creative cubes grow from every face in the requested direction", "[testbed][creative]"
 ) {
     const vec3i cell{-1, 0, 63};

@@ -17,6 +17,33 @@ constexpr log::log_category lc_saver{"checkpoint"};
 constexpr float32 step_ms       = 0.1F;
 constexpr uint32 checks_at_once = 16;
 
+auto checkpoint_tops(
+    const world_grid& grid, vec2i column
+) -> ::vw::content::top_map_ptr {
+    const auto base = grid.tops_of(column);
+    if (!base || grid.moving_cells().empty()) {
+        return base;
+    }
+    std::shared_ptr<::vw::content::top_map> actual;
+    for (const auto& grain : grid.moving_cells()) {
+        const auto at = grain.move.to;
+        if (vec2i{at.x >> 6, at.z >> 6} != column) {
+            continue;
+        }
+        if (!actual) {
+            actual = std::make_shared<::vw::content::top_map>(*base);
+        }
+        if (at.y > actual->at(at.x & 63, at.z & 63)) {
+            actual->set(at.x & 63, at.z & 63, at.y);
+        }
+    }
+    if (actual) {
+        actual->settle();
+        return actual;
+    }
+    return base;
+}
+
 auto open_air(
     const ::vw::content::encoded_chunk& chunk
 ) -> bool {
@@ -170,7 +197,7 @@ auto checkpoint_writer::capture_(
     job.tile  = tile;
     std::erase_if(job.chunks, [&](const saved_chunk& old) { return old.slot == *slot; });
     job.chunks.push_back(std::move(saved));
-    if (auto tops = grid.tops_of({coord.x, coord.z})) {
+    if (auto tops = checkpoint_tops(grid, {coord.x, coord.z})) {
         job.tops.insert_or_assign(vec2i{coord.x, coord.z}, std::move(tops));
     }
     tracked_[tile].insert_or_assign(*slot, now);
