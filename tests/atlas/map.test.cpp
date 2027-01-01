@@ -479,6 +479,116 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "atlas fits the canvas around the requested rectangle without stretching", "[atlas]"
+) {
+    const auto args = parse({"--size=1536x768", "--scale=2", "--center=-512,32"});
+    REQUIRE(args);
+    const auto view = fit_request(*args, game::prototype_terrain());
+    REQUIRE(view);
+    CHECK(view->window_raster().pixels() == vec2i{768, 384});
+    CHECK(view->visible_size() == vec2i{1536, 768});
+
+    auto window   = *view;
+    window.canvas = {1600, 800};
+    CHECK(window.visible_size() == view->size);
+    CHECK(window.window_raster().size == view->size);
+    window.canvas = {2400, 800};
+    CHECK(window.visible_size() == vec2i{2304, 768});
+    window.canvas = {800, 1200};
+    CHECK(window.visible_size() == vec2i{1536, 2304});
+    window.canvas = {};
+    CHECK(window.visible_size() == view->size);
+    CHECK(window.size == view->size);
+
+    const map_request full{.canvas = {3440, 720}};
+    CHECK(full.visible_size() == vec2i{156559, world_side});
+    auto large      = map_request{.size = {8192, 1024}, .scale = 2, .canvas = {1600, 800}};
+    const auto step = large.window_raster().scale;
+    for (int32 x = -4; x <= 4; ++x) {
+        large.centre.x    = x;
+        const auto raster = large.window_raster();
+        CHECK(raster.scale == step);
+        CHECK(raster.valid());
+    }
+}
+
+TEST_CASE(
+    "atlas window rasters cover both edges on odd sizes and align negative origins", "[atlas]"
+) {
+    for (const auto canvas :
+         {vec2i{2236, 1369},
+          vec2i{601, 1073},
+          vec2i{3440, 720},
+          vec2i{7680, 3},
+          vec2i{1000, 1000}}) {
+        for (const auto size : {vec2i{147}, vec2i{4096}, vec2i{world_side}}) {
+            for (const auto centre : {vec2i{-7, 21}, vec2i{world_side / 2 - 1, -world_side / 2}}) {
+                CAPTURE(canvas.x, canvas.y, size.x, centre.x);
+                const map_request view{
+                    .centre = centre,
+                    .size   = size,
+                    .scale  = std::max(1, size.x / 1024),
+                    .canvas = canvas
+                };
+                const auto raster  = view.window_raster();
+                const auto visible = view.visible_size();
+                const auto pixels  = raster.pixels();
+                CHECK(raster.valid());
+                CHECK(raster.centre == view.centre);
+                CHECK(raster.corner().x % raster.scale == 0);
+                CHECK(raster.corner().y % raster.scale == 0);
+                CHECK(raster.size.x >= visible.x);
+                CHECK(raster.size.y >= visible.y);
+                CHECK(raster.size.x < visible.x + 2 * raster.scale);
+                CHECK(raster.size.y < visible.y + 2 * raster.scale);
+                CHECK(pixels.x <= limit_pixels);
+                CHECK(pixels.y <= limit_pixels);
+            }
+        }
+    }
+}
+
+TEST_CASE(
+    "atlas resizes without changing the map centre or resampling cached tiles", "[atlas]"
+) {
+    task_executor executor{3};
+    const auto terrain = game::prototype_terrain();
+    map_request view{
+        .size = {512, 512}, .scale = 1, .structures = true, .grid = true, .canvas = {800, 800}
+    };
+    map_builder builder{executor, view, terrain, prototype, true};
+    const auto initial = builder.finish();
+    REQUIRE(initial);
+    CHECK(initial->image.width == 512);
+    CHECK(initial->image.height == 512);
+    view.canvas = {1600, 800};
+    REQUIRE(builder.restart(view));
+    const auto wide = builder.finish();
+    REQUIRE(wide);
+    CHECK(wide->request.centre == view.centre);
+    CHECK(wide->request.size == vec2i{1024, 512});
+    CHECK(wide->window_size == view.size);
+    CHECK(wide->window_scale == view.scale);
+    CHECK(wide->stats.reused_pages == initial->stats.new_pages);
+    CHECK(wide->stats.new_pages > 0);
+    const auto reference = build_map(
+        executor,
+        {.size = {1024, 512}, .scale = 1, .structures = true, .grid = true},
+        terrain,
+        prototype
+    );
+    REQUIRE(reference);
+    CHECK(wide->image.pixels == render_map(*reference).pixels);
+    view.canvas = {800, 800};
+    REQUIRE(builder.restart(view));
+    const auto restored = builder.finish();
+    REQUIRE(restored);
+    CHECK(restored->image.pixels == initial->image.pixels);
+    CHECK(restored->stats.new_pages == 0);
+    CHECK(restored->stats.new_plans == 0);
+}
+
+TEST_CASE(
     "atlas pans across seams and reuses terrain, plans and trees without changing pixels", "[atlas]"
 ) {
     task_executor executor{3};

@@ -185,6 +185,38 @@ auto read_settings(
     return game::load_terrain_settings(world.file, default_voxel_catalog(), world.base());
 }
 
+auto map_request::visible_size() const -> vec2i {
+    if (canvas.x <= 0 || canvas.y <= 0)
+        return size;
+    const auto expand = [](int32 side, int32 to, int32 from) {
+        const auto span = (static_cast<int64>(side) * to + from - 1) / from;
+        return static_cast<int32>(std::min<int64>(span, (limit_pixels - 2) * world_side));
+    };
+    return {
+        std::max(size.x, expand(size.y, canvas.x, canvas.y)),
+        std::max(size.y, expand(size.x, canvas.y, canvas.x))
+    };
+}
+
+auto map_request::window_raster() const -> map_request {
+    if (canvas.x <= 0 || canvas.y <= 0)
+        return *this;
+    auto view          = *this;
+    const auto visible = visible_size();
+    const auto longest = std::max(visible.x, visible.y);
+    if (longest > limit_pixels) {
+        constexpr int32 usable = limit_pixels - 2;
+        view.scale             = std::max(scale, (longest + usable - 1) / usable);
+    }
+    const auto align = [&](int32 v, int32 span) {
+        const auto first = v - (span + 1) / 2;
+        const auto start = content::tile_floor_div(first, view.scale) * view.scale;
+        return 2 * (v - start);
+    };
+    view.size = {align(centre.x, visible.x), align(centre.y, visible.y)};
+    return view;
+}
+
 auto map_request::pixels() const -> vec2i {
     return {(size.x + scale - 1) / scale, (size.y + scale - 1) / scale};
 }
@@ -206,10 +238,11 @@ auto map_request::valid() const -> bool {
     const auto inside = [](int32 value) {
         return value >= -world_side / 2 && value < world_side / 2;
     };
+    const int32 limit = canvas.x > 0 && canvas.y > 0 ? limit_pixels * world_side : world_side;
     return static_cast<std::size_t>(layer) < layer_names.size() &&
         (!floor || (!slice_y && *floor >= 0 && *floor < 6)) && inside(centre.x) &&
-        inside(centre.y) && size.x > 0 && size.y > 0 && size.x <= world_side &&
-        size.y <= world_side && scale > 0 && scale <= world_side && pixels().x <= limit_pixels &&
+        inside(centre.y) && size.x > 0 && size.y > 0 && size.x <= limit && size.y <= limit &&
+        scale > 0 && scale <= world_side && pixels().x <= limit_pixels &&
         pixels().y <= limit_pixels;
 }
 auto map_request::detailed() const -> bool {

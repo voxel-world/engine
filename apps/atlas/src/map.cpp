@@ -208,25 +208,30 @@ auto map_builder::prepare_() -> void {
             }
         }
     }
+    if (cache_) {
+        map_.window_size  = request.size;
+        map_.window_scale = request.scale;
+        request           = request.window_raster();
+    }
     const auto extent = request.pixels();
     map_.samples.resize(static_cast<std::size_t>(extent.x) * extent.y);
-    const auto first = tile_of(request.corner());
-    const auto last  = tile_of(request.corner() + request.size - vec2i{1});
+    const auto world_tile = [](vec2i point) {
+        const auto tile = tile_of(point);
+        return vec2i{
+            std::clamp(tile.x, content::world_tile_min, content::world_tile_max),
+            std::clamp(tile.y, content::world_tile_min, content::world_tile_max)
+        };
+    };
+    const auto first = world_tile(request.corner());
+    const auto last  = world_tile(request.corner() + request.size - vec2i{1});
     if (!cache_ && !request.needs_plans() &&
         (request.layer == map_layer::biomes || request.layer == map_layer::height ||
          request.layer == map_layer::materials)) {
-        const auto clamp = [](int32 v) {
-            return std::clamp(v, content::world_tile_min, content::world_tile_max);
-        };
-        relief_->get_regions().prepare_raster(
-            {clamp(first.x), clamp(first.y)}, {clamp(last.x), clamp(last.y)}
-        );
+        relief_->get_regions().prepare_raster(first, last);
     }
     for (int32 z = first.y; z <= last.y; ++z) {
-        for (int32 x = first.x; x <= last.x; ++x) {
-            if (content::inside_world_tiles({x, z}))
-                tiles_.push_back({.coord = {x, z}});
-        }
+        for (int32 x = first.x; x <= last.x; ++x)
+            tiles_.push_back({.coord = {x, z}});
     }
 }
 

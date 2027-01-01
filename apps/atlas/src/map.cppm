@@ -58,6 +58,9 @@ struct map_request {
     floor_layers parts;
     bool fit_regions = false;
     bool auto_scale  = false;
+    vec2i canvas{};
+    [[nodiscard]] auto visible_size() const -> vec2i;
+    [[nodiscard]] auto window_raster() const -> map_request;
     [[nodiscard]] auto detailed() const -> bool;
     [[nodiscard]] auto pixels() const -> vec2i;
     [[nodiscard]] auto corner() const -> vec2i;
@@ -121,6 +124,8 @@ struct dungeon_info {
 
 struct map_snapshot {
     map_request request;
+    vec2i window_size{};
+    int32 window_scale = 0;
     std::shared_ptr<const game::relief_noise> relief;
     std::vector<map_sample> samples;
     std::vector<content::placed_object> objects;

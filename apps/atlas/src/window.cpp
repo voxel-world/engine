@@ -151,7 +151,15 @@ public:
         if (watcher_.changed(args_.world.file))
             reload_();
         const auto display = ImGui::GetIO().DisplaySize;
-        const auto left    = std::min(324.0F, display.x * 0.48F);
+        const auto left    = std::floor(std::min(324.0F, display.x * 0.48F));
+        const vec2i canvas{static_cast<int32>(display.x - left), static_cast<int32>(display.y)};
+        const bool visible = canvas.x > 2 && canvas.y > 2;
+        if (visible && canvas != request_.canvas) {
+            const auto previous = request_.visible_size();
+            request_.canvas     = canvas;
+            dirty_ |= previous != request_.visible_size();
+            check_focus_();
+        }
         controls_(left, display.y);
         if (building_) {
             if (invalidate_ || request_.scale != active_scale_) {
@@ -165,9 +173,9 @@ public:
                 cancelled_ = false;
             }
         }
-        if (shown_ && display.x > left + 2 && display.y > 2)
+        if (shown_ && visible)
             canvas_(left, display);
-        if (!building_ && dirty_ && terrain_ && clock_type::now() >= after_) {
+        if (!building_ && dirty_ && terrain_ && visible && clock_type::now() >= after_) {
             started_        = clock_type::now();
             const auto view = raster_();
             if (invalidate_ || !builder_) {
@@ -192,20 +200,7 @@ private:
         auto view        = request_;
         view.fit_regions = overview_ && args_.fit && args_.world.settings.prototype &&
             args_.world.settings.region_radius.has_value();
-        view.auto_scale  = args_.auto_scale;
-        const auto align = [&](int32 v, int32 size) {
-            const auto lo = -world_side / 2;
-            const auto hi = world_side / 2 - 1;
-            const auto first =
-                content::tile_floor_div(v - size / 2 + view.scale / 2, view.scale) * view.scale +
-                size / 2;
-            if (first < lo)
-                return first + view.scale;
-            if (first > hi)
-                return first - view.scale;
-            return first;
-        };
-        view.centre = {align(view.centre.x, view.size.x), align(view.centre.y, view.size.y)};
+        view.auto_scale = args_.auto_scale;
         return view;
     }
 
@@ -258,8 +253,8 @@ private:
             return;
         }
         if (overview_ && result->request.fit_regions) {
-            request_.size  = result->request.size;
-            request_.scale = result->request.scale;
+            request_.size  = result->window_size;
+            request_.scale = result->window_scale;
         }
         auto& sprites = get_engine().get_renderer().sprites();
         if (sheet_.is_valid())
@@ -301,16 +296,22 @@ private:
             return std::clamp(v, -world_side / 2, world_side / 2 - 1);
         };
         request_.centre = {bounded(centre.x), bounded(centre.y)};
-        if (focus_ &&
-            (std::abs(request_.centre.x - focus_->centre.x) > (size.x + focus_->side) / 2 ||
-             std::abs(request_.centre.y - focus_->centre.y) > (size.y + focus_->side) / 2))
-            focus_.reset();
         if (request_.size != size) {
             request_.size  = size;
             request_.scale = std::max(1, (std::max(size.x, size.y) + 1023) / 1024);
         }
+        check_focus_();
         overview_ = false;
         dirty_    = true;
+    }
+
+    auto check_focus_() -> void {
+        if (focus_) {
+            const auto visible = request_.visible_size();
+            if (std::abs(request_.centre.x - focus_->centre.x) > (visible.x + focus_->side) / 2 ||
+                std::abs(request_.centre.y - focus_->centre.y) > (visible.y + focus_->side) / 2)
+                focus_.reset();
+        }
     }
 
     auto focus_on_(
@@ -329,7 +330,7 @@ private:
         vec2f origin, vec2f extent, float32 scale
     ) -> void {
         const auto& view = shown_->request;
-        const auto start = origin + vec2f{view.corner() - request_.corner()} * scale;
+        const auto start = origin + extent * 0.5F + vec2f{view.corner() - request_.centre} * scale;
         const auto span  = vec2f{view.pixels() * view.scale} * scale;
         const auto end   = start + span;
         const auto limit = origin + extent;
@@ -352,19 +353,22 @@ private:
         float32 left, ImVec2 display
     ) -> void {
         const auto& view = request_;
-        const auto scale = std::min(
-            (display.x - left) / static_cast<float32>(view.size.x),
-            display.y / static_cast<float32>(view.size.y)
-        );
-        const auto extent = vec2f{view.size} * scale;
-        const auto origin = (vec2f{display.x + left, display.y} - extent) * 0.5F;
+        const vec2f extent{display.x - left, display.y};
+        const vec2f origin{left, 0.0F};
+        const auto scale_for = [&](vec2i size) {
+            return std::min(
+                extent.x / static_cast<float32>(size.x), extent.y / static_cast<float32>(size.y)
+            );
+        };
+        const auto scale = scale_for(view.size);
         draw_(origin, extent, scale);
         const auto& io    = ImGui::GetIO();
         const auto cursor = vec2f{io.MousePos.x, io.MousePos.y} - origin;
         if (io.WantCaptureMouse || cursor.x < 0 || cursor.y < 0 || cursor.x >= extent.x ||
             cursor.y >= extent.y)
             return;
-        const auto point = view.corner() + vec2i{cursor / scale};
+        const auto offset = cursor - extent * 0.5F;
+        const auto point  = view.centre + vec2i{math::floor(offset / scale)};
         if (io.MouseWheel != 0.0F) {
             const float32 factor = io.MouseWheel > 0 ? 0.65F : 1.55F;
             const auto scaled    = [&](int32 n) {
@@ -375,7 +379,7 @@ private:
                 );
             };
             const vec2i size{scaled(view.size.x), scaled(view.size.y)};
-            move_(point + size / 2 - vec2i{cursor / extent * vec2f{size}}, size);
+            move_(point - vec2i{math::floor(offset / scale_for(size))}, size);
             return;
         }
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
@@ -395,7 +399,7 @@ private:
                 const auto p = dungeon.entrance;
                 if (static_cast<float32>(std::abs(p.x - point.x) + std::abs(p.z - point.y)) *
                         scale >
-                    std::max(10.0F, 9.0F * view.scale * scale))
+                    std::max(10.0F, 9.0F * shown_->request.scale * scale))
                     continue;
                 ImGui::BeginTooltip();
                 ImGui::Text(
@@ -608,12 +612,9 @@ private:
     auto map_controls_() -> void {
         layers_();
         ImGui::SeparatorText("Navigation");
+        const auto visible = request_.visible_size();
         ImGui::Text(
-            "X %d   Z %d   %d x %d",
-            request_.centre.x,
-            request_.centre.y,
-            request_.size.x,
-            request_.size.y
+            "X %d   Z %d   %d x %d", request_.centre.x, request_.centre.y, visible.x, visible.y
         );
         if (ImGui::Button("Overview") || shortcut_(ImGuiKey_Home)) {
             move_({}, vec2i{overview_size(*terrain_, args_.world.settings)});
