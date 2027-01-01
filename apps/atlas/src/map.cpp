@@ -33,9 +33,12 @@ auto sample(
 ) -> map_sample {
     if (id == content::void_region)
         return {};
-    const auto [x, z] = point;
-    const auto shape  = relief.shape_at(x, z);
-    map_sample result{.region = id, .height = shape.surface, .biome = shape.biome};
+    const auto [x, z]  = point;
+    const auto shape   = relief.shape_at(x, z);
+    const auto primary = relief.settings().prototype ? relief.get_regions().primary_at(x, z) : id;
+    map_sample result{
+        .region = id, .primary = primary, .height = shape.surface, .biome = shape.biome
+    };
     if (layer == map_layer::materials || layer == map_layer::vegetation) {
         const auto slope = game::relief_noise::slope_between(
             relief.shape_at(x - 1, z).height,
@@ -66,6 +69,23 @@ auto map_snapshot::at(
     vec2i pixel
 ) const -> const map_sample& {
     return samples[offset(pixel, request.pixels().x)];
+}
+
+auto region_addresses(
+    const game::region_layout& layout, std::span<const content::region_id> ids
+) -> std::string {
+    std::string result;
+    for (const auto id : ids) {
+        const auto* cell = layout.cell_info(id);
+        if (!cell)
+            continue;
+        if (!result.empty())
+            result.push_back(',');
+        std::format_to(
+            std::back_inserter(result), "{}/{}", cell->address.ring, cell->address.sector
+        );
+    }
+    return result;
 }
 
 struct map_builder::cache {
@@ -173,11 +193,35 @@ auto map_builder::prepare_() -> void {
     }
     plans_.clear();
     tiles_.clear();
-    const auto& request = map_.request;
-    const auto extent   = request.pixels();
+    auto& request = map_.request;
+    if (request.fit_regions) {
+        const auto half = relief_->get_regions().extent_voxels();
+        const auto side =
+            std::min(world_side, (2 * (half + cell_side) + tile_side - 1) / tile_side * tile_side);
+        if (side > request.size.x) {
+            request.size = vec2i{side};
+            if (request.auto_scale || (cache_ && !request.valid()))
+                request.scale = (side + 1023) / 1024;
+            if (!request.valid()) {
+                cancelled_ = true;
+                return;
+            }
+        }
+    }
+    const auto extent = request.pixels();
     map_.samples.resize(static_cast<std::size_t>(extent.x) * extent.y);
     const auto first = tile_of(request.corner());
     const auto last  = tile_of(request.corner() + request.size - vec2i{1});
+    if (!cache_ && !request.needs_plans() &&
+        (request.layer == map_layer::biomes || request.layer == map_layer::height ||
+         request.layer == map_layer::materials)) {
+        const auto clamp = [](int32 v) {
+            return std::clamp(v, content::world_tile_min, content::world_tile_max);
+        };
+        relief_->get_regions().prepare_raster(
+            {clamp(first.x), clamp(first.y)}, {clamp(last.x), clamp(last.y)}
+        );
+    }
     for (int32 z = first.y; z <= last.y; ++z) {
         for (int32 x = first.x; x <= last.x; ++x) {
             if (content::inside_world_tiles({x, z}))
@@ -462,6 +506,8 @@ auto measure_objects(
 auto map_builder::finish() -> std::expected<map_snapshot, std::string> {
     while (!ready())
         jobs_.wait();
+    if (cancelled_ && map_.request.fit_regions && !map_.request.valid())
+        return std::unexpected("Region overview exceeds 4096 pixels per side. Increase --scale.");
     if (cancelled_)
         return std::unexpected("Invalid map request or executor stopped");
     return std::move(map_);
@@ -471,6 +517,11 @@ auto map_builder::compose_() -> void {
     const auto low  = map_.request.corner();
     const auto high = low + map_.request.size - vec2i{1};
     auto& stats     = map_.stats;
+    if (map_.request.statistics || map_.request.layer == map_layer::rings ||
+        map_.request.layer == map_layer::difficulty) {
+        for (const auto& cell : relief_->get_regions().cells())
+            stats.outer_ring = std::max(stats.outer_ring, cell.address.ring);
+    }
     for (const auto& entry : plans_) {
         if (cancelled_.load(std::memory_order_relaxed))
             return;

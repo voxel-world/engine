@@ -46,226 +46,68 @@ auto pixel_of(
     };
 }
 
-struct growth_site {
-    region_id id;
-    vec2i origin;
-    float64 x;
-    float64 z;
-    float64 axis_x;
-    float64 axis_z;
-    float64 along;
-    float64 across;
-    float64 bend;
-
-    growth_site(
-        const region_map& map, vec2i cell
-    )
-        : id{region_registry::id_of(cell)}, origin{cell} {
-        const auto& p         = map.get_params();
-        const auto [sx, sz]   = map.site_of(cell);
-        x                     = sx / p.spacing_voxels;
-        z                     = sz / p.spacing_voxels;
-        const float64 angle   = cell_hash(cell, p.seed, 3) * std::numbers::pi_v<float64>;
-        axis_x                = std::cos(angle);
-        axis_z                = std::sin(angle);
-        const float64 stretch = 1.0 + p.stretch * (0.5 + 1.6 * cell_hash(cell, p.seed, 4));
-        const float64 scale   = 1.0 + p.stretch * (cell_hash(cell, p.seed, 5) - 0.5);
-        along                 = 1.0 / (stretch * scale * scale);
-        across                = stretch / (scale * scale);
-        bend                  = p.stretch * (cell_hash(cell, p.seed, 6) - 0.5) * 3.2;
-    }
-
-    auto cost(
-        float64 px, float64 pz, float64 wx, float64 wz, float64 core
-    ) const -> float64 {
-        if (px >= std::min<float64>(x, origin.x) - core &&
-            px <= std::max<float64>(x, origin.x) + core &&
-            pz >= std::min<float64>(z, origin.y) - core &&
-            pz <= std::max<float64>(z, origin.y) + core) {
-            return -1.0;
-        }
-        const float64 dx       = wx - x;
-        const float64 dz       = wz - z;
-        const float64 u        = dx * axis_x + dz * axis_z;
-        const float64 v        = dz * axis_x - dx * axis_z + bend * u * u;
-        const float64 farthest = std::max(std::abs(px - origin.x), std::abs(pz - origin.y));
-        const float64 excess   = std::max(0.0, farthest - 0.72);
-        return (u * u * along) + (v * v * across) + (excess * excess * 24.0);
-    }
-};
-
-auto grow_regions(
-    const region_map& map,
-    const perlin_noise& warp,
-    vec2i low,
-    vec2i size,
-    vec2i first_site,
-    int32 last_site
-) -> std::vector<region_id> {
-    const auto& p      = map.get_params();
-    const float64 core = std::clamp(72.0 / p.spacing_voxels, 0.10, 0.18);
-    const auto count   = static_cast<std::size_t>(size.x * size.y);
-    std::vector<region_id> ids(count);
-    thread_local std::vector<growth_site> sites;
-    sites.clear();
-    sites.reserve(4);
-    thread_local std::vector<int32> queue;
-    queue.clear();
-    queue.reserve(count);
-    for (int32 z = 0; z <= 1; ++z) {
-        for (int32 x = 0; x <= 1; ++x) {
-            const vec2i cell = first_site + vec2i{x, z};
-            if (std::abs(cell.x) > last_site || std::abs(cell.y) > last_site) {
-                continue;
-            }
-            const auto& site      = sites.emplace_back(map, cell);
-            constexpr int32 fixed = region_map::core_half_voxels / region_cell_voxels;
-            const int32 width     = std::min(size.x, fixed);
-            const int32 height    = std::min(size.y, fixed);
-            const int32 left      = x == 0 ? 0 : size.x - width;
-            const int32 top       = z == 0 ? 0 : size.y - height;
-            for (int32 dz = 0; dz < height; ++dz) {
-                for (int32 dx = 0; dx < width; ++dx) {
-                    const int32 at = (top + dz) * size.x + left + dx;
-                    ids[at]        = site.id;
-                    queue.push_back(at);
-                }
-            }
-        }
-    }
-
-    if (sites.size() == 1) {
-        std::ranges::fill(ids, sites.front().id);
-        return ids;
-    }
-
-    thread_local std::vector<region_id> preferred;
-    preferred.resize(count);
-    for (int32 z = 0; z < size.y; ++z) {
-        for (int32 x = 0; x < size.x; ++x) {
-            const int32 at = z * size.x + x;
-            if (ids[at] != void_region) {
-                continue;
-            }
-            const float64 vx = (low.x + x + 0.5) * region_cell_voxels;
-            const float64 vz = (low.y + z + 0.5) * region_cell_voxels;
-            const float64 fx = vx * p.warp_frequency;
-            const float64 fz = vz * p.warp_frequency;
-            const float64 px = vx / p.spacing_voxels;
-            const float64 pz = vz / p.spacing_voxels;
-            const float64 wx =
-                px + (warp.noise2d(fx + 11.0, fz + 3.0) * p.warp_voxels / p.spacing_voxels);
-            const float64 wz =
-                pz + (warp.noise2d(fx + 23.0, fz + 41.0) * p.warp_voxels / p.spacing_voxels);
-            float64 best = std::numeric_limits<float64>::max();
-            for (const auto& site : sites) {
-                const float64 cost = site.cost(px, pz, wx, wz, core);
-                if (cost < best) {
-                    preferred[at] = site.id;
-                    best          = cost;
-                }
-            }
-        }
-    }
-
-    const auto grow = [&](bool fill_gaps) {
-        for (std::size_t i = 0; i < queue.size(); ++i) {
-            const int32 at   = queue[i];
-            const auto claim = [&](int32 next) {
-                if (ids[next] == void_region && (fill_gaps || preferred[next] == ids[at])) {
-                    ids[next] = ids[at];
-                    queue.push_back(next);
-                }
-            };
-            const int32 x = at % size.x;
-            if (x > 0)
-                claim(at - 1);
-            if (x + 1 < size.x)
-                claim(at + 1);
-            if (at >= size.x)
-                claim(at - size.x);
-            if (at + size.x < size.x * size.y)
-                claim(at + size.x);
-        }
-    };
-    grow(false);
-    if (queue.size() != count) {
-        grow(true);
-    }
-    return ids;
-}
-
 }  // namespace
 
 struct region_map::growth_grid {
-    struct block {
-        mutable std::once_flag built;
-        mutable std::vector<region_id> ids;
-    };
+    params settings;
+    std::optional<int32> radius;
+    mutable std::once_flag once;
+    mutable region_partition partition;
+    mutable std::once_flag prepared;
+    mutable std::atomic<bool> local_ready = false;
+    mutable region_window window{};
+    mutable region_partition local;
 
-    int32 last_site;
-    int32 side;
-    std::vector<int32> cuts;
-    std::array<int32, world_half * 2> index{};
-    std::vector<block> blocks;
-
-    explicit growth_grid(
-        float64 spacing
+    growth_grid(
+        const params& source, std::optional<int32> limit
     )
-        : last_site{static_cast<int32>(std::floor(world_half * region_cell_voxels / spacing - 0.4))}
-        , side{2 * (last_site + 1)}
-        , cuts(static_cast<std::size_t>(side + 1))
-        , blocks(static_cast<std::size_t>(side * side)) {
-        cuts.front() = -world_half;
-        cuts.back()  = world_half;
-        for (int32 i = 1; i < side; ++i) {
-            cuts[i] = anchor_pixel(i - last_site - 1, spacing);
-        }
-        for (int32 i = 0; i < side; ++i) {
-            std::fill(
-                index.begin() + (world_half + cuts[i]),
-                index.begin() + (world_half + cuts[i + 1]),
-                i
-            );
-        }
+        : settings{source}, radius{limit} {}
+
+    auto get() const -> const region_partition& {
+        std::call_once(once, [this] { partition = build_region_partition(settings, radius); });
+        return partition;
     }
 
-    auto get(
-        const region_map& map, int32 x, int32 z
-    ) const -> const std::vector<region_id>& {
-        const auto& slot = blocks[z * side + x];
-        std::call_once(slot.built, [&] {
-            const vec2i low{cuts[x], cuts[z]};
-            const vec2i size{cuts[x + 1] - low.x, cuts[z + 1] - low.y};
-            const vec2i cell{x - last_site - 1, z - last_site - 1};
-            slot.ids = grow_regions(map, map.warp_, low, size, cell, last_site);
+    auto prepare(
+        region_window area
+    ) const -> void {
+        std::call_once(prepared, [this, area] {
+            local  = build_region_partition(settings, radius, area);
+            window = area;
+            local_ready.store(true, std::memory_order_release);
         });
-        return slot.ids;
     }
 
-    auto at(
-        const region_map& map, vec2i pixel
-    ) const -> region_id {
-        if (pixel.x < -world_half || pixel.x >= world_half || pixel.y < -world_half ||
-            pixel.y >= world_half) {
-            return void_region;
+    auto covering(
+        vec2i first, int32 width = 1
+    ) const -> const region_partition& {
+        if (local_ready.load(std::memory_order_acquire) && first.x >= window.first.x &&
+            first.y >= window.first.y && first.x + width - 1 <= window.last.x &&
+            first.y + width - 1 <= window.last.y)
+            return local;
+        return get();
+    }
+
+    auto read(
+        vec2i first, int32 width, std::span<region_id> output
+    ) const -> void {
+        const auto& data = covering(first, width);
+        for (int32 z = 0; z < width; ++z) {
+            for (int32 x = 0; x < width; ++x)
+                output[z * width + x] = data.owner(first + vec2i{x, z});
         }
-        const int32 x      = index[pixel.x + world_half];
-        const int32 z      = index[pixel.y + world_half];
-        const int32 offset = (pixel.y - cuts[z]) * (cuts[x + 1] - cuts[x]) + pixel.x - cuts[x];
-        return get(map, x, z)[offset];
     }
 
     auto distance_to_edge(
-        const region_map& map, region_id id, float64 x, float64 z
+        region_id id, float64 x, float64 z
     ) const -> float64 {
+        const auto& data   = get();
         const vec2i centre = pixel_of(x, z);
         float64 closest    = std::numeric_limits<float64>::max();
         const auto inspect = [&](int32 dx, int32 dz) {
             const vec2i pixel = centre + vec2i{dx, dz};
-            if (at(map, pixel) == id) {
+            if (data.owner(pixel) == id)
                 return;
-            }
             const float64 left = pixel.x * region_cell_voxels;
             const float64 top  = pixel.y * region_cell_voxels;
             const float64 sx   = x - std::clamp(x, left, left + region_cell_voxels);
@@ -280,76 +122,31 @@ struct region_map::growth_grid {
                 inspect(-r, -i);
             }
             const float64 reach = r * region_cell_voxels;
-            if (closest <= reach * reach) {
+            if (closest <= reach * reach)
                 return std::sqrt(closest);
-            }
-        }
-    }
-
-    auto read(
-        const region_map& map,
-        const region_registry& registry,
-        vec2i first,
-        int32 width,
-        std::span<region_id> output
-    ) const -> void {
-        const int32 end_x = std::min(first.x + width, world_half);
-        const int32 end_z = std::min(first.y + width, world_half);
-        for (int32 z = std::max(first.y, -world_half); z < end_z;) {
-            const int32 row    = index[z + world_half];
-            const int32 next_z = std::min(end_z, cuts[row + 1]);
-            for (int32 x = std::max(first.x, -world_half); x < end_x;) {
-                const int32 col    = index[x + world_half];
-                const int32 next_x = std::min(end_x, cuts[col + 1]);
-                const vec2i cell{col - last_site - 1, row - last_site - 1};
-                const vec2i closest{
-                    std::clamp(0, cell.x, cell.x + 1), std::clamp(0, cell.y, cell.y + 1)
-                };
-                if (registry.kind_of(closest) == region_kind::land) {
-                    const auto& ids    = get(map, col, row);
-                    const int32 stride = cuts[col + 1] - cuts[col];
-                    const vec2i farthest{
-                        std::max(std::abs(cell.x), std::abs(cell.x + 1)),
-                        std::max(std::abs(cell.y), std::abs(cell.y + 1))
-                    };
-                    const bool whole = registry.kind_of(farthest) == region_kind::land;
-                    for (int32 line = z; line < next_z; ++line) {
-                        const int32 source = (line - cuts[row]) * stride + x - cuts[col];
-                        const int32 target = (line - first.y) * width + x - first.x;
-                        if (whole) {
-                            std::copy_n(ids.data() + source, next_x - x, output.data() + target);
-                            continue;
-                        }
-                        for (int32 i = 0; i < next_x - x; ++i) {
-                            const auto id = ids[source + i];
-                            if (registry.describe(id).kind == region_kind::land) {
-                                output[target + i] = id;
-                            }
-                        }
-                    }
-                }
-                x = next_x;
-            }
-            z = next_z;
         }
     }
 };
 
 region_map::region_map(
-    params p
+    params p, std::optional<int32> radius
 )
     : params_{p}, warp_{p.seed ^ 0x5bd1e995U} {
     if (params_.prototype) {
         params_.spacing_voxels =
             std::clamp(std::isfinite(p.spacing_voxels) ? p.spacing_voxels : 256.0, 256.0, 4096.0);
-        growth_ = std::make_shared<const growth_grid>(params_.spacing_voxels);
+        growth_ = std::make_shared<const growth_grid>(params_, radius);
     }
 }
 
 auto region_map::site_of(
     vec2i cell
 ) const -> std::pair<float64, float64> {
-    const float64 spread = is_home(cell) ? 0.0 : params_.jitter * (params_.prototype ? 1.08 : 2.0);
+    if (growth_) {
+        const auto centre = anchor_of(cell);
+        return {centre.x, centre.y};
+    }
+    const float64 spread = is_home(cell) ? 0.0 : params_.jitter * 2.0;
     const float64 ox     = (cell_hash(cell, params_.seed, 1) - 0.5) * spread;
     const float64 oz     = (cell_hash(cell, params_.seed, 2) - 0.5) * spread;
     return {
@@ -361,6 +158,10 @@ auto region_map::site_of(
 auto region_map::anchor_of(
     vec2i cell
 ) const -> vec2i {
+    if (growth_) {
+        const auto* entry = growth_->get().cell_info(region_registry::id_of(cell));
+        return entry ? entry->centre : vec2i{};
+    }
     return vec2i{
                anchor_pixel(cell.x, params_.spacing_voxels),
                anchor_pixel(cell.y, params_.spacing_voxels)
@@ -384,13 +185,13 @@ auto region_map::nearest_(
     float64 x, float64 z, bool measure_edge
 ) const -> region_sample {
     if (growth_) {
-        const auto id = growth_->at(*this, pixel_of(x, z));
+        const auto id = growth_->get().owner(pixel_of(x, z));
         if (const auto cell = region_registry::cell_of(id)) {
-            const auto [sx, sz] = site_of(*cell);
-            const float64 distance =
-                measure_edge ? growth_->distance_to_edge(*this, id, x, z) : 0.0;
+            const auto [sx, sz]    = site_of(*cell);
+            const float64 distance = measure_edge ? growth_->distance_to_edge(id, x, z) : 0.0;
             return {.cell = *cell, .site_x = sx, .site_z = sz, .edge_distance = distance};
         }
+        return {.cell = region_registry::empty_cell};
     }
     const float64 f  = params_.warp_frequency;
     const float64 wx = x + (warp_.fractal((x * f) + 11.0, (z * f) + 3.0, 3) * params_.warp_voxels);
@@ -440,9 +241,16 @@ region_registry::region_registry(
 )
     : region_radius_{region_radius} {}
 
+region_registry::region_registry(
+    std::optional<int32> radius, const region_map& map
+)
+    : region_radius_{radius}, growth_{map.growth_} {}
+
 auto region_registry::id_of(
     vec2i cell
 ) -> region_id {
+    if (cell == empty_cell)
+        return void_region;
     const int32 span = (2 * cell_reach) + 1;
     const int32 x    = std::clamp(cell.x, -cell_reach, cell_reach) + cell_reach;
     const int32 z    = std::clamp(cell.y, -cell_reach, cell_reach) + cell_reach;
@@ -466,6 +274,10 @@ auto region_registry::cell_of(
 auto region_registry::kind_of(
     vec2i cell
 ) const -> region_kind {
+    if (cell == empty_cell)
+        return region_kind::empty;
+    if (growth_)
+        return growth_->get().info(id_of(cell)) ? region_kind::land : region_kind::empty;
     if (region_radius_ && std::max(std::abs(cell.x), std::abs(cell.y)) > *region_radius_) {
         return region_kind::empty;
     }
@@ -516,8 +328,8 @@ auto region_field::raster() const -> region_raster {
 region_layout::region_layout(
     region_map::params map, std::optional<int32> region_radius
 )
-    : map_{map}
-    , registry_{region_radius}
+    : map_{map, region_radius}
+    , registry_{region_radius, map_}
     , reach_voxels_{
           region_radius ?
               (static_cast<float64>(*region_radius) + search_reach + 0.5) * map.spacing_voxels +
@@ -525,9 +337,81 @@ region_layout::region_layout(
               std::numeric_limits<float64>::max()
       } {}
 
+auto region_layout::prepare_raster(
+    ::vw::content::tile_coord first, ::vw::content::tile_coord last
+) const -> void {
+    if (!map_.growth_ || map_.growth_->radius.has_value())
+        return;
+    if (!::vw::content::inside_world_tiles(first) || !::vw::content::inside_world_tiles(last) ||
+        first.x > last.x || first.y > last.y)
+        return;
+    const auto span    = (last - first + vec2i{1}) * region_raster_side;
+    const auto padding = 8.0 * map_.get_params().spacing_voxels / region_cell_voxels;
+    if (std::max(span.x, span.y) * 0.5 + region_field::margin + padding >= world_half * 0.8)
+        return;
+    map_.growth_->prepare(
+        {first * region_raster_side - vec2i{region_field::margin},
+         (last + vec2i{1}) * region_raster_side + vec2i{region_field::margin - 1}}
+    );
+}
+
+auto region_layout::extent_voxels() const -> int32 {
+    if (!map_.growth_ || !map_.growth_->radius)
+        return world_half * region_cell_voxels;
+    return map_.growth_->get().extent * region_cell_voxels;
+}
+
+auto region_layout::cell_info(
+    region_address address
+) const -> const region_cell* {
+    const auto list = cells();
+    const auto it   = std::ranges::lower_bound(list, address, {}, &region_cell::address);
+    return it != list.end() && it->address == address ? &*it : nullptr;
+}
+
+auto region_layout::cells() const -> std::span<const region_cell> {
+    if (!map_.growth_)
+        return {};
+    return map_.growth_->get().cells;
+}
+
+auto region_layout::regions() const -> std::span<const region_info> {
+    if (!map_.growth_)
+        return {};
+    return map_.growth_->get().regions;
+}
+
+auto region_layout::cell_info(
+    region_id id
+) const -> const region_cell* {
+    return map_.growth_ ? map_.growth_->get().cell_info(id) : nullptr;
+}
+
+auto region_layout::info(
+    region_id id
+) const -> const region_info* {
+    return map_.growth_ ? map_.growth_->get().info(id) : nullptr;
+}
+
+auto region_layout::primary_at(
+    int32 wx, int32 wz
+) const -> region_id {
+    if (!map_.growth_)
+        return region_at(wx, wz);
+    const auto pixel = pixel_of(wx, wz);
+    return map_.growth_->covering(pixel).primary(pixel);
+}
+
 auto region_layout::region_at(
     float64 x, float64 z
 ) const -> region_id {
+    if (map_.growth_) {
+        constexpr float64 limit = world_half * region_cell_voxels;
+        if (x < -limit || x >= limit || z < -limit || z >= limit)
+            return void_region;
+        const auto pixel = pixel_of(x, z);
+        return map_.growth_->covering(pixel).owner(pixel);
+    }
     if (std::max(std::abs(x), std::abs(z)) > reach_voxels_) {
         return void_region;
     }
@@ -541,10 +425,6 @@ auto region_layout::region_at(
     };
     if (!::vw::content::inside_world_columns(column)) {
         return void_region;
-    }
-    if (map_.growth_) {
-        const auto id = map_.growth_->at(map_, pixel_of(x, z));
-        return registry_.describe(id).kind == region_kind::land ? id : void_region;
     }
     const vec2i cell = map_.cell_at(x, z);
     return registry_.kind_of(cell) == region_kind::empty ?
@@ -567,9 +447,7 @@ auto region_layout::raster(
 ) const -> region_raster {
     region_raster cells;
     if (map_.growth_) {
-        map_.growth_->read(
-            map_, registry_, tile * region_raster_side, region_raster_side, cells.cells
-        );
+        map_.growth_->read(tile * region_raster_side, region_raster_side, cells.cells);
         return cells;
     }
     for (int32 z = 0; z < region_raster_side; ++z) {
@@ -596,7 +474,7 @@ auto region_layout::field(
     };
     field.ids.resize(all);
     if (map_.growth_) {
-        map_.growth_->read(map_, registry_, field.first_cell, n, field.ids);
+        map_.growth_->read(field.first_cell, n, field.ids);
         return field;
     }
     for (int32 z = 0; z < n; ++z) {

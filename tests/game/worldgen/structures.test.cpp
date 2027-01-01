@@ -228,74 +228,161 @@ TEST_CASE(
     "prototype structures fit open dungeons in every region and avoid cave volumes",
     "[world][structures]"
 ) {
-    const auto levels = overworld_levels(prototype_terrain(), prototype);
+    const auto params = prototype_terrain();
+    const auto relief = std::make_shared<const relief_noise>(
+        params, game::world_settings{.seed = 42, .region_radius = 2, .prototype = true}
+    );
+    const auto levels   = overworld_levels(relief);
+    const auto& regions = relief->get_regions();
+    const auto* home    = regions.info(region_registry::id_of({0, 0}));
+    REQUIRE(home);
     std::map<std::string, std::size_t, std::less<>> totals;
-    for (int32 z = -1; z <= 1; ++z) {
-        for (int32 x = -1; x <= 1; ++x) {
-            CAPTURE(x, z);
-            const auto id    = region_registry::id_of({x, z});
-            const auto plan  = levels.planner->plan(id);
-            const auto saved = content::encode_region_plan(plan);
-            REQUIRE(content::decode_region_plan(saved).value() == plan);
-            REQUIRE(content::encode_region_plan(levels.planner->plan(id)) == saved);
-            int32 dungeons = 0;
-            for (const auto& object : plan.objects) {
-                ++totals[object.kind];
-                if (object.kind == cave_object) {
-                    continue;
+    for (const auto& region : regions.regions()) {
+        const auto id = region.id;
+        CAPTURE(id, region.address.ring, region.address.sector, region.area);
+        const auto plan  = levels.planner->plan(id);
+        const auto saved = content::encode_region_plan(plan);
+        REQUIRE(content::decode_region_plan(saved).value() == plan);
+        REQUIRE(content::encode_region_plan(levels.planner->plan(id)) == saved);
+        int32 dungeons = 0;
+        for (const auto& object : plan.objects) {
+            ++totals[object.kind];
+            if (object.kind == cave_object) {
+                continue;
+            }
+            if (object.kind == finale_object) {
+                CHECK(region.address.ring == 1);
+                CHECK(std::ranges::contains(home->neighbours, id));
+            }
+            if (object.kind == dungeon_object) {
+                const auto layout = unpack_dungeon(object);
+                REQUIRE(layout);
+                const int32 rank = static_cast<int32>(std::lround(region.difficulty)) + dungeons++;
+                if (rank < 2) {
+                    CHECK(layout->floors == (rank == 0 ? 2 : 4));
+                } else {
+                    CHECK(layout->floors >= 5);
+                    CHECK(layout->floors <= 6);
                 }
-                if (object.kind == dungeon_object) {
-                    const auto layout = unpack_dungeon(object);
-                    REQUIRE(layout);
-                    const int32 rank = std::abs(x) + std::abs(z) + dungeons++;
-                    if (rank < 2) {
-                        CHECK(layout->floors == (rank == 0 ? 2 : 4));
-                    } else {
-                        CHECK(layout->floors >= 5);
-                        CHECK(layout->floors <= 6);
-                    }
-                    REQUIRE(layout->stairs.size() >= static_cast<std::size_t>(layout->floors));
-                    CHECK(
-                        std::ranges::count(layout->rooms, room_kind::heart, &dungeon_room::kind) ==
-                        1
-                    );
-                    for (int32 floor = 0; floor < layout->floors; ++floor) {
-                        check_floor(*layout, floor);
-                    }
-                    const vec2i door{layout->entrance.x, layout->entrance.z};
-                    const auto patch = std::ranges::find_if(plan.ground, [&](const auto& p) {
-                        return p.level && p.distance_to(door.x, door.y) == 0;
-                    });
-                    REQUIRE(patch != plan.ground.end());
-                    CHECK(*patch->level == layout->entrance.y - 1);
-                    CHECK(patch->high.x - patch->low.x < 20);
-                    CHECK(patch->high.y - patch->low.y < 20);
+                REQUIRE(layout->stairs.size() >= static_cast<std::size_t>(layout->floors));
+                CHECK(
+                    std::ranges::count(layout->rooms, room_kind::heart, &dungeon_room::kind) == 1
+                );
+                for (int32 floor = 0; floor < layout->floors; ++floor) {
+                    check_floor(*layout, floor);
                 }
-                REQUIRE(levels.objects.shape_of(object));
-                const auto box       = object.bounds;
-                constexpr int32 cell = content::region_cell_voxels;
-                for (int32 cz = content::tile_floor_div(box.low.z, cell);
-                     cz <= content::tile_floor_div(box.high.z, cell);
-                     ++cz) {
-                    for (int32 cx = content::tile_floor_div(box.low.x, cell);
-                         cx <= content::tile_floor_div(box.high.x, cell);
-                         ++cx) {
-                        REQUIRE(levels.layout->region_at({cx, cz}) == id);
-                    }
-                }
-                for (const auto& other : plan.objects) {
-                    if (&other != &object) {
-                        CHECK_FALSE(other.bounds.meets(box.low, box.high));
-                    }
+                const vec2i door{layout->entrance.x, layout->entrance.z};
+                const auto patch = std::ranges::find_if(plan.ground, [&](const auto& p) {
+                    return p.level && p.distance_to(door.x, door.y) == 0;
+                });
+                REQUIRE(patch != plan.ground.end());
+                CHECK(*patch->level == layout->entrance.y - 1);
+                CHECK(patch->high.x - patch->low.x < 20);
+                CHECK(patch->high.y - patch->low.y < 20);
+            }
+            REQUIRE(levels.objects.shape_of(object));
+            const auto box       = object.bounds;
+            constexpr int32 cell = content::region_cell_voxels;
+            for (int32 cz = content::tile_floor_div(box.low.z, cell);
+                 cz <= content::tile_floor_div(box.high.z, cell);
+                 ++cz) {
+                for (int32 cx = content::tile_floor_div(box.low.x, cell);
+                     cx <= content::tile_floor_div(box.high.x, cell);
+                     ++cx) {
+                    REQUIRE(levels.layout->region_at({cx, cz}) == id);
                 }
             }
+            for (const auto& other : plan.objects) {
+                if (&other != &object) {
+                    CHECK_FALSE(other.bounds.meets(box.low, box.high));
+                }
+            }
+        }
+        const float64 side =
+            static_cast<float64>(params.region_spacing_voxels) / content::region_cell_voxels;
+        const auto fraction = region.area / (side * side);
+        if (fraction < 1.5) {
             CHECK(dungeons >= 1);
             CHECK(dungeons <= 3);
+        } else if (fraction < 2.5) {
+            CHECK(dungeons >= 2);
+            CHECK(dungeons <= 5);
+        } else {
+            CHECK(dungeons >= 3);
+            CHECK(dungeons <= 7);
         }
     }
     CHECK(totals[std::string{altar_object}] == 1);
     CHECK(totals[std::string{shrine_object}] == 1);
     CHECK(totals[std::string{finale_object}] == 1);
+}
+
+TEST_CASE(
+    "prototype merged structure plans survive radius expansion byte for byte", "[world][structures]"
+) {
+    auto params                    = prototype_terrain();
+    params.region_merge_chance     = 1.0F;
+    params.region_cross_ring_merge = 1.0F;
+    params.dungeons_min            = 2;
+    const auto make                = [&](int32 radius) {
+        return std::make_shared<const relief_noise>(
+            params, world_settings{.seed = 42, .region_radius = radius, .prototype = true}
+        );
+    };
+    const auto home    = make(0);
+    const auto inner   = make(1);
+    const auto outer   = make(3);
+    const auto first   = overworld_levels(home);
+    const auto second  = overworld_levels(inner);
+    const auto third   = overworld_levels(outer);
+    const auto home_id = region_registry::id_of({0, 0});
+    CHECK(first.planner->plan(home_id) == second.planner->plan(home_id));
+    int32 finales = 0;
+    for (const auto& region : inner->get_regions().regions()) {
+        CAPTURE(region.id);
+        const auto before = second.planner->plan(region.id);
+        const auto after  = third.planner->plan(region.id);
+        CHECK(content::encode_region_plan(before) == content::encode_region_plan(after));
+        finales += static_cast<int32>(
+            std::ranges::count(before.objects, finale_object, &content::placed_object::kind)
+        );
+    }
+    CHECK(finales == 1);
+    const region_info* largest = nullptr;
+    for (const auto& region : outer->get_regions().regions()) {
+        if (!inner->get_regions().info(region.id)) {
+            content::region_plan hidden{.region = region.id};
+            CHECK(structure_planner{*inner}.plan(hidden) == 0);
+            CHECK(hidden.objects.empty());
+            CHECK(hidden.ground.empty());
+        }
+        if (region.members.size() <= 1) {
+            continue;
+        }
+        if (!largest || region.area > largest->area) {
+            largest = &region;
+        }
+        for (const auto id : region.members) {
+            if (id != region.id) {
+                content::region_plan absorbed{.region = id};
+                CHECK(structure_planner{*outer}.plan(absorbed) == 0);
+                CHECK(absorbed.objects.empty());
+                CHECK(absorbed.ground.empty());
+            }
+        }
+    }
+    REQUIRE(largest);
+    const auto nominal = params.region_spacing_voxels / content::region_cell_voxels;
+    REQUIRE(largest->area >= 2.5 * nominal * nominal);
+    const auto plan = third.planner->plan(largest->id);
+    const auto count =
+        std::ranges::count(plan.objects, dungeon_object, &content::placed_object::kind);
+    CHECK(count >= 4);
+    CHECK(count <= 7);
+
+    params.dungeons_max = params.dungeons_min;
+    const auto fixed    = overworld_levels(make(3)).planner->plan(largest->id);
+    CHECK(std::ranges::count(fixed.objects, dungeon_object, &content::placed_object::kind) == 2);
 }
 
 TEST_CASE(
@@ -387,24 +474,37 @@ TEST_CASE(
         testing::planned_terrain world{
             params, {.seed = 0, .region_radius = std::nullopt, .prototype = true}
         };
-        const auto& levels   = world.levels();
-        constexpr int32 cell = content::region_cell_voxels;
-        constexpr int32 edge = (content::world_tile_max + 1) * content::tile_side_voxels;
-        const int32 last     = static_cast<int32>(std::floor(edge / spacing - 0.4));
-        for (const auto site :
-             {vec2i{0, 0},
-              vec2i{0, 1},
-              vec2i{1, 1},
-              vec2i{-last, -last},
-              vec2i{last, last},
-              vec2i{-last, last},
-              vec2i{last, -last}}) {
-            CAPTURE(site.x, site.y);
-            const auto id   = region_registry::id_of(site);
+        const auto& levels    = world.levels();
+        constexpr int32 cell  = content::region_cell_voxels;
+        constexpr int32 first = content::world_tile_min * content::tile_side_voxels;
+        constexpr int32 last  = (content::world_tile_max + 1) * content::tile_side_voxels - 1;
+        const auto& regions   = world.relief().get_regions();
+        std::set<content::region_id> targets{region_registry::id_of({0, 0})};
+        for (const int32 x : {first, last}) {
+            for (const int32 z : {first, last}) {
+                const auto id = regions.region_at(x, z);
+                REQUIRE(id != content::void_region);
+                targets.insert(id);
+            }
+        }
+        for (const auto& region : regions.regions()) {
+            if (targets.size() >= 7) {
+                break;
+            }
+            if (region.address.ring == 1) {
+                targets.insert(region.id);
+            }
+        }
+        REQUIRE(targets.size() >= 7);
+        for (const auto id : targets) {
+            CAPTURE(id);
+            const auto* owner = regions.info(id);
+            REQUIRE(owner);
             const auto plan = levels.planner->plan(id);
             REQUIRE(
                 std::ranges::count(plan.objects, dungeon_object, &content::placed_object::kind) == 3
             );
+            std::set<content::region_id> occupied;
             for (const auto& object : plan.objects) {
                 if (object.kind != dungeon_object) {
                     continue;
@@ -412,6 +512,9 @@ TEST_CASE(
                 const auto layout = unpack_dungeon(object);
                 REQUIRE(layout);
                 const auto& box = object.bounds;
+                occupied.insert(regions.primary_at(
+                    std::midpoint(box.low.x, box.high.x), std::midpoint(box.low.z, box.high.z)
+                ));
                 if (!walked_approach && layout->compact) {
                     const auto door = layout->entrance;
                     const auto path = std::ranges::find_if(plan.ground, [&](const auto& patch) {
@@ -444,6 +547,10 @@ TEST_CASE(
                         CHECK_FALSE(other.bounds.meets(box.low, box.high));
                     }
                 }
+            }
+            CHECK(occupied.size() == owner->members.size());
+            for (const auto member : owner->members) {
+                CHECK(occupied.contains(member));
             }
         }
     }

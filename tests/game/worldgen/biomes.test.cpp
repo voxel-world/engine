@@ -138,6 +138,9 @@ TEST_CASE(
     const auto base     = prototype_terrain();
     const auto custom   = parse_terrain_settings(
         R"({"world":{
+        "region_ring_density":6.75,"region_count_variation":0.25,
+        "region_radial_jitter":0.12,"region_size_variation":1,"region_bend":0.5,
+        "region_merge_chance":0.9,"region_cross_ring_merge":0.3,"region_merge_limit":2,
         "region_stretch":0.1,"height_scale":2,"grass_density":0,"tree_density":1.5,
         "cave_density":0.1,"cave_depth_chunks":7,"cave_branching":1,
         "dungeons_min":2,"dungeons_max":2,"dungeon_floors":6,"dungeon_rooms":14,
@@ -153,6 +156,14 @@ TEST_CASE(
     const auto restored = parse_terrain_settings(text, catalog, base);
     REQUIRE(restored);
     CHECK(dump_terrain_settings(*restored, catalog) == text);
+    CHECK(restored->region_ring_density == 6.75F);
+    CHECK(restored->region_count_variation == 0.25F);
+    CHECK(restored->region_radial_jitter == 0.12F);
+    CHECK(restored->region_size_variation == 1.0F);
+    CHECK(restored->region_bend == 0.5F);
+    CHECK(restored->region_merge_chance == 0.9F);
+    CHECK(restored->region_cross_ring_merge == 0.3F);
+    CHECK(restored->region_merge_limit == 2);
     CHECK(restored->dungeon_floors == 6);
     CHECK(restored->dungeon_rooms == 14);
     CHECK(restored->dungeon_depth_chunks == 7);
@@ -182,6 +193,12 @@ TEST_CASE(
           R"("dungeon_floors":3.5)",
           R"("seed":42)",
           R"("region_radius":2)",
+          R"("region_ring_density":0)",
+          R"("region_radial_jitter":0.46)",
+          R"("region_merge_chance":1.1)",
+          R"("region_merge_limit":0)",
+          R"("region_merge_limit":4)",
+          R"("region_merge_limit":2.5)",
           R"("tree_density":2.1)",
           R"("height_scale":0)",
           R"("cave_depth_chunks":0)"}) {

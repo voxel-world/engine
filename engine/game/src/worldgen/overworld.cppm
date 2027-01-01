@@ -42,6 +42,8 @@ private:
 
 [[nodiscard]] auto overworld_levels(std::shared_ptr<const relief_noise> relief)
     -> ecs::generation_levels;
+[[nodiscard]] auto region_overview_size(const terrain_params& terrain, world_settings settings)
+    -> int32;
 [[nodiscard]] auto prototype_terrain() -> terrain_params;
 [[nodiscard]] auto overworld_levels(terrain_params params, world_settings settings = {})
     -> ecs::generation_levels;

@@ -20,6 +20,14 @@ struct terrain_number_field {
 
 constexpr std::array number_fields = {
     terrain_number_field{"region_spacing_voxels", &P::region_spacing_voxels, 256.0F, 4096.0F},
+    terrain_number_field{"region_ring_density", &P::region_ring_density, 5.0F, 7.0F},
+    terrain_number_field{"region_count_variation", &P::region_count_variation},
+    terrain_number_field{"region_radial_jitter", &P::region_radial_jitter, 0.0F, 0.45F},
+    terrain_number_field{"region_size_variation", &P::region_size_variation},
+    terrain_number_field{"region_bend", &P::region_bend},
+    terrain_number_field{"region_merge_chance", &P::region_merge_chance},
+    terrain_number_field{"region_cross_ring_merge", &P::region_cross_ring_merge},
+    terrain_number_field{"region_merge_limit", &P::region_merge_limit, 1.0F, 3.0F},
     terrain_number_field{"region_stretch", &P::region_stretch},
     terrain_number_field{"region_jitter", &P::region_jitter, 0.0F, 0.45F},
     terrain_number_field{"region_warp_voxels", &P::region_warp_voxels, 0.0F, 200.0F},

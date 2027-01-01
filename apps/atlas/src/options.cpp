@@ -61,7 +61,7 @@ auto parse_options(
     std::span<char*> arguments
 ) -> std::expected<options, std::string> {
     auto world = game::world_options_from(
-        arguments, {.settings = {.region_radius = 1, .prototype = true}, .file = VW_ATLAS_SETTINGS}
+        arguments, {.settings = {.region_radius = 2, .prototype = true}, .file = VW_ATLAS_SETTINGS}
     );
     if (!world)
         return std::unexpected(world.error());
@@ -148,11 +148,9 @@ auto parse_options(
 auto overview_size(
     const game::terrain_params& terrain, game::world_settings settings
 ) -> int32 {
+    if (settings.prototype)
+        return game::region_overview_size(terrain, settings);
     if (!settings.region_radius)
-        return world_side;
-    if (settings.prototype &&
-        (static_cast<float64>(*settings.region_radius) + 1.4) * terrain.region_spacing_voxels >
-            world_side * 0.5)
         return world_side;
     const auto span = terrain.region_spacing_voxels *
             (static_cast<float32>(*settings.region_radius) * 2.0F + 2.25F) +
@@ -168,6 +166,9 @@ auto fit_request(
     if (args.fit) {
         const auto side = overview_size(terrain, args.world.settings);
         view.size       = {side, side};
+        view.fit_regions =
+            args.world.settings.prototype && args.world.settings.region_radius.has_value();
+        view.auto_scale = args.auto_scale;
     }
     if (args.auto_scale)
         view.scale = std::max(1, (std::max(view.size.x, view.size.y) + 1023) / 1024);
@@ -205,7 +206,8 @@ auto map_request::valid() const -> bool {
     const auto inside = [](int32 value) {
         return value >= -world_side / 2 && value < world_side / 2;
     };
-    return (!floor || (!slice_y && *floor >= 0 && *floor < 6)) && inside(centre.x) &&
+    return static_cast<std::size_t>(layer) < layer_names.size() &&
+        (!floor || (!slice_y && *floor >= 0 && *floor < 6)) && inside(centre.x) &&
         inside(centre.y) && size.x > 0 && size.y > 0 && size.x <= world_side &&
         size.y <= world_side && scale > 0 && scale <= world_side && pixels().x <= limit_pixels &&
         pixels().y <= limit_pixels;

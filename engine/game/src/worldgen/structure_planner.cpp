@@ -8,6 +8,7 @@ namespace vw::game {
 
 namespace {
 
+using ::vw::content::region_id;
 using ::vw::content::region_plan;
 using ::vw::content::tile_floor_div;
 
@@ -237,38 +238,73 @@ auto dungeon_at(
     return true;
 }
 
+auto hosts_finale(
+    const relief_noise& relief, const region_info& region
+) -> bool {
+    if (region.address.ring != 1) {
+        return false;
+    }
+    const auto& layout = relief.get_regions();
+    const auto* home   = layout.info(region_registry::id_of({0, 0}));
+    if (!home) {
+        return false;
+    }
+    std::vector<region_id> candidates;
+    for (const auto id : home->neighbours) {
+        if (const auto* neighbour = layout.info(id); neighbour && neighbour->address.ring == 1) {
+            candidates.push_back(id);
+        }
+    }
+    std::ranges::sort(candidates);
+    return !candidates.empty() &&
+        candidates[relief.settings().seed % candidates.size()] == region.id;
+}
+
+struct dungeon_quota {
+    int32 minimum;
+    int32 maximum;
+};
+
+auto quota_for(
+    const terrain_params& params, const region_info& region
+) -> dungeon_quota {
+    const auto minimum = std::clamp(params.dungeons_min, 1, 3);
+    const auto maximum = std::clamp(params.dungeons_max, minimum, 3);
+    if (minimum == maximum) {
+        return {minimum, maximum};
+    }
+    constexpr float64 cell = ::vw::content::region_cell_voxels;
+    const float64 spacing  = params.region_spacing_voxels;
+    const float64 area     = region.area * cell * cell / (spacing * spacing);
+    const int32 bonus      = area >= 2.5 ? 2 : area >= 1.5 ? 1 : 0;
+    const int32 capacity   = 3 * static_cast<int32>(region.members.size());
+    return {std::min(minimum + bonus, capacity), maximum + (2 * bonus)};
+}
+
 class site_search {
 public:
     site_search(
-        const relief_noise& relief, region_plan& plan, vec2i cell
+        const relief_noise& relief, region_plan& plan, const region_info& region
     )
         : relief_{relief}
         , plan_{plan}
-        , cell_{cell}
-        , dice_{(relief.settings().seed ^ (static_cast<uint32>(plan.region) * 0x9E3779B9U)) | 1U} {
-        const auto& map    = relief.get_regions().map();
-        const auto [x, z]  = map.site_of(cell);
-        const auto spacing = map.get_params().spacing_voxels;
-        site_   = {static_cast<int32>(std::lround(x)), static_cast<int32>(std::lround(z))};
-        origin_ = map.anchor_of(cell);
-        reach_  = static_cast<int32>(spacing * 0.49);
-    }
+        , region_{region}
+        , dice_{(relief.settings().seed ^ (static_cast<uint32>(plan.region) * 0x9E3779B9U)) | 1U}
+        , reach_{static_cast<int32>(relief.params().region_spacing_voxels * 0.49)} {}
 
     auto run() -> uint32 {
-        const auto& params = relief_.params();
-        const bool home    = region_map::is_home(cell_);
-        constexpr std::array ends{vec2i{0, 1}, vec2i{1, 0}, vec2i{0, -1}, vec2i{-1, 0}};
-        const bool terminal        = cell_ == ends[relief_.settings().seed % ends.size()];
+        const auto& params         = relief_.params();
+        const bool home            = region_.address.ring == 0;
+        const bool terminal        = hosts_finale(relief_, region_);
         const auto initial_objects = plan_.objects.size();
         const auto initial_ground  = plan_.ground.size();
         if (home) {
-            place_(altar);
+            place_(altar, 0);
         } else if (terminal) {
-            place_(finale);
+            place_(finale, 0);
         }
-        const auto minimum = std::clamp(params.dungeons_min, 1, 3);
-        const auto maximum = std::clamp(params.dungeons_max, minimum, 3);
-        const int32 count  = minimum + random_(maximum - minimum + 1);
+        const auto [minimum, maximum] = quota_for(params, region_);
+        const int32 count             = minimum + random_(maximum - minimum + 1);
         for (int32 index = 0; index < count; ++index) {
             if (!dungeon_(index)) {
                 if (index < minimum) {
@@ -290,13 +326,15 @@ public:
             }
         }
         if (home) {
-            place_(shrine);
+            place_(shrine, 0);
         }
-        if (density_(params.ruins_density)) {
-            place_(ruins);
-        }
-        if (density_(params.graveyard_density)) {
-            place_(graveyard);
+        for (std::size_t member = 0; member < region_.members.size(); ++member) {
+            if (density_(params.ruins_density)) {
+                place_(ruins, member);
+            }
+            if (density_(params.graveyard_density)) {
+                place_(graveyard, member);
+            }
         }
         return rejected_;
     }
@@ -319,28 +357,39 @@ private:
         return upper | dice_();
     }
 
+    auto centre_(
+        std::size_t member
+    ) const -> vec2i {
+        return relief_.get_regions().cell_info(region_.members[member])->centre;
+    }
+
     auto nearby_(
-        int32 trial
+        vec2i centre, int32 trial
     ) -> vec2i {
         if (trial == 0) {
-            return site_;
-        }
-        if (trial == 1) {
-            return origin_;
+            return centre;
         }
         const auto offset = [&]() { return random_(reach_ * 2 + 1) - reach_; };
-        return (trial % 2 == 0 ? origin_ : site_) + vec2i{offset(), offset()};
+        return centre + vec2i{offset(), offset()};
     }
 
     auto place_(
-        const placement_rules& rules
+        const placement_rules& rules, std::size_t member
     ) -> void {
-        const auto seed = seed_();
+        const auto seed   = seed_();
+        const auto centre = centre_(member);
         for (int32 trial = 0; trial < rules.attempts; ++trial) {
-            if (surface_at(relief_, plan_, nearby_(trial), rules, seed)) {
+            const auto at = nearby_(centre, trial);
+            if (relief_.get_regions().primary_at(at.x, at.y) == region_.members[member] &&
+                surface_at(relief_, plan_, at, rules, seed)) {
                 return;
             }
             ++rejected_;
+        }
+        if (rules.kind == finale_object) {
+            auto required      = rules;
+            required.variation = 0;
+            surface_at(relief_, plan_, centre, required, seed);
         }
     }
 
@@ -348,7 +397,7 @@ private:
         int32 index
     ) -> dungeon_spec {
         const auto& params    = relief_.params();
-        const int32 rank      = std::abs(cell_.x) + std::abs(cell_.y) + index;
+        const int32 rank      = static_cast<int32>(std::lround(region_.difficulty)) + index;
         const int32 automatic = rank == 0 ? 2 : rank == 1 ? 4 : 5 + random_(2);
         return {
             .floors =
@@ -366,7 +415,7 @@ private:
         if (home || terminal) {
             auto landmark      = home ? altar : finale;
             landmark.variation = 0;
-            if (!surface_at(relief_, fallback, origin_, landmark, seed_())) {
+            if (!surface_at(relief_, fallback, centre_(0), landmark, seed_())) {
                 return false;
             }
         }
@@ -375,8 +424,10 @@ private:
         constexpr int32 z    = edge - 46;
         const std::array sites{vec2i{x, z}, vec2i{-x, z}, vec2i{x, z - edge}};
         for (int32 index = 0; index < count; ++index) {
-            const auto spec = spec_(index);
-            if (!reserve_dungeon(relief_, fallback, origin_ + sites[index], spec, seed_())) {
+            const auto spec   = spec_(index);
+            const auto member = static_cast<std::size_t>(index) % region_.members.size();
+            const auto slot   = static_cast<std::size_t>(index) / region_.members.size();
+            if (!reserve_dungeon(relief_, fallback, centre_(member) + sites[slot], spec, seed_())) {
                 return false;
             }
         }
@@ -386,17 +437,21 @@ private:
     auto dungeon_(
         int32 index
     ) -> bool {
-        const auto seed = seed_();
-        auto spec       = spec_(index);
+        const auto seed   = seed_();
+        auto spec         = spec_(index);
+        const auto member = static_cast<std::size_t>(index) % region_.members.size();
+        const auto origin = centre_(member);
         for (const bool compact : {false, true}) {
             spec.compact = compact;
             for (int32 trial = 0; trial < 48; ++trial) {
-                auto centre = nearby_(trial);
-                if (index == 0 && region_map::is_home(cell_) && trial < 16) {
+                auto centre = nearby_(origin, trial);
+                if (index == 0 && region_.address.ring == 0 && trial < 16) {
                     const int32 x = (trial % 2 == 0 ? 1 : -1) * (72 + random_(48));
-                    centre        = {x, random_(129) - 64 - spec.entrance_offset(seed).y};
+                    centre = origin + vec2i{x, random_(129) - 64 - spec.entrance_offset(seed).y};
                 }
-                if (dungeon_at(relief_, plan_, centre, spec, seed)) {
+                if (relief_.get_regions().primary_at(centre.x, centre.y) ==
+                        region_.members[member] &&
+                    dungeon_at(relief_, plan_, centre, spec, seed)) {
                     return true;
                 }
                 ++rejected_;
@@ -407,11 +462,9 @@ private:
 
     const relief_noise& relief_;
     region_plan& plan_;
-    vec2i cell_;
+    const region_info& region_;
     std::minstd_rand dice_;
-    vec2i site_{};
-    vec2i origin_{};
-    int32 reach_     = 0;
+    int32 reach_;
     uint32 rejected_ = 0;
 };
 
@@ -425,11 +478,12 @@ structure_planner::structure_planner(
 auto structure_planner::plan(
     region_plan& plan
 ) const -> uint32 {
-    const auto region = relief_->get_regions().registry().describe(plan.region);
-    if (region.kind == region_kind::empty) {
+    const auto& layout = relief_->get_regions();
+    const auto* region = layout.info(plan.region);
+    if (!region || region->members.empty()) {
         return 0;
     }
-    return site_search{*relief_, plan, region.cell}.run();
+    return site_search{*relief_, plan, *region}.run();
 }
 
 }  // namespace vw::game

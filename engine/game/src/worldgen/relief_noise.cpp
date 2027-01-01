@@ -34,13 +34,21 @@ relief_noise::relief_noise(
     , noise_(settings.seed)
     , regions_(
           region_map::params{
-              .seed           = settings.seed,
-              .spacing_voxels = params_.region_spacing_voxels,
-              .jitter         = params_.region_jitter,
-              .warp_voxels    = params_.region_warp_voxels,
-              .warp_frequency = params_.region_warp_frequency,
-              .stretch        = params_.region_stretch,
-              .prototype      = settings.prototype,
+              .seed             = settings.seed,
+              .spacing_voxels   = params_.region_spacing_voxels,
+              .jitter           = params_.region_jitter,
+              .warp_voxels      = params_.region_warp_voxels,
+              .warp_frequency   = params_.region_warp_frequency,
+              .stretch          = params_.region_stretch,
+              .prototype        = settings.prototype,
+              .ring_density     = params_.region_ring_density,
+              .count_variation  = params_.region_count_variation,
+              .radial_jitter    = params_.region_radial_jitter,
+              .size_variation   = params_.region_size_variation,
+              .bend             = params_.region_bend,
+              .merge_chance     = params_.region_merge_chance,
+              .cross_ring_merge = params_.region_cross_ring_merge,
+              .merge_limit      = params_.region_merge_limit,
           },
           settings.region_radius
       )

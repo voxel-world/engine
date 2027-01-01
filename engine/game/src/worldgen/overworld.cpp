@@ -76,10 +76,25 @@ auto overworld_levels(
     return levels;
 }
 
+auto region_overview_size(
+    const terrain_params& terrain, world_settings settings
+) -> int32 {
+    constexpr int32 tile = ::vw::content::tile_side_voxels;
+    constexpr int32 side = ::vw::content::world_tiles_side;
+    if (!settings.region_radius)
+        return tile * side;
+    const auto ring    = *settings.region_radius;
+    const bool crosses = ring > 0 && terrain.region_merge_limit > 1 &&
+        terrain.region_merge_chance > 0 && terrain.region_cross_ring_merge > 0;
+    const float64 radius = (ring + (crosses ? 1 : 0) + 1.4) * terrain.region_spacing_voxels;
+    const int32 tiles    = static_cast<int32>(std::ceil(2.0 * radius / tile));
+    return std::clamp(tiles, 1, side) * tile;
+}
+
 auto prototype_terrain() -> terrain_params {
     terrain_params params;
     params.region_spacing_voxels = 640.0F;
-    params.region_warp_voxels    = 64.0F;
+    params.region_warp_voxels    = 120.0F;
     params.biome_blend           = 0.12F;
     params.tone_blend            = 0.15F;
     params.biomes                = prototype_biomes();

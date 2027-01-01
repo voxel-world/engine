@@ -14,7 +14,7 @@ using namespace vw::atlas;
 
 namespace {
 
-constexpr game::world_settings prototype{.seed = 42, .region_radius = 1, .prototype = true};
+constexpr game::world_settings prototype{.seed = 42, .region_radius = 2, .prototype = true};
 
 auto parse(
     std::vector<std::string> arguments
@@ -24,6 +24,15 @@ auto parse(
         argv.push_back(arg.data());
     }
     return parse_options(argv);
+}
+
+auto pixel_at(
+    const gfx::image_rgba& image, vec2i at
+) -> color {
+    const auto offset =
+        (static_cast<std::size_t>(at.y) * image.width + at.x) * gfx::image_rgba::channels;
+    const auto* p = image.pixels.data() + offset;
+    return {p[0], p[1], p[2], p[3]};
 }
 
 }  // namespace
@@ -84,6 +93,33 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "atlas CLI keeps the first five layer shortcuts and accepts the region layers", "[atlas]"
+) {
+    constexpr std::array names{
+        "regions",
+        "biomes",
+        "height",
+        "materials",
+        "vegetation",
+        "cells",
+        "rings",
+        "difficulty",
+        "neighbours"
+    };
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        CAPTURE(i);
+        const auto args = parse({std::format("--layer={}", names[i]), "--png=atlas.png"});
+        REQUIRE(args);
+        CHECK(args->world.settings.prototype);
+        CHECK(args->world.settings.region_radius == 2);
+        CHECK(args->request.layer == static_cast<map_layer>(i));
+        CHECK(args->request.needs_plans() == (args->request.layer == map_layer::vegetation));
+    }
+    const auto terrain = game::prototype_terrain();
+    CHECK(overview_size(terrain, prototype) == game::region_overview_size(terrain, prototype));
+}
+
+TEST_CASE(
     "atlas CLI preserves explicit scale and bounds the output resolution", "[atlas]"
 ) {
     const auto terrain = game::prototype_terrain();
@@ -109,13 +145,61 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "atlas fits elongated outer regions without clipping or changing explicit windows", "[atlas]"
+) {
+    auto params                   = game::prototype_terrain();
+    params.region_spacing_voxels  = 4096.0F;
+    params.region_ring_density    = 5.0F;
+    params.region_count_variation = 1.0F;
+    params.region_jitter          = 0.45F;
+    params.region_radial_jitter   = 0.45F;
+    params.region_stretch         = 1.0F;
+    params.region_size_variation  = 1.0F;
+    params.region_bend            = 1.0F;
+    params.region_warp_voxels     = 0.0F;
+    params.region_merge_chance    = 0.0F;
+    const auto args               = parse({"--seed=66", "--region-radius=2", "--layer=regions"});
+    REQUIRE(args);
+    const auto view = fit_request(*args, params);
+    REQUIRE(view);
+    task_executor executor{3};
+    const auto map = build_map(executor, *view, params, args->world.settings);
+    REQUIRE(map);
+    const auto& layout = map->relief->get_regions();
+    CHECK(layout.region_at(848, 14080) != content::void_region);
+    CHECK(map->request.size.y / 2 > 14080);
+    CHECK(map->request.size.y / 2 >= layout.extent_voxels());
+    CHECK(map->request.pixels().x <= 1024);
+    const auto limited = parse({"--seed=66", "--region-radius=2", "--size=28160x28160"});
+    REQUIRE(limited);
+    const auto crop = fit_request(*limited, params);
+    REQUIRE(crop);
+    CHECK_FALSE(crop->fit_regions);
+    CHECK(crop->size == vec2i{28160});
+    auto explicit_scale       = *view;
+    explicit_scale.scale      = 7;
+    explicit_scale.auto_scale = false;
+    REQUIRE(explicit_scale.valid());
+    const auto rejected = build_map(executor, explicit_scale, params, args->world.settings);
+    REQUIRE_FALSE(rejected);
+    CHECK(rejected.error().contains("--scale"));
+    map_builder interactive{executor, explicit_scale, params, args->world.settings, true};
+    const auto resized = interactive.finish();
+    REQUIRE(resized);
+    CHECK(resized->request.scale == map->request.scale);
+    CHECK(resized->request.size == map->request.size);
+}
+
+TEST_CASE(
     "atlas non-divisor scale samples match the game across negative tile seams", "[atlas]"
 ) {
     const map_request view{
         .centre = {-512, -512}, .size = {37, 32}, .scale = 7, .layer = map_layer::materials
     };
     task_executor executor{3};
-    const auto map = build_map(executor, view, game::prototype_terrain(), prototype);
+    auto settings = prototype;
+    settings.region_radius.reset();
+    const auto map = build_map(executor, view, game::prototype_terrain(), settings);
     REQUIRE(map);
     const auto levels = game::overworld_levels(map->relief);
     REQUIRE(map->stats.land == 30);
@@ -142,8 +226,12 @@ TEST_CASE(
     const vec2i edge{-world_side / 2, world_side / 2 - 1};
     const map_request view{.centre = edge, .size = {5, 5}, .scale = 1};
     task_executor executor{1};
-    const auto map =
-        build_map(executor, view, game::prototype_terrain(), {.region_radius = std::nullopt});
+    const auto map = build_map(
+        executor,
+        view,
+        game::prototype_terrain(),
+        {.region_radius = std::nullopt, .prototype = true}
+    );
     REQUIRE(map);
     CHECK(map->stats.land == 9);
     CHECK(map->stats.area_tiles == 9.0 / (content::tile_side_voxels * content::tile_side_voxels));
@@ -155,6 +243,118 @@ TEST_CASE(
     const game::relief_noise limited{game::prototype_terrain(), prototype};
     CHECK(sample_at(limited, edge, view.layer).region == content::void_region);
     CHECK(sample_at(limited, {}, view.layer).region != content::void_region);
+}
+
+TEST_CASE(
+    "atlas reuses primary and merged cells across ring, difficulty and graph layers", "[atlas]"
+) {
+    task_executor executor{3};
+    auto terrain                    = game::prototype_terrain();
+    terrain.region_merge_chance     = 1.0F;
+    terrain.region_cross_ring_merge = 1.0F;
+    terrain.region_merge_limit      = 3;
+    map_request view{
+        .size = vec2i{overview_size(terrain, prototype)}, .scale = 16, .layer = map_layer::cells
+    };
+    map_builder builder{executor, view, terrain, prototype, true};
+    const auto cells = builder.finish();
+    REQUIRE(cells);
+    const auto& layout = cells->relief->get_regions();
+    REQUIRE(layout.cells().size() > layout.regions().size());
+    REQUIRE(cells->stats.new_pages > 0);
+    CHECK(cells->stats.outer_ring == 0);
+    for (const auto& cell : layout.cells()) {
+        const auto pixel = view.pixel_of(cell.centre);
+        REQUIRE(pixel.x > 0);
+        REQUIRE(pixel.y > 0);
+        REQUIRE(pixel.x + 4 < view.pixels().x);
+        REQUIRE(pixel.y < view.pixels().y);
+        const auto& value = cells->at(pixel);
+        CHECK(value.primary == cell.id);
+        CHECK(value.region == cell.owner);
+        CHECK(value == sample_at(*cells->relief, view.point(pixel), view.layer));
+        const auto* owner = layout.info(value.region);
+        REQUIRE(owner);
+        CHECK(std::ranges::contains(owner->members, value.primary));
+        CHECK_FALSE(region_addresses(layout, owner->members).empty());
+    }
+    for (const auto layer :
+         {map_layer::rings, map_layer::difficulty, map_layer::neighbours, map_layer::regions}) {
+        CAPTURE(static_cast<int32>(layer));
+        view.layer = layer;
+        REQUIRE(builder.restart(view));
+        const auto frame = builder.finish();
+        REQUIRE(frame);
+        CHECK(frame->samples == cells->samples);
+        CHECK(frame->stats.new_pages == 0);
+        CHECK(frame->stats.reused_pages == cells->stats.new_pages);
+        CHECK(frame->stats.new_plans == 0);
+        REQUIRE(frame->image.is_consistent());
+        if (layer == map_layer::rings || layer == map_layer::difficulty) {
+            REQUIRE(frame->stats.outer_ring > 0);
+            for (const auto& cell : layout.cells()) {
+                const auto at   = view.pixel_of(cell.centre) + vec2i{4, 0};
+                const auto ring = layer == map_layer::rings ?
+                    static_cast<float64>(cell.address.ring) :
+                    layout.info(cell.owner)->difficulty;
+                CHECK(pixel_at(frame->image, at) == ring_color(ring, frame->stats.outer_ring));
+            }
+        } else if (layer == map_layer::neighbours) {
+            int32 linked = 0;
+            for (const auto& region : layout.regions()) {
+                const auto* from = layout.cell_info(region.id);
+                REQUIRE(from);
+                const auto a    = view.pixel_of(from->centre);
+                const auto line = pixel_at(frame->image, a + vec2i{2, 0});
+                CHECK(pixel_at(frame->image, a) != line);
+                for (const auto neighbour : region.neighbours) {
+                    if (neighbour <= region.id || !layout.info(neighbour))
+                        continue;
+                    const auto* to = layout.cell_info(neighbour);
+                    REQUIRE(to);
+                    const auto delta = view.pixel_of(to->centre) - a;
+                    const auto steps = std::max(std::abs(delta.x), std::abs(delta.y));
+                    REQUIRE(steps > 0);
+                    const auto middle = a + delta * (steps / 2) / steps;
+                    if (pixel_at(frame->image, middle) == line)
+                        ++linked;
+                }
+            }
+            CHECK(linked > 0);
+        }
+    }
+}
+
+TEST_CASE(
+    "atlas draws no neighbour links from the isolated home to hidden rings", "[atlas]"
+) {
+    auto settings          = prototype;
+    settings.region_radius = 0;
+    const auto terrain     = game::prototype_terrain();
+    const map_request view{
+        .size = vec2i{overview_size(terrain, settings)}, .scale = 16, .layer = map_layer::neighbours
+    };
+    task_executor executor{1};
+    const auto map = build_map(executor, view, terrain, settings);
+    REQUIRE(map);
+    const auto& layout = map->relief->get_regions();
+    REQUIRE(layout.regions().size() == 1);
+    REQUIRE(layout.cells().size() == 1);
+    const auto& home = layout.regions().front();
+    CHECK(region_addresses(layout, home.members) == "0/0");
+    CHECK(region_addresses(layout, home.neighbours).empty());
+    const auto image  = render_map(*map);
+    const auto centre = view.pixel_of(layout.cells().front().centre);
+    const auto line   = pixel_at(image, centre + vec2i{2, 0});
+    int32 outside     = 0;
+    for (int32 z = 0; z < view.pixels().y; ++z) {
+        for (int32 x = 0; x < view.pixels().x; ++x) {
+            if (std::max(std::abs(x - centre.x), std::abs(z - centre.y)) > 3 &&
+                pixel_at(image, {x, z}) == line)
+                ++outside;
+        }
+    }
+    CHECK(outside == 0);
 }
 
 TEST_CASE(

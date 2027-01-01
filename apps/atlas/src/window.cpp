@@ -31,6 +31,73 @@ auto swatch(
     ImGui::SameLine();
 }
 
+auto region_details(
+    const game::region_layout& layout, const map_sample& sample
+) -> void {
+    const auto* cell   = layout.cell_info(sample.primary);
+    const auto* region = layout.info(sample.region);
+    if (!cell || !region)
+        return;
+    constexpr float64 per_tile = content::region_raster_side * content::region_raster_side;
+    ImGui::SeparatorText("Ring / sector");
+    ImGui::Text(
+        "Cell %d/%d   ID %u   %.2f tiles",
+        cell->address.ring,
+        cell->address.sector,
+        static_cast<uint32>(cell->id),
+        cell->area / per_tile
+    );
+    ImGui::Text("Cell centre   X %d   Z %d", cell->centre.x, cell->centre.y);
+    ImGui::Text(
+        "Region %d/%d   Difficulty %.2f",
+        region->address.ring,
+        region->address.sector,
+        region->difficulty
+    );
+    if (cell->id != region->id) {
+        if (const auto* owner = layout.cell_info(region->id))
+            ImGui::Text("Region centre   X %d   Z %d", owner->centre.x, owner->centre.y);
+    }
+    ImGui::Text("Area %u raster cells   %.2f tiles", region->area, region->area / per_tile);
+    const auto members    = region_addresses(layout, region->members);
+    const auto neighbours = region_addresses(layout, region->neighbours);
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 320.0F);
+    ImGui::Text("Members  %s", members.c_str());
+    ImGui::Text("Neighbours  %s", neighbours.empty() ? "None" : neighbours.c_str());
+    ImGui::PopTextWrapPos();
+}
+
+auto region_legend(
+    const map_snapshot& map
+) -> void {
+    const auto layer   = map.request.layer;
+    const bool primary = layer == map_layer::cells || layer == map_layer::rings;
+    if (!primary && layer != map_layer::regions && layer != map_layer::difficulty &&
+        layer != map_layer::neighbours)
+        return;
+    const auto& layout = map.relief->get_regions();
+    ImGui::Text("%zu cells   %zu regions", layout.cells().size(), layout.regions().size());
+    if (primary)
+        ImGui::TextWrapped("Dots mark cell centres. Rings mark region centres.");
+    else if (layer == map_layer::neighbours)
+        ImGui::TextWrapped("Lines connect neighbouring regions.");
+    else
+        ImGui::TextWrapped("Rings mark region centres.");
+    if (layer == map_layer::rings || layer == map_layer::difficulty) {
+        const auto limit = map.stats.outer_ring;
+        const auto steps = std::min(limit, 4);
+        for (int32 i = 0; i <= steps; ++i) {
+            const auto ring = (limit * i) / std::max(steps, 1);
+            if (i > 0)
+                ImGui::SameLine();
+            swatch(ring_color(ring, limit));
+            ImGui::Text("%d", ring);
+        }
+        if (layer == map_layer::difficulty)
+            ImGui::TextWrapped("Mean ring weighted by cell area.");
+    }
+}
+
 class settings_watcher {
 public:
     auto changed(
@@ -123,6 +190,9 @@ public:
 private:
     auto raster_() const -> map_request {
         auto view        = request_;
+        view.fit_regions = overview_ && args_.fit && args_.world.settings.prototype &&
+            args_.world.settings.region_radius.has_value();
+        view.auto_scale  = args_.auto_scale;
         const auto align = [&](int32 v, int32 size) {
             const auto lo = -world_side / 2;
             const auto hi = world_side / 2 - 1;
@@ -186,6 +256,10 @@ private:
         if (!result) {
             error_ = result.error();
             return;
+        }
+        if (overview_ && result->request.fit_regions) {
+            request_.size  = result->request.size;
+            request_.scale = result->request.scale;
         }
         auto& sprites = get_engine().get_renderer().sprites();
         if (sheet_.is_valid())
@@ -323,13 +397,18 @@ private:
                         scale >
                     std::max(10.0F, 9.0F * view.scale * scale))
                     continue;
-                ImGui::SetTooltip(
+                ImGui::BeginTooltip();
+                ImGui::Text(
                     "Dungeon  %d, %d, %d\n%d floors   Click to inspect",
                     p.x,
                     p.y,
                     p.z,
                     dungeon.floors
                 );
+                region_details(
+                    shown_->relief->get_regions(), sample_at(*shown_->relief, point, view.layer)
+                );
+                ImGui::EndTooltip();
                 if (ImGui::IsMouseReleased(ImGuiMouseButton_Left) &&
                     io.MouseDragMaxDistanceSqr[0] < io.MouseDragThreshold * io.MouseDragThreshold)
                     focus_on_(dungeon);
@@ -359,6 +438,7 @@ private:
                 ImGui::TextUnformatted(
                     default_voxel_catalog().materials.get(data.surface.material).name.c_str()
                 );
+            region_details(shown_->relief->get_regions(), data);
         } else
             ImGui::TextDisabled("Void");
         ImGui::EndTooltip();
@@ -379,11 +459,11 @@ private:
             world.seed = static_cast<uint32>(random_());
             changed    = true;
         }
-        int32 radius = world.region_radius.value_or(1);
+        int32 radius = world.region_radius.value_or(2);
         bool all     = !world.region_radius;
         ImGui::SetNextItemWidth(125);
         ImGui::BeginDisabled(all);
-        if (ImGui::InputInt("Radius", &radius)) {
+        if (ImGui::InputInt("Ring radius", &radius)) {
             world.region_radius = std::clamp(radius, 0, 127);
             changed             = true;
         }
@@ -495,14 +575,24 @@ private:
                 dirty_ |= ImGui::Checkbox("Caves", &request_.caves);
             }
             if (mode == 0) {
+                const bool table =
+                    ImGui::BeginTable("##layers", 2, ImGuiTableFlags_SizingStretchSame);
                 for (std::size_t i = 0; i < layer_names.size(); ++i) {
                     const auto layer = static_cast<map_layer>(i);
-                    if (ImGui::Selectable(layer_names[i].data(), request_.layer == layer) ||
-                        shortcut_(static_cast<ImGuiKey>(ImGuiKey_1 + i))) {
+                    bool select      = shortcut_(static_cast<ImGuiKey>(ImGuiKey_1 + i));
+                    if (table) {
+                        ImGui::TableNextColumn();
+                        ImGui::TextDisabled("%zu", i + 1);
+                        ImGui::SameLine();
+                        select |= ImGui::Selectable(layer_names[i].data(), request_.layer == layer);
+                    }
+                    if (select) {
                         request_.layer = layer;
                         dirty_         = true;
                     }
                 }
+                if (table)
+                    ImGui::EndTable();
             }
         }
         dirty_ |= ImGui::Checkbox("Tile grid", &request_.grid);
@@ -510,6 +600,9 @@ private:
             ImGui::SameLine(150);
             dirty_ |= ImGui::Checkbox("Start", &request_.start);
         }
+        if (mode == 0 && shown_ && !invalidate_ && revision_ == shown_revision_ &&
+            shown_->request.layer == request_.layer)
+            region_legend(*shown_);
     }
 
     auto map_controls_() -> void {

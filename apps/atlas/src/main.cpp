@@ -26,7 +26,9 @@ auto snapshot(
     auto map         = atlas::build_map(executor, *view, std::move(*params), args.world.settings);
     if (!map)
         return std::unexpected(map.error());
-    const auto image = atlas::render_map(*map);
+    *view              = map->request;
+    const auto image   = atlas::render_map(*map);
+    const auto& layout = map->relief->get_regions();
     const auto elapsed =
         std::chrono::duration<float64, std::milli>(std::chrono::steady_clock::now() - start)
             .count();
@@ -51,9 +53,42 @@ auto snapshot(
         std::println(
             "map-probe x={} z={} region={} biome={}", point.x, point.y, value.region, biome
         );
+        if (!view->statistics &&
+            (view->layer == atlas::map_layer::biomes || view->layer == atlas::map_layer::height ||
+             view->layer == atlas::map_layer::materials))
+            continue;
+        const auto* cell   = layout.cell_info(value.primary);
+        const auto* region = layout.info(value.region);
+        if (cell && region)
+            std::println(
+                "region-probe x={} z={} cell={} address={}/{} center={},{} cell_area={} "
+                "region={} region_address={}/{} region_area={} difficulty={:.4f} "
+                "members=[{}] neighbours=[{}]",
+                point.x,
+                point.y,
+                cell->id,
+                cell->address.ring,
+                cell->address.sector,
+                cell->centre.x,
+                cell->centre.y,
+                cell->area,
+                region->id,
+                region->address.ring,
+                region->address.sector,
+                region->area,
+                region->difficulty,
+                atlas::region_addresses(layout, region->members),
+                atlas::region_addresses(layout, region->neighbours)
+            );
     }
     if (view->statistics) {
         const auto& stats = map->stats;
+        std::println(
+            "layout_cells={} layout_regions={} outer_ring={}",
+            layout.cells().size(),
+            layout.regions().size(),
+            stats.outer_ring
+        );
         std::println(
             "land_samples={} area_tiles={:.4f} overlaps_xz={} intersections_xyz={} rejected={}",
             stats.land,
@@ -98,11 +133,12 @@ auto run(
     if (std::ranges::contains(arguments, std::string_view{"--help"})) {
         std::println(
             R"(atlas [--png=FILE] [--settings=FILE] [--seed=N] [--region-radius=all|N]
-      [--layer=regions|biomes|height|materials|vegetation]
+      [--layer=regions|biomes|height|materials|vegetation|cells|rings|difficulty|neighbours]
       [--overlays=structures,caves,grid,start] [--floor=1..6 | --slice-y=Y]
       [--center=X,Z] [--size=WIDTHxHEIGHT] [--scale=VOXELS_PER_PIXEL]
       [--probe=X,Z ...] [--stats]
-Coordinates and extents are in voxels. Default radius 1. Use --region-radius=all for 64x64 tiles.)"
+Coordinates and extents are in voxels. Default ring radius 2. Use --region-radius=all for 64x64 tiles.
+Region probes show ring/sector addresses and areas in 16x16 raster cells.)"
         );
         return {};
     }

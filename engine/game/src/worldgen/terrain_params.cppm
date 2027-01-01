@@ -25,11 +25,19 @@ struct terrain_params {
 
     int32 bedrock_thickness = 3;
 
-    float32 region_spacing_voxels = 1000.0F;
-    float32 region_stretch        = 0.65F;
-    float32 region_jitter         = 0.35F;
-    float32 region_warp_voxels    = 60.0F;
-    float32 region_warp_frequency = 0.004F;
+    float32 region_spacing_voxels   = 1000.0F;
+    float32 region_ring_density     = 6.0F;
+    float32 region_count_variation  = 0.8F;
+    float32 region_radial_jitter    = 0.35F;
+    float32 region_size_variation   = 0.6F;
+    float32 region_bend             = 0.7F;
+    float32 region_merge_chance     = 0.4F;
+    float32 region_cross_ring_merge = 0.6F;
+    int32 region_merge_limit        = 3;
+    float32 region_stretch          = 0.8F;
+    float32 region_jitter           = 0.35F;
+    float32 region_warp_voxels      = 60.0F;
+    float32 region_warp_frequency   = 0.004F;
 
     float32 height_scale          = 1.0F;
     float32 relief_warp_frequency = 0.003F;

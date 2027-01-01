@@ -1023,49 +1023,59 @@ auto cave_planner::plan(
     if (!cell || density <= 0.0F) {
         return;
     }
-    const auto& map             = relief_->get_regions().map();
-    const auto [site_x, site_z] = map.site_of(*cell);
-    const auto half_region      = static_cast<int32>(map.get_params().spacing_voxels);
-    const int32 rings           = (half_region + network_spacing - 1) / network_spacing;
-    for (int32 gz = -rings; gz <= rings; ++gz) {
-        for (int32 gx = -rings; gx <= rings; ++gx) {
-            dice pick{
-                (static_cast<uint64>(relief_->settings().seed) << 32U) ^
-                (static_cast<uint64>(plan.region) << 16U) ^
-                static_cast<uint64>(((gz + rings) * ((2 * rings) + 1)) + gx + rings)
-            };
-            const uint64 seed = pick.bits();
-            if (pick.unit() > density) {
-                continue;
-            }
-            const vec2i centre{
-                static_cast<int32>(site_x) + (gx * network_spacing),
-                static_cast<int32>(site_z) + (gz * network_spacing),
-            };
-            if (relief_->get_regions().region_at(
-                    static_cast<float64>(centre.x), static_cast<float64>(centre.y)
-                ) != plan.region) {
-                continue;
-            }
-            const ground_grid ground{*relief_, centre, plan.region};
-            auto network = network_growth{*relief_, ground, centre, seed}.grow();
-            if (!network) {
-                continue;
-            }
-            const auto bounds = network->bounds();
-            if (std::ranges::any_of(plan.objects, [&](const placed_object& other) {
-                    return other.kind != cave_object &&
-                        other.bounds.meets(bounds.low - vec3i{8}, bounds.high + vec3i{8});
-                })) {
-                continue;
-            }
-            for (const auto& passage : network->passages) {
-                if (passage.from == cave_passage::open_sky) {
-                    plan.ground.push_back(mouth_patch(passage));
+    const auto& layout = relief_->get_regions();
+    const auto& map    = layout.map();
+    const auto* region = layout.info(plan.region);
+    if (relief_->settings().prototype && !region)
+        return;
+    const auto half_region = static_cast<int32>(map.get_params().spacing_voxels);
+    const int32 rings      = (half_region + network_spacing - 1) / network_spacing;
+    const auto populate    = [&](vec2i site, ::vw::content::region_id member) {
+        for (int32 gz = -rings; gz <= rings; ++gz) {
+            for (int32 gx = -rings; gx <= rings; ++gx) {
+                dice pick{
+                    (static_cast<uint64>(relief_->settings().seed) << 32U) ^
+                    (static_cast<uint64>(member) << 16U) ^
+                    static_cast<uint64>(((gz + rings) * ((2 * rings) + 1)) + gx + rings)
+                };
+                const uint64 seed = pick.bits();
+                if (pick.unit() > density) {
+                    continue;
                 }
+                const vec2i centre{
+                    site.x + (gx * network_spacing),
+                    site.y + (gz * network_spacing),
+                };
+                if (layout.primary_at(centre.x, centre.y) != member) {
+                    continue;
+                }
+                const ground_grid ground{*relief_, centre, plan.region};
+                auto network = network_growth{*relief_, ground, centre, seed}.grow();
+                if (!network) {
+                    continue;
+                }
+                const auto bounds = network->bounds();
+                if (std::ranges::any_of(plan.objects, [&](const placed_object& other) {
+                        return (region || other.kind != cave_object) &&
+                            other.bounds.meets(bounds.low - vec3i{8}, bounds.high + vec3i{8});
+                    })) {
+                    continue;
+                }
+                for (const auto& passage : network->passages) {
+                    if (passage.from == cave_passage::open_sky) {
+                        plan.ground.push_back(mouth_patch(passage));
+                    }
+                }
+                plan.objects.push_back(pack_network(*network, seed));
             }
-            plan.objects.push_back(pack_network(*network, seed));
         }
+    };
+    if (region) {
+        for (const auto member : region->members)
+            populate(layout.cell_info(member)->centre, member);
+    } else {
+        const auto [x, z] = map.site_of(*cell);
+        populate({static_cast<int32>(x), static_cast<int32>(z)}, plan.region);
     }
 }
 

@@ -16,7 +16,7 @@ auto world_options_from(
     auto& settings = defaults.settings;
     if (std::ranges::contains(args, std::string_view{"--prototype"})) {
         settings.prototype     = true;
-        settings.region_radius = 1;
+        settings.region_radius = 2;
     }
     for (const std::string_view arg : args) {
         const auto split = arg.find('=');

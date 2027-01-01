@@ -12,9 +12,27 @@ export namespace vw::atlas {
 
 inline constexpr int32 world_side   = content::tile_side_voxels * content::world_tiles_side;
 inline constexpr int32 limit_pixels = 4096;
-enum class map_layer : uint8 { regions, biomes, height, materials, vegetation };
-inline constexpr std::array<std::string_view, 5> layer_names{
-    "regions", "biomes", "height", "materials", "vegetation"
+enum class map_layer : uint8 {
+    regions,
+    biomes,
+    height,
+    materials,
+    vegetation,
+    cells,
+    rings,
+    difficulty,
+    neighbours
+};
+inline constexpr std::array<std::string_view, 9> layer_names{
+    "regions",
+    "biomes",
+    "height",
+    "materials",
+    "vegetation",
+    "cells",
+    "rings",
+    "difficulty",
+    "neighbours"
 };
 
 struct floor_layers {
@@ -38,6 +56,8 @@ struct map_request {
     std::optional<int32> slice_y;
     std::optional<int32> floor;
     floor_layers parts;
+    bool fit_regions = false;
+    bool auto_scale  = false;
     [[nodiscard]] auto detailed() const -> bool;
     [[nodiscard]] auto pixels() const -> vec2i;
     [[nodiscard]] auto corner() const -> vec2i;
@@ -65,9 +85,10 @@ struct options {
     -> std::expected<game::terrain_params, std::string>;
 
 struct map_sample {
-    content::region_id region = content::void_region;
-    int32 height              = 0;
-    uint8 biome               = 0;
+    content::region_id region  = content::void_region;
+    content::region_id primary = content::void_region;
+    int32 height               = 0;
+    uint8 biome                = 0;
     voxel surface{};
     uint8 cover                                      = 0;
     auto operator==(const map_sample&) const -> bool = default;
@@ -83,6 +104,7 @@ struct map_statistics {
     uint32 new_pages     = 0;
     uint32 reused_pages  = 0;
     uint32 new_plans     = 0;
+    int32 outer_ring     = 0;
     float64 area_tiles   = 0;
 };
 
@@ -114,6 +136,9 @@ auto measure_objects(std::span<const content::placed_object> objects, map_statis
     -> void;
 [[nodiscard]] auto sample_at(const game::relief_noise& relief, vec2i point, map_layer layer)
     -> map_sample;
+[[nodiscard]] auto region_addresses(
+    const game::region_layout& layout, std::span<const content::region_id> ids
+) -> std::string;
 
 class map_builder final {
 public:
@@ -180,6 +205,7 @@ private:
 [[nodiscard]] auto structure_color(std::string_view kind) -> color;
 [[nodiscard]] auto biome_color(std::string_view name) -> color;
 [[nodiscard]] auto height_color(int32 height) -> color;
+[[nodiscard]] auto ring_color(float64 ring, int32 outer_ring) -> color;
 [[nodiscard]] auto save_map(const std::filesystem::path& path, const gfx::image_rgba& image)
     -> std::expected<void, std::string>;
 }  // namespace vw::atlas

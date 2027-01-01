@@ -26,26 +26,74 @@ auto mix(
     return {channel(a.r(), b.r()), channel(a.g(), b.g()), channel(a.b(), b.b())};
 }
 
-auto region_color(
-    content::region_id id
-) -> color {
-    constexpr std::array colors{
-        color{94, 177, 177},
-        color{214, 137, 102},
-        color{150, 143, 199},
-        color{134, 183, 118},
-        color{224, 183, 98},
-        color{101, 158, 203},
-        color{212, 129, 157},
-        color{112, 188, 153},
-        color{208, 160, 119},
-        color{133, 162, 200},
-        color{189, 186, 115},
-        color{176, 134, 182},
-        color{104, 169, 141}
+constexpr std::array region_colors{
+    color{94, 177, 177},
+    color{214, 137, 102},
+    color{150, 143, 199},
+    color{134, 183, 118},
+    color{224, 183, 98},
+    color{101, 158, 203},
+    color{212, 129, 157},
+    color{112, 188, 153},
+    color{208, 160, 119},
+    color{133, 162, 200},
+    color{189, 186, 115},
+    color{176, 134, 182},
+    color{104, 169, 141}
+};
+
+auto region_palette(
+    const map_snapshot& map
+) -> std::vector<color> {
+    const auto& layout = map.relief->get_regions();
+    std::vector<color> palette;
+    const auto add = [&](content::region_id id, color shade) {
+        if (id >= palette.size())
+            palette.resize(static_cast<std::size_t>(id) + 1);
+        palette[id] = shade;
     };
-    const auto cell = game::region_registry::cell_of(id).value_or(vec2i{});
-    return colors[static_cast<std::size_t>((cell.x * 3 + cell.y * 5 + 1300) % 13)];
+    const auto layer = map.request.layer;
+    if (layer == map_layer::rings) {
+        for (const auto& cell : layout.cells())
+            add(cell.id, ring_color(cell.address.ring, map.stats.outer_ring));
+    } else if (layer == map_layer::difficulty) {
+        for (const auto& region : layout.regions())
+            add(region.id, ring_color(region.difficulty, map.stats.outer_ring));
+    } else if (layer == map_layer::cells || layer == map_layer::regions ||
+               layer == map_layer::neighbours) {
+        for (const auto& region : layout.regions()) {
+            std::array<int32, region_colors.size()> contrast;
+            contrast.fill(std::numeric_limits<int32>::max());
+            const auto avoid = [&](content::region_id id) {
+                if (id >= palette.size() || palette[id].is_empty())
+                    return;
+                const auto other = palette[id];
+                for (std::size_t i = 0; i < contrast.size(); ++i) {
+                    const int32 r = region_colors[i].r() - other.r();
+                    const int32 g = region_colors[i].g() - other.g();
+                    const int32 b = region_colors[i].b() - other.b();
+                    contrast[i]   = std::min(contrast[i], r * r + g * g + b * b);
+                }
+            };
+            const auto each = [&](const game::region_info& info, const auto& visit) {
+                if (layer == map_layer::cells) {
+                    for (const auto id : info.members)
+                        visit(id);
+                } else {
+                    visit(info.id);
+                }
+            };
+            for (const auto neighbour : region.neighbours)
+                if (const auto* other = layout.info(neighbour))
+                    each(*other, avoid);
+            each(region, [&](content::region_id id) {
+                const auto best = std::ranges::max_element(contrast);
+                add(id, region_colors[static_cast<std::size_t>(best - contrast.begin())]);
+                avoid(id);
+            });
+        }
+    }
+    return palette;
 }
 
 class drawing {
@@ -61,6 +109,12 @@ public:
         for (std::size_t i = 0; i < map.relief->biomes().size(); ++i)
             palette[i] = biome_color(game::biome_name(map.relief->biomes()[i]));
         const auto& catalog = default_voxel_catalog().colors;
+        const auto regions  = region_palette(map);
+        const bool primary  = view_.layer == map_layer::cells || view_.layer == map_layer::rings;
+        const bool owners   = view_.layer == map_layer::regions ||
+            view_.layer == map_layer::difficulty || view_.layer == map_layer::neighbours;
+        const bool relief = view_.layer == map_layer::regions || view_.layer == map_layer::biomes ||
+            view_.layer == map_layer::height;
         for (int32 z = 0; z < size_.y; ++z) {
             for (int32 x = 0; x < size_.x; ++x) {
                 const vec2i pixel{x, z};
@@ -71,9 +125,19 @@ public:
                 color shade       = ink;
                 if (value.region != content::void_region) {
                     switch (view_.layer) {
+                        case map_layer::cells:
                         case map_layer::regions:
-                            shade = region_color(value.region);
+                        case map_layer::neighbours:
+                        case map_layer::rings:
+                        case map_layer::difficulty: {
+                            const auto id = primary ? value.primary : value.region;
+                            shade         = id < regions.size() ?
+                                        regions[id] :
+                                        region_colors[id % region_colors.size()];
+                            if (view_.layer == map_layer::neighbours)
+                                shade = mix(shade, ink, 94);
                             break;
+                        }
                         case map_layer::height:
                             shade = height_color(value.height);
                             break;
@@ -87,8 +151,7 @@ public:
                             shade = value.cover ? color{157, 195, 114} : color{207, 194, 163};
                             break;
                     }
-                    if (view_.layer != map_layer::materials &&
-                        view_.layer != map_layer::vegetation) {
+                    if (relief) {
                         const auto slope = std::clamp(
                             ((value.height - left.height) + (value.height - above.height)) * 22 /
                                 view_.scale,
@@ -97,8 +160,9 @@ public:
                         );
                         shade = mix(shade, slope < 0 ? ink : paper, std::abs(slope));
                     }
-                    if (view_.layer == map_layer::regions &&
-                        (left.region != value.region || above.region != value.region))
+                    if ((owners && (left.region != value.region || above.region != value.region)) ||
+                        (primary &&
+                         (left.primary != value.primary || above.primary != value.primary)))
                         shade = ink;
                     if (view_.slice_y || view_.floor)
                         shade = mix(shade, ink, 205);
@@ -117,6 +181,8 @@ public:
             for (const auto tree : map.trees)
                 disc_(view_.pixel_of(tree), 2 / view_.scale, trunk);
         }
+        if ((primary || owners) && !view_.floor && !view_.slice_y)
+            centres_(map.relief->get_regions(), primary);
         if (view_.caves && !view_.floor) {
             for (const auto& object : map.objects)
                 if (object.kind == game::cave_object)
@@ -164,6 +230,58 @@ private:
             for (int32 x = -radius; x <= radius; ++x)
                 if (x * x + z * z <= radius * radius)
                     put_(centre + vec2i{x, z}, shade);
+    }
+
+    auto link_(
+        vec2i a, vec2i b, int32 radius, color shade
+    ) -> void {
+        if (std::max(a.x, b.x) < -radius || std::min(a.x, b.x) >= size_.x + radius ||
+            std::max(a.y, b.y) < -radius || std::min(a.y, b.y) >= size_.y + radius)
+            return;
+        const auto delta  = b - a;
+        const int32 steps = std::max({std::abs(delta.x), std::abs(delta.y), 1});
+        for (int32 i = 0; i <= steps; ++i)
+            disc_(a + delta * i / steps, radius, shade);
+    }
+
+    auto centres_(
+        const game::region_layout& layout, bool primary
+    ) -> void {
+        const bool small = view_.scale > 12;
+        if (view_.layer == map_layer::neighbours) {
+            const int32 width = view_.scale > 4 ? 0 : 1;
+            for (const auto radius : {width + 1, width}) {
+                for (const auto& region : layout.regions()) {
+                    const auto* from = layout.cell_info(region.id);
+                    if (!from)
+                        continue;
+                    const auto a = view_.pixel_of(from->centre);
+                    for (const auto neighbour : region.neighbours) {
+                        if (neighbour <= region.id || !layout.info(neighbour))
+                            continue;
+                        const auto* to = layout.cell_info(neighbour);
+                        if (to)
+                            link_(
+                                a, view_.pixel_of(to->centre), radius, radius == width ? paper : ink
+                            );
+                    }
+                }
+            }
+        }
+        const int32 radius = small ? 3 : 5;
+        for (const auto& cell : layout.cells()) {
+            const bool owner = cell.id == cell.owner;
+            if (!primary && !owner)
+                continue;
+            const auto point = view_.pixel_of(cell.centre);
+            if (point.x < -radius || point.x >= size_.x + radius || point.y < -radius ||
+                point.y >= size_.y + radius)
+                continue;
+            disc_(point, radius, ink);
+            disc_(point, radius - 1, paper);
+            if (owner)
+                disc_(point, radius - 2, ink);
+        }
     }
 
     auto project_(
@@ -359,6 +477,24 @@ auto height_color(
     const auto h = std::clamp(height, 0, 111);
     const auto i = static_cast<std::size_t>(h / 16);
     return mix(levels[i], levels[i + 1], (h % 16) * 16);
+}
+
+auto ring_color(
+    float64 ring, int32 outer_ring
+) -> color {
+    constexpr std::array stops{
+        color{39, 133, 149},
+        color{123, 194, 143},
+        color{242, 217, 115},
+        color{236, 132, 72},
+        color{181, 59, 91}
+    };
+    const auto fraction = std::clamp(ring / std::max(1, outer_ring), 0.0, 1.0);
+    const auto step     = fraction * static_cast<float64>(stops.size() - 1);
+    const auto index    = std::min(static_cast<std::size_t>(step), stops.size() - 2);
+    const auto weight =
+        static_cast<int32>(std::lround((step - static_cast<float64>(index)) * 256.0));
+    return mix(stops[index], stops[index + 1], weight);
 }
 
 auto render_map(

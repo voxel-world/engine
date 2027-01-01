@@ -66,11 +66,19 @@ auto edit_generation(
         return false;
     };
     if (ImGui::CollapsingHeader("Regions", ImGuiTreeNodeFlags_DefaultOpen)) {
-        field("region_spacing_voxels", "Spacing");
+        field("region_spacing_voxels", "Ring spacing");
+        field("region_ring_density", "Ring density");
+        field("region_count_variation", "Count variation");
+        field("region_jitter", "Angular jitter");
+        field("region_radial_jitter", "Radial jitter");
+        field("region_size_variation", "Size variation");
         field("region_stretch", "Stretch");
-        field("region_jitter", "Jitter");
+        field("region_bend", "Bend");
         field("region_warp_voxels", "Distortion");
         field("region_warp_frequency", "Warp frequency");
+        field("region_merge_chance", "Merge chance");
+        field("region_cross_ring_merge", "Cross-ring merge");
+        field("region_merge_limit", "Merge limit");
     }
     if (ImGui::CollapsingHeader("Terrain")) {
         field("height_scale", "Height scale");
@@ -95,9 +103,9 @@ auto edit_generation(
         field("cave_branching", "Branching");
     }
     if (ImGui::CollapsingHeader("Dungeons", ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (field("dungeons_min", "Min per region"))
+        if (field("dungeons_min", "Base minimum"))
             terrain.dungeons_max = std::max(terrain.dungeons_max, terrain.dungeons_min);
-        if (field("dungeons_max", "Max per region"))
+        if (field("dungeons_max", "Base maximum"))
             terrain.dungeons_min = std::min(terrain.dungeons_max, terrain.dungeons_min);
         field("dungeon_floors", "Floors");
         field("dungeon_rooms", "Rooms / floor");

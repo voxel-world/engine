@@ -25,6 +25,7 @@ target_sources(vw_game_worldgen
         src/worldgen/biome_plains.cpp
         src/worldgen/biome_hills.cpp
         src/worldgen/region_map.cpp
+        src/worldgen/region_rings.cpp
         src/worldgen/trees.cpp
         src/worldgen/relief_noise.cpp
         src/worldgen/flora.cpp
