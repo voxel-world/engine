@@ -171,6 +171,17 @@ struct directional_light_settings {
     };
 }
 
+struct sky_settings {
+    bool enabled = false;
+    vec3f sun{};
+    vec3f moon{};
+    vec3f horizon{};
+    vec3f zenith{};
+    vec3f glow{};
+    vec3f band{};
+    float32 stars = 0.0F;
+};
+
 struct ambient_settings {
     vec3f sky{0.34f, 0.42f, 0.52f};
     vec3f ground{0.16f, 0.14f, 0.13f};

@@ -185,10 +185,15 @@ testbed_app::testbed_app(
         );
     }
 
+    const auto palette_path = std::filesystem::path{VW_TESTBED_ASSET_ROOT} / "data" / "sky.json";
+    if (auto loaded = day_night_.load_palette(palette_path); !loaded) {
+        throw std::runtime_error(loaded.error());
+    }
     if (args.text("--time")) {
         day_night_.set_time_of_day(args.real("--time", 0.5f));
         day_night_.set_running(false);
-        day_night_.apply(renderer);
+    } else if (benching_ && !sun_in_bench_) {
+        day_night_.pin_sun(90.0F, 0.0F);
     }
 
     if (args.text("--wind-speed")) {
@@ -196,15 +201,7 @@ testbed_app::testbed_app(
     }
 
     if (args.text("--sun-elevation")) {
-        sun_pinned_             = true;
-        const float32 elevation = math::radians(args.real("--sun-elevation", 90.0f));
-        const float32 azimuth   = math::radians(args.real("--sun-azimuth", 0.0f));
-
-        renderer.get_directional_light_settings().direction = vec3f{
-            -std::cos(elevation) * std::cos(azimuth),
-            -std::sin(elevation),
-            -std::cos(elevation) * std::sin(azimuth)
-        };
+        day_night_.pin_sun(args.real("--sun-elevation", 90.0F), args.real("--sun-azimuth", 0.0F));
     }
 
     auto& window = get_engine().get_window();
@@ -246,7 +243,7 @@ testbed_app::testbed_app(
         return false;
     });
 
-    renderer.set_clear_color(0.4f, 0.6f, 0.9f, 1.0f);
+    day_night_.apply(renderer);
 
     if (const auto dir = args.text("--world")) {
         world_dir_ = std::filesystem::path{*dir};
@@ -254,7 +251,6 @@ testbed_app::testbed_app(
     no_generator_ = args.flag("--no-generator");
     setup_world_grid(std::move(params));
 
-    renderer.get_fog_settings().color   = {0.4f, 0.6f, 0.9f};
     renderer.get_fog_settings().enabled = !skips_fog_;
     apply_view_reach_();
 

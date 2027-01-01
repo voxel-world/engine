@@ -5,8 +5,9 @@
   `lighting.comp` (обратная в `shown` для режимов `debug_view`) и `debug.frag`
   (обратная для цвета примитива).
 - **C++:** `display_from_scene` и `scene_from_display` в
-  `render/render_settings.cppm`; обратной рендерер переводит цвет неба
-  (`render_world_pass`, push-константа `lighting_push::sky`) и цвет тумана (`update_uniform_buffer`).
+  `render/render_settings.cppm`. Обратной рендерер переводит цвет горизонта или фона
+  (`render_world_pass`, `lighting_push::sky`), цвета зенита и зарева (`render_deferred_`)
+  и однотонный цвет тумана (`update_uniform_buffer`).
 - **Параметры** — `(exposure, max(white_point, 0.01))`, одна функция
   `renderer::tonemap_push_`: в `tonemap_params` кадрового uniform, в
   push-константу отладочных конвейеров (`DebugPush`, 16 байт, фрагментный шаг) и,

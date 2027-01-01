@@ -132,6 +132,9 @@ arena_app::arena_app(
     }
     get_engine().get_debug_tool().set_visible(!(options.settings.prototype && shot_));
     load_interface_();
+    if (auto loaded = day_night_.load_palette("assets/data/sky.json"); !loaded) {
+        throw std::runtime_error(loaded.error());
+    }
     day_night_.set_day_length_seconds(day_length_seconds);
     if (shot_) {
         day_night_.set_time_of_day(shot_->pose.time_of_day);

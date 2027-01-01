@@ -106,7 +106,12 @@
 | 1 | `lighting_pass::set_`: 0–3 цели G-buffer, 4 глубина, 5 освещённый кадр `lighting_inputs::lit` (`eGeneral`, запись), 6 тень солнца и доля огней `lighting_inputs::rays` (`eGeneral`, выборка), 7 свет огней `lighting_inputs::surface` (`eGeneral`, выборка) | `gAlbedo`, `gNormal`, `gShading`, `gMotion`, `gDepth`, `scene`, `rayLight`, `surfaceLight` |
 | 2 | `occupancy_clipmap::get_descriptor_set` кадра (`lighting_sets::occupancy`) | `occupancy.glsl` с `OCCUPANCY_SET 2`; `occupancySolid` |
 | 3 | `light_map::get_set` | `skyTable`, `skyAtlas` (`light_field.glsl` с `LIGHT_FIELD_SET 3`) |
-| push | `lighting_push` (32 байта): `sky` — цвет неба в сцене, `extent.xy` — размер кадра, `extent.z` — посчитаны ли лучи солнца в этом кадре (бит 0; остальные свободны; `trace_rays_` ↔ `LIGHT_SUN_RAYS`), `extent.w` — накоплена ли доля видимости огней вместе с солнцем (бит 0, `surface_denoised` ↔ `SURFACE_DENOISED`) и посчитаны ли огни в этом кадре (бит 1, `surface_shown` ↔ `SURFACE_SHOWN`) | `LightingPush` |
+| push | `lighting_push` (112 байт). `sky` — цвет горизонта или однотонного фона в сцене, `extent.xy` — размер кадра. В `extent.z` бит 0 включает лучи солнца (`trace_rays_` ↔ `LIGHT_SUN_RAYS`), бит 1 — направленное небо (`directional_sky` ↔ `DIRECTIONAL_SKY`). В `extent.w` бит 0 отмечает накопление доли видимости огней вместе с солнцем (`surface_denoised` ↔ `SURFACE_DENOISED`), бит 1 — расчёт огней в этом кадре (`surface_shown` ↔ `SURFACE_SHOWN`) | `LightingPush` |
+
+После `extent` идут пять `vec4`. В `sun.xyz` (32) и `moon.xyz` (48) — мировые направления
+к светилам, в `sun.w` — яркость звёзд. В `zenith` (64), `glow` (80) и `band` (96) —
+цвета сцены в RGB. В `glow.w` и `moon.w` — веса ореолов солнца и луны у горизонта.
+Альфа фона равна нулю. Раскладку проверяет `tests/gfx/sky.test.cpp`.
 
 Раскладки наборов 0, 2 и 3 видимы стадии compute.
 
@@ -114,7 +119,7 @@
 
 | Набор | C++ | GLSL |
 |---|---|---|
-| 0 | кадровый uniform (`inverse_projection`, `inverse_view`, `viewPos`, `previous_view_projection` — для движения неба) | `UniformBufferObject` |
+| 0 | кадровый uniform (`inverse_projection`, `inverse_view`, `previous_view_projection` — для движения неба, с направлением при w = 0) | `UniformBufferObject` |
 | 1 | `temporal_aa::bind_inputs`, по набору на слот истории: 0 освещённый кадр, 1 глубина, 2 motion, 3 прошлая история (выборка); 4 изображение сцены, 5 своя история (`eGeneral`, запись) | `lit`, `depthMap`, `motionMap`, `history`, `resolved`, `historyOut` |
 | push | `taa_push` (48 байт): `extent.xy` — размер окна, `extent.z` ≠ 0 — кадр копируется без истории (TAA выключен или история пуста); `params.x` — вес истории; `source.xy` — размер рендера (`render_extent_`), `source.z` ≠ 0 — кадр увеличивается до окна | `TaaPush` |
 

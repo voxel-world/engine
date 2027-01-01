@@ -479,6 +479,7 @@ if(VW_BUILD_GFX)
         gfx/gbuffer.test.cpp
         gfx/motion_ledger.test.cpp
         gfx/temporal_aa.test.cpp
+        gfx/sky.test.cpp
         gfx/voxel_rays.test.cpp
         gfx/model_ray_set.test.cpp
         gfx/point_light_set.test.cpp
@@ -496,6 +497,7 @@ if(VW_BUILD_GFX)
     )
 
     target_compile_features(gfx_tests PRIVATE cxx_std_23)
+    target_compile_definitions(gfx_tests PRIVATE VW_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets")
     vw_use_std_module(gfx_tests)
 
     catch_discover_tests(gfx_tests)
