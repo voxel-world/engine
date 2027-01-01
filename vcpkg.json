@@ -27,11 +27,12 @@
         {
           "name": "vulkan-headers",
           "version>=": "1.4.350.1"
-        },
-        {
-          "name": "stb"
         }
       ]
+    },
+    "image": {
+      "description": "CPU image encoding and decoding",
+      "dependencies": ["stb"]
     }
   },
   "builtin-baseline": "39344dff01c5a5a0134caf2624cdd492f05d30ea"

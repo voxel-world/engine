@@ -1,5 +1,6 @@
 export module vw.game.worldgen:tile_builder;
 import :params;
+import :world_settings;
 import :biomes;
 import :relief;
 import :flora;
@@ -15,7 +16,7 @@ export namespace vw::game {
 // см. docs/architecture/world.md#генерация-мира
 class overworld_tile_builder final : public ecs::tile_builder {
 public:
-    explicit overworld_tile_builder(terrain_params p);
+    explicit overworld_tile_builder(terrain_params p, world_settings settings = {});
     explicit overworld_tile_builder(std::shared_ptr<const relief_noise> relief);
 
     auto build_column(ecs::terrain_context& ctx) const -> void override;

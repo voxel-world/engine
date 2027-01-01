@@ -63,7 +63,7 @@ public:
     generated_column(
         const terrain_params& params, int32 cx, int32 cz
     )
-        : gen_{params} {
+        : gen_{params, {.region_radius = std::nullopt}} {
         terrain_context ctx{
             .cx = cx,
             .cz = cz,
@@ -113,7 +113,6 @@ auto flat_params(
     terrain_params p{};
     p.caves  = false;
     p.plants = false;
-    p.island = false;
 
     plains_biome plains{};
     plains.cover.density = density;
@@ -482,7 +481,6 @@ TEST_CASE(
     terrain_params p{};
     p.caves  = false;
     p.plants = false;
-    p.island = false;
 
     hills_biome hills{};
     hills.cover.density   = 1.0F;

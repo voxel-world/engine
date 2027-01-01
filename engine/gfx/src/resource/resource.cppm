@@ -8,7 +8,7 @@ export import :resource.palette_buffer;
 export import :resource.combined_buffer;
 export import :resource.motion_ledger;
 export import :resource.combined_buffer_pool;
-export import :resource.image;
+export import vw.gfx.image;
 export import :resource.model_occupancy;
 export import :resource.occupancy_clipmap;
 export import :resource.light_map;

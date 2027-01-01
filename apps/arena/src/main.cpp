@@ -3,6 +3,8 @@ import std;
 import vw.core;
 import vw.gfx;
 import vw.world;
+import vw.game.worldgen;
+import vw.game.world_options;
 import vw.arena;
 
 namespace {
@@ -105,15 +107,16 @@ auto value_of(
 }
 
 auto shot_from(
-    std::span<char*> args
+    std::span<char*> args, bool prototype
 ) -> std::expected<std::optional<vw::arena::arena_shot>, std::string> {
     const auto path = value_of(args, shot_flag);
     if (!path) {
         return std::nullopt;
     }
 
-    const std::string_view wanted = value_of(args, pose_flag).value_or("clearing");
-    const auto pose               = vw::arena::find_shot_pose(wanted);
+    const std::string_view wanted =
+        value_of(args, pose_flag).value_or(prototype ? "entrance" : "clearing");
+    const auto pose = vw::arena::find_shot_pose(wanted);
     if (!pose) {
         std::string known;
         for (const std::string_view name : vw::arena::shot_pose_names()) {
@@ -157,7 +160,22 @@ auto main(
     try {
         vw::log::add_file_sink("arena.log");
         const std::span<char*> arguments{argv, static_cast<std::size_t>(argc)};
-        const auto shot = shot_from(arguments);
+        const auto options = vw::game::world_options_from(arguments.subspan(1));
+        if (!options) {
+            vw::log::error("{}", options.error());
+            return 1;
+        }
+        const bool check_dungeon =
+            std::ranges::contains(arguments, std::string_view{"--check-dungeon"});
+        if (check_dungeon && !options->settings.prototype) {
+            vw::log::error("--check-dungeon requires --prototype");
+            return 1;
+        }
+        if (options->settings.prototype && value_of(arguments, "--model-memory-report=")) {
+            vw::log::error("--model-memory-report requires the training ground");
+            return 1;
+        }
+        const auto shot = shot_from(arguments, options->settings.prototype);
         if (!shot) {
             vw::log::error("{}", shot.error());
             return 1;
@@ -193,23 +211,35 @@ auto main(
             }
         }
         vw::arena::model_memory_probe_result result;
+        bool dungeon_passed = false;
         std::unique_ptr<vw::gfx::app> application;
         if (memory_report) {
             application = std::make_unique<vw::arena::model_memory_probe_app>(
                 graphics, executor, *memory_report, result
             );
         } else {
-            application = std::make_unique<vw::arena::arena_app>(graphics, executor, *shot);
+            application = std::make_unique<vw::arena::arena_app>(
+                graphics, executor, *shot, *options, check_dungeon ? &dungeon_passed : nullptr
+            );
         }
+        const auto dungeon_deadline = std::chrono::steady_clock::now() + std::chrono::seconds{120};
         while (const auto delta_time = graphics.begin_frame()) {
             const vw::gfx::frame_update_stats updates{
                 .world_ms = vw::measure_ms([&] { world.update(*delta_time); }),
                 .app_ms   = vw::measure_ms([&] { application->update(*delta_time); })
             };
             graphics.render_frame(*application, *delta_time, updates);
+            if (check_dungeon && !dungeon_passed &&
+                std::chrono::steady_clock::now() >= dungeon_deadline) {
+                vw::log::error("dungeon check timed out after 120 seconds");
+                return 1;
+            }
         }
         if (memory_report) {
             return result.completed && result.success ? 0 : 1;
+        }
+        if (check_dungeon && !dungeon_passed) {
+            return 1;
         }
     } catch (const std::exception& e) {
         vw::log::error("Error: {}", e.what());

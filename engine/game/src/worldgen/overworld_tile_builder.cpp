@@ -8,9 +8,9 @@ import vw.world;
 namespace vw::game {
 
 overworld_tile_builder::overworld_tile_builder(
-    terrain_params p
+    terrain_params p, world_settings settings
 )
-    : overworld_tile_builder{std::make_shared<const relief_noise>(std::move(p))} {}
+    : overworld_tile_builder{std::make_shared<const relief_noise>(std::move(p), settings)} {}
 
 overworld_tile_builder::overworld_tile_builder(
     std::shared_ptr<const relief_noise> relief
@@ -63,6 +63,26 @@ auto overworld_tile_builder::build_column(
     ecs::terrain_context& ctx
 ) const -> void {
     constexpr int32 s = 64;
+
+    if (ctx.voxels_per_cell == 1 && relief_->settings().region_radius) {
+        constexpr int32 step = ::vw::content::region_cell_voxels;
+        static_assert(s % step == 0);
+        const auto tile  = ::vw::content::tile_of_column({ctx.cx, ctx.cz});
+        const auto field = relief_->region_field_of(tile);
+        bool land        = false;
+        for (int32 z = 0; z < s && !land; z += step) {
+            for (int32 x = 0; x < s; x += step) {
+                if (field->region_at((ctx.cx * s) + x, (ctx.cz * s) + z) !=
+                    ::vw::content::void_region) {
+                    land = true;
+                    break;
+                }
+            }
+        }
+        if (!land) {
+            return;
+        }
+    }
 
     const patch_list patches = patches_near_(ctx);
     const auto profile = sample_column_(ctx.cx, ctx.cz, std::max(ctx.voxels_per_cell, 1), patches);
@@ -155,9 +175,11 @@ auto overworld_tile_builder::sample_column_(
                 .neighbour  = neighbours[cell],
                 .tone_share = shares[cell],
             };
+            const int32 page            = ((x / p) * column_profile::pages) + (z / p);
             profile.bottom[(x * s) + z] = shape.bottom;
             if (shape.is_void()) {
-                profile.any_void = true;
+                profile.any_void              = true;
+                profile.page_max_bottom[page] = std::numeric_limits<int32>::max();
                 continue;
             }
 
@@ -176,7 +198,6 @@ auto overworld_tile_builder::sample_column_(
             );
             profile.paint[(x * s) + z] = paint;
 
-            const int32 page = ((x / p) * column_profile::pages) + (z / p);
             profile.page_min_rock[page] =
                 std::min(profile.page_min_rock[page], shape.surface - paint.depth());
             profile.page_max_surface[page] =
@@ -204,7 +225,7 @@ auto overworld_tile_builder::cover_of_(
 ) const -> ::vw::content::cover_layer {
     constexpr int32 s = 64;
 
-    if (profile.voxels_per_cell != 1) {
+    if (profile.voxels_per_cell != 1 || ((chunk_y + 1) * s) <= profile.min_rock) {
         return ::vw::content::cover_layer{};
     }
 

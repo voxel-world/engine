@@ -157,7 +157,7 @@ struct catalog_version {
 inline constexpr std::string_view color_catalog_name    = "colors";
 inline constexpr std::string_view material_catalog_name = "materials";
 inline constexpr catalog_version color_catalog_version{1, 0};
-inline constexpr catalog_version material_catalog_version{1, 0};
+inline constexpr catalog_version material_catalog_version{1, 1};
 
 class voxel_catalog final {
 public:

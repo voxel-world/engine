@@ -4,6 +4,8 @@ import std;
 import vw.core;
 import vw.gfx.window;
 import vw.world;
+import vw.game.worldgen;
+import vw.game.world_options;
 import vw.gfx;
 
 namespace vw::testbed {
@@ -13,10 +15,13 @@ testbed_app::testbed_app(
     task_executor& executor,
     const arg_reader& args,
     const scene_factory& make_scene,
-    const camera_factory& make_camera
+    const camera_factory& make_camera,
+    game::world_options options,
+    game::terrain_params params
 )
     : app{eng}
     , executor_{&executor}
+    , options_{std::move(options)}
     , sun_in_bench_{args.flag("--sun")}
     , quality_{quality_of(args)}
     , view_distance_{args.count(
@@ -52,7 +57,6 @@ testbed_app::testbed_app(
     }
     lift_                  = args.real("--lift", 0.0f);
     aside_                 = {args.real("--aside-x", 0.0f), args.real("--aside-z", 0.0f)};
-    islands_               = args.flag("--islands");
     landmarks_             = args.flag("--landmarks");
     shells_                = gfx::preset_of(quality_).shells;
     shells_.visible.radius = static_cast<int32>(view_distance_);
@@ -248,7 +252,7 @@ testbed_app::testbed_app(
         world_dir_ = std::filesystem::path{*dir};
     }
     no_generator_ = args.flag("--no-generator");
-    setup_world_grid();
+    setup_world_grid(std::move(params));
 
     renderer.get_fog_settings().color   = {0.4f, 0.6f, 0.9f};
     renderer.get_fog_settings().enabled = !skips_fog_;

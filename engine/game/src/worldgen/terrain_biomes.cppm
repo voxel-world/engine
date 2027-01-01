@@ -83,6 +83,7 @@ struct column_facts {
     float64 z                 = 0.0;
     int32 surface             = 0;
     float32 slope             = 0.0F;
+    float32 grass_density     = 1.0F;
 
     std::array<neighbour_tone, tone_capacity> neighbour{};
     uint8 neighbours        = 0;
@@ -318,9 +319,75 @@ struct hills_biome {
     }
 };
 
-using terrain_biome = std::variant<plains_biome, hills_biome>;
+enum class landform : uint8 {
+    desert,
+    plains,
+    marsh,
+    steppe,
+    hills,
+    forest,
+    badlands,
+    mountains,
+    alpine
+};
+
+struct landform_biome {
+    explicit landform_biome(landform profile);
+
+    landform kind;
+    std::string_view name;
+    biome_climate climate;
+    int32 base_height = 20;
+    float32 height    = 12.0F;
+    wave shape;
+    tone_ramp surface{
+        .row = color_ids::green, .from = 4.0F, .to = 8.0F, .material = material_ids::grass
+    };
+    tone_ramp soil{
+        .row = color_ids::brown, .from = 3.0F, .to = 7.0F, .material = material_ids::dirt
+    };
+    tone_ramp stone{
+        .row = color_ids::gray, .from = 8.0F, .to = 12.0F, .material = material_ids::stone
+    };
+    int32 surface_depth = 1;
+    int32 dirt_depth    = 3;
+    int32 stone_depth   = 4;
+    float32 stone_slope = 1.2F;
+    grass_cover cover{.density = 0.0F};
+    forest woods{.density = 0.0F, .fill = 0.0F, .lone_trees = 0.0F};
+
+    [[nodiscard]] auto height_at(const biome_point& at) const -> float64;
+    [[nodiscard]] auto paint_at(const column_facts& column) const -> column_paint;
+
+    [[nodiscard]] auto surface_key() const -> std::string_view {
+        return kind == landform::plains || kind == landform::hills ? "grass" : "surface";
+    }
+
+    template <class Self, class Visit>
+    static auto visit_fields(
+        Self& self, Visit&& visit
+    ) -> void {
+        visit_climate_fields(self, visit);
+        visit("base_height", self.base_height, -40.0F, 120.0F);
+        visit("height", self.height, 0.0F, 160.0F);
+        visit_wave_fields(self, visit);
+        visit(self.surface_key(), self.surface);
+        visit("dirt", self.soil);
+        visit("stone", self.stone);
+        visit("surface_depth", self.surface_depth, 1.0F, 16.0F);
+        visit("dirt_depth", self.dirt_depth, 1.0F, 16.0F);
+        visit("stone_depth", self.stone_depth, 1.0F, 16.0F);
+        visit("stone_slope", self.stone_slope, 0.2F, 4.0F);
+        visit_cover_fields(self, visit);
+        visit_forest_fields(self, visit);
+    }
+};
+
+using terrain_biome = std::variant<plains_biome, hills_biome, landform_biome>;
 
 [[nodiscard]] auto default_biomes() -> std::vector<terrain_biome>;
+[[nodiscard]] auto prototype_biomes() -> std::vector<terrain_biome>;
+[[nodiscard]] auto stock_biome(const terrain_biome& biome) -> terrain_biome;
 
 [[nodiscard]] inline auto biome_name(
     const terrain_biome& biome

@@ -15,14 +15,17 @@ using namespace vw::game;
 namespace {
 
 auto plains() -> std::unique_ptr<tile_builder> {
-    return std::make_unique<overworld_tile_builder>(testing::level_plains());
+    return std::make_unique<overworld_tile_builder>(
+        testing::level_plains(), world_settings{.region_radius = std::nullopt}
+    );
 }
 
 auto hills() -> std::unique_ptr<tile_builder> {
     terrain_params terrain{};
     terrain.world_bottom_y = -128;
-    terrain.island         = false;
-    return std::make_unique<overworld_tile_builder>(terrain);
+    return std::make_unique<overworld_tile_builder>(
+        terrain, world_settings{.region_radius = std::nullopt}
+    );
 }
 
 auto open_world(
@@ -457,12 +460,17 @@ TEST_CASE(
     "[storage][tiles]"
 ) {
     terrain_params terrain{};
-    terrain.island = false;
     REQUIRE(terrain.world_bottom_y <= content::world_chunk_min_y * content::stored_chunk_side);
 
     task_executor jobs;
     auto store = content::world_store::in_memory({}, {});
-    generation_queue tiles{store, std::make_unique<overworld_tile_builder>(terrain), jobs};
+    generation_queue tiles{
+        store,
+        std::make_unique<overworld_tile_builder>(
+            terrain, world_settings{.region_radius = std::nullopt}
+        ),
+        jobs
+    };
     const auto column = load_now(tiles, {3, 3});
 
     int32 data = 0;
@@ -489,10 +497,13 @@ TEST_CASE(
     const testing::scratch_directory scratch{"tile-size"};
     const auto root = scratch.path() / "world";
     terrain_params terrain{};
-    terrain.island = false;
     task_executor jobs;
     generation_queue tiles{
-        open_world(root), std::make_unique<overworld_tile_builder>(terrain), jobs
+        open_world(root),
+        std::make_unique<overworld_tile_builder>(
+            terrain, world_settings{.region_radius = std::nullopt}
+        ),
+        jobs
     };
 
     constexpr std::array<content::tile_coord, 8> picked{

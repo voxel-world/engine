@@ -25,41 +25,40 @@ auto spec_of(
     prepared_terrain terrain
 ) -> prepared_spec {
     game::terrain_params params{};
-    params.island = false;
     switch (terrain) {
-    case prepared_terrain::shallow:
-        params.world_bottom_y = -128;
-        params.plants         = false;
-        return {
-            .name            = "shallow",
-            .params          = params,
-            .units_per_voxel = ecs::default_world_units_per_voxel,
-            .engine_catalogs = true,
-            .low_tile        = {-1, -1},
-            .high_tile       = {1, 1},
-        };
-    case prepared_terrain::rolling:
-        params.world_bottom_y = -192;
-        return {
-            .name            = "rolling",
-            .params          = params,
-            .units_per_voxel = 8,
-            .engine_catalogs = false,
-            .low_tile        = {-1, -1},
-            .high_tile       = {1, 1},
-        };
-    case prepared_terrain::hills:
-        params.world_bottom_y = -192;
-        params.biomes         = {game::hills_biome{}};
-        params.plants         = false;
-        return {
-            .name            = "hills",
-            .params          = params,
-            .units_per_voxel = 8,
-            .engine_catalogs = false,
-            .low_tile        = {-1, -1},
-            .high_tile       = {1, 1},
-        };
+        case prepared_terrain::shallow:
+            params.world_bottom_y = -128;
+            params.plants         = false;
+            return {
+                .name            = "shallow",
+                .params          = params,
+                .units_per_voxel = ecs::default_world_units_per_voxel,
+                .engine_catalogs = true,
+                .low_tile        = {-1, -1},
+                .high_tile       = {1, 1},
+            };
+        case prepared_terrain::rolling:
+            params.world_bottom_y = -192;
+            return {
+                .name            = "rolling",
+                .params          = params,
+                .units_per_voxel = 8,
+                .engine_catalogs = false,
+                .low_tile        = {-1, -1},
+                .high_tile       = {1, 1},
+            };
+        case prepared_terrain::hills:
+            params.world_bottom_y = -192;
+            params.biomes         = {game::hills_biome{}};
+            params.plants         = false;
+            return {
+                .name            = "hills",
+                .params          = params,
+                .units_per_voxel = 8,
+                .engine_catalogs = false,
+                .low_tile        = {-1, -1},
+                .high_tile       = {1, 1},
+            };
     }
     std::unreachable();
 }
@@ -67,8 +66,9 @@ auto spec_of(
 auto catalogs_of(
     const prepared_spec& spec
 ) -> content::catalog_versions {
-    return spec.engine_catalogs ? content::catalog_versions::engine_defaults() :
-                                  content::catalog_versions{};
+    return spec.engine_catalogs ?
+        content::catalog_versions::engine_defaults() :
+        content::catalog_versions{};
 }
 
 auto manifest_of() -> content::world_manifest {
@@ -86,7 +86,9 @@ auto prepared_name(
 auto prepared_builder(
     prepared_terrain terrain
 ) -> std::unique_ptr<ecs::tile_builder> {
-    return std::make_unique<game::overworld_tile_builder>(spec_of(terrain).params);
+    return std::make_unique<game::overworld_tile_builder>(
+        spec_of(terrain).params, game::world_settings{.region_radius = std::nullopt}
+    );
 }
 
 auto prepared_catalogs(
@@ -108,7 +110,9 @@ auto prepare_world(
     std::filesystem::create_directories(root.parent_path(), ignored);
     auto store = content::world_store::create_on_disk(root, manifest_of(), catalogs_of(spec));
     if (!store) {
-        return std::unexpected{std::format("cannot create the {} world at {}", spec.name, root.string())};
+        return std::unexpected{
+            std::format("cannot create the {} world at {}", spec.name, root.string())
+        };
     }
     task_executor jobs;
     ecs::generation_queue tiles{*store, prepared_builder(terrain), jobs, spec.units_per_voxel};
@@ -145,7 +149,10 @@ auto open_prepared_world(
         std::filesystem::copy(source, into, std::filesystem::copy_options::recursive, failed);
         if (failed) {
             return std::unexpected{std::format(
-                "cannot copy the prepared {} world to {}: {}", spec.name, into.string(), failed.message()
+                "cannot copy the prepared {} world to {}: {}",
+                spec.name,
+                into.string(),
+                failed.message()
             )};
         }
     } else if (auto made = prepare_world(terrain, into); !made) {
@@ -154,7 +161,9 @@ auto open_prepared_world(
     for (const auto tile : fresh_tiles) {
         std::filesystem::remove(into / "tiles" / content::tile_file_name(tile), failed);
         if (failed) {
-            return std::unexpected{std::format("cannot drop a prepared tile: {}", failed.message())};
+            return std::unexpected{
+                std::format("cannot drop a prepared tile: {}", failed.message())
+            };
         }
     }
     auto store = content::world_store::open_on_disk(into, catalogs_of(spec));

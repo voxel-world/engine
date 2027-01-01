@@ -51,13 +51,24 @@ inline constexpr uint8 glow_max         = 16;
 }
 
 namespace material_ids {
-inline constexpr auto inert  = material_id{0};
-inline constexpr auto wood   = material_id{1};
-inline constexpr auto leaves = material_id{2};
-inline constexpr auto glow   = material_id{3};
-inline constexpr auto lamp   = material_id{4};
-inline constexpr auto fire   = material_id{5};
-inline constexpr auto lava   = material_id{6};
+inline constexpr auto inert     = material_id{0};
+inline constexpr auto wood      = material_id{1};
+inline constexpr auto leaves    = material_id{2};
+inline constexpr auto glow      = material_id{3};
+inline constexpr auto lamp      = material_id{4};
+inline constexpr auto fire      = material_id{5};
+inline constexpr auto lava      = material_id{6};
+inline constexpr auto grass     = material_id{7};
+inline constexpr auto dirt      = material_id{8};
+inline constexpr auto stone     = material_id{9};
+inline constexpr auto sand      = material_id{10};
+inline constexpr auto sandstone = material_id{11};
+inline constexpr auto peat      = material_id{12};
+inline constexpr auto clay      = material_id{13};
+inline constexpr auto dry_grass = material_id{14};
+inline constexpr auto gravel    = material_id{15};
+inline constexpr auto snow      = material_id{16};
+inline constexpr auto ice       = material_id{17};
 }  // namespace material_ids
 
 inline constexpr std::array default_material_defs = {
@@ -68,6 +79,17 @@ inline constexpr std::array default_material_defs = {
     material_catalog_entry{.id = 4, .name = "lamp", .glow = 8, .light_range = 14},
     material_catalog_entry{.id = 5, .name = "fire", .glow = 12, .light_range = 16},
     material_catalog_entry{.id = 6, .name = "lava", .glow = 8, .light_range = 12},
+    material_catalog_entry{.id = material_ids::grass.value, .name = "grass"},
+    material_catalog_entry{.id = material_ids::dirt.value, .name = "dirt"},
+    material_catalog_entry{.id = material_ids::stone.value, .name = "stone"},
+    material_catalog_entry{.id = material_ids::sand.value, .name = "sand"},
+    material_catalog_entry{.id = material_ids::sandstone.value, .name = "sandstone"},
+    material_catalog_entry{.id = material_ids::peat.value, .name = "peat"},
+    material_catalog_entry{.id = material_ids::clay.value, .name = "clay"},
+    material_catalog_entry{.id = material_ids::dry_grass.value, .name = "dry_grass"},
+    material_catalog_entry{.id = material_ids::gravel.value, .name = "gravel"},
+    material_catalog_entry{.id = material_ids::snow.value, .name = "snow"},
+    material_catalog_entry{.id = material_ids::ice.value, .name = "ice"},
 };
 
 struct voxel {

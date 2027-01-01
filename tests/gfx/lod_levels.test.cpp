@@ -367,7 +367,6 @@ constexpr int32 view_distance = 2;
 auto shallow_params() -> terrain_params {
     terrain_params p{};
     p.world_bottom_y = -192;
-    p.island         = false;
     hills_biome hills{};
     p.biomes = {hills};
     return p;
@@ -400,7 +399,9 @@ public:
         gs.set_generator(
             std::make_unique<generation_queue>(
                 vw::content::world_store::in_memory({}, {}),
-                std::make_unique<overworld_tile_builder>(params),
+                std::make_unique<overworld_tile_builder>(
+                    params, world_settings{.region_radius = std::nullopt}
+                ),
                 *executor_,
                 8
             )

@@ -60,7 +60,6 @@ auto top_level(
 auto shallow_params() -> terrain_params {
     terrain_params p{};
     p.world_bottom_y = -192;
-    p.island         = false;
     hills_biome hills{};
     p.biomes = {hills};
     return p;
@@ -839,7 +838,9 @@ TEST_CASE(
 
     constexpr int32 tile_edge = vw::content::tile_chunks;
     gs.set_grid(std::make_unique<world_grid>(w, grid_units));
-    generation_levels source{std::make_unique<overworld_tile_builder>(shallow_params())};
+    generation_levels source{std::make_unique<overworld_tile_builder>(
+        shallow_params(), world_settings{.region_radius = std::nullopt}
+    )};
     source.layout = std::make_shared<const stalling_layout>(1, released);
     auto tiles    = tiles_of(std::move(source), jobs);
     gs.set_generator(std::move(tiles));
@@ -848,8 +849,8 @@ TEST_CASE(
     const vec3i viewer_column{tile_edge - 1 - view_distance, 0, 0};
     const entity viewer =
         w.create().with<transform_component>().with<world_view_component>().get_entity();
-    auto shells      = test_shells;
-    shells.far_tiles = 0;
+    auto shells                                 = test_shells;
+    shells.far_tiles                            = 0;
     w.edit<world_view_component>(viewer).shells = shells;
     w.edit<transform_component>(viewer).set_position(
         vec3f{

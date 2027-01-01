@@ -7,6 +7,8 @@ if(NOT vw_app_build_type)
 endif()
 string(TOLOWER "${vw_app_build_type}" vw_app_build_type)
 
+add_subdirectory(atlas)
+
 if(VW_BUILD_GFX)
     add_subdirectory(testbed)
     add_subdirectory(sculptor)

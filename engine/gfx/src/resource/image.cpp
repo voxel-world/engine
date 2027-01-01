@@ -10,7 +10,7 @@ module;
 #define STBI_NO_STDIO
 #include <stb_image.h>
 
-module vw.gfx;
+module vw.gfx.image;
 
 import std;
 

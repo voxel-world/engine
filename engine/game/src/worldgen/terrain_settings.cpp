@@ -13,25 +13,44 @@ using P = terrain_params;
 struct terrain_number_field {
     std::string_view key;
     std::variant<float32 terrain_params::*, int32 terrain_params::*> member;
-    float32 min = 0.0F;
-    float32 max = 1.0F;
+    float32 min    = 0.0F;
+    float32 max    = 1.0F;
+    bool automatic = false;
 };
 
 constexpr std::array number_fields = {
     terrain_number_field{"region_spacing_voxels", &P::region_spacing_voxels, 256.0F, 4096.0F},
+    terrain_number_field{"region_ring_density", &P::region_ring_density, 5.0F, 7.0F},
+    terrain_number_field{"region_count_variation", &P::region_count_variation},
+    terrain_number_field{"region_radial_jitter", &P::region_radial_jitter, 0.0F, 0.45F},
+    terrain_number_field{"region_size_variation", &P::region_size_variation},
+    terrain_number_field{"region_bend", &P::region_bend},
+    terrain_number_field{"region_merge_chance", &P::region_merge_chance},
+    terrain_number_field{"region_cross_ring_merge", &P::region_cross_ring_merge},
+    terrain_number_field{"region_merge_limit", &P::region_merge_limit, 1.0F, 3.0F},
+    terrain_number_field{"region_stretch", &P::region_stretch},
     terrain_number_field{"region_jitter", &P::region_jitter, 0.0F, 0.45F},
     terrain_number_field{"region_warp_voxels", &P::region_warp_voxels, 0.0F, 200.0F},
     terrain_number_field{"region_warp_frequency", &P::region_warp_frequency, 0.0005F, 0.02F},
-    terrain_number_field{"island_taper_voxels", &P::island_taper_voxels, 8.0F, 512.0F},
-    terrain_number_field{"island_min_thickness", &P::island_min_thickness, 1.0F, 64.0F},
-    terrain_number_field{"island_jag_voxels", &P::island_jag_voxels, 0.0F, 40.0F},
-    terrain_number_field{"island_jag_frequency", &P::island_jag_frequency, 0.002F, 0.1F},
+    terrain_number_field{"height_scale", &P::height_scale, 0.2F, 2.0F},
     terrain_number_field{"relief_warp_frequency", &P::relief_warp_frequency, 0.0005F, 0.02F},
     terrain_number_field{"relief_warp_voxels", &P::relief_warp_voxels, 0.0F, 120.0F},
     terrain_number_field{"landscape_frequency", &P::landscape_frequency, 0.0002F, 0.01F},
     terrain_number_field{"moisture_frequency", &P::moisture_frequency, 0.0002F, 0.02F},
     terrain_number_field{"biome_blend", &P::biome_blend, 0.01F, 0.5F},
     terrain_number_field{"tone_blend", &P::tone_blend, 0.01F, 1.0F},
+    terrain_number_field{"tree_density", &P::tree_density, 0.0F, 2.0F},
+    terrain_number_field{"grass_density", &P::grass_density, 0.0F, 2.0F},
+    terrain_number_field{"cave_density", &P::cave_density},
+    terrain_number_field{"cave_branching", &P::cave_branching},
+    terrain_number_field{"cave_depth_chunks", &P::dungeon_depth_chunks, 1.0F, 8.0F},
+    terrain_number_field{"dungeons_min", &P::dungeons_min, 1.0F, 3.0F},
+    terrain_number_field{"dungeons_max", &P::dungeons_max, 1.0F, 3.0F},
+    terrain_number_field{"dungeon_floors", &P::dungeon_floors, 2.0F, 6.0F, true},
+    terrain_number_field{"dungeon_rooms", &P::dungeon_rooms, 8.0F, 16.0F, true},
+    terrain_number_field{"dungeon_branching", &P::dungeon_branching},
+    terrain_number_field{"ruins_density", &P::ruins_density},
+    terrain_number_field{"graveyard_density", &P::graveyard_density},
 };
 
 struct terrain_flag_field {
@@ -40,7 +59,6 @@ struct terrain_flag_field {
 };
 
 constexpr std::array flag_fields = {
-    terrain_flag_field{"island", &P::island},
     terrain_flag_field{"caves", &P::caves},
     terrain_flag_field{"plants", &P::plants},
 };
@@ -87,6 +105,12 @@ auto parse_world(
         if (!value) {
             return std::unexpected{json::describe(value.error())};
         }
+        if (std::abs(*value) > std::numeric_limits<float32>::max() ||
+            (static_cast<float32>(*value) < field->min && !(field->automatic && *value == 0)) ||
+            (std::holds_alternative<int32 P::*>(field->member) && std::trunc(*value) != *value) ||
+            static_cast<float32>(*value) > field->max) {
+            return failure(item, "terrain setting outside allowed bounds");
+        }
         std::visit(
             [&](auto member) {
                 using field_type = std::remove_reference_t<decltype(out.*member)>;
@@ -99,6 +123,8 @@ auto parse_world(
             field->member
         );
     }
+    if (out.dungeons_min > out.dungeons_max)
+        return failure(world, "dungeons_min exceeds dungeons_max");
     return {};
 }
 
@@ -109,6 +135,8 @@ auto read_value(
     if (!value) {
         return std::unexpected{json::describe(value.error())};
     }
+    if (std::abs(*value) > std::numeric_limits<float32>::max())
+        return failure(item, "number outside allowed bounds");
     out = static_cast<float32>(*value);
     return {};
 }
@@ -120,6 +148,8 @@ auto read_value(
     if (!value) {
         return std::unexpected{json::describe(value.error())};
     }
+    if (*value < std::numeric_limits<int32>::min() || *value > std::numeric_limits<int32>::max())
+        return failure(item, "integer outside allowed bounds");
     out = static_cast<int32>(std::lround(*value));
     return {};
 }
@@ -219,12 +249,20 @@ auto parse_biome(
     for (const auto& [key, item] : *fields) {
         bool known = false;
         std::expected<void, std::string> read{};
-        visit_biome_fields(biome, [&](std::string_view name, auto& value, auto...) {
+        visit_biome_fields(biome, [&](std::string_view name, auto& value, auto... limits) {
             if (known || name != key) {
                 return;
             }
             known = true;
             read  = read_value(item, value, voxels);
+            if constexpr (sizeof...(limits) == 2) {
+                if (read) {
+                    const auto [low, high] = std::array{limits...};
+                    const auto number      = static_cast<float64>(value);
+                    if (number < low || number > high)
+                        read = failure(item, "biome setting outside allowed bounds");
+                }
+            }
         });
         if (!known) {
             return failure(item, std::format("unknown setting of biome '{}'", biome_name(biome)));
@@ -278,9 +316,7 @@ auto write_value(
 ) -> json::value {
     json::object out;
     out.set("row", json::value{std::string{row_name(ramp.row)}});
-    if (ramp.material != material_ids::inert) {
-        out.set("material", json::value{std::string{voxels.materials.get(ramp.material).name}});
-    }
+    out.set("material", json::value{std::string{voxels.materials.get(ramp.material).name}});
     out.set("from", plain_number(ramp.from));
     out.set("to", plain_number(ramp.to));
     out.set("spot_frequency", plain_number(ramp.spot_frequency));
@@ -291,10 +327,7 @@ auto write_value(
 auto dump_biome(
     const terrain_biome& biome, const voxel_catalog& voxels
 ) -> std::optional<json::value> {
-    const terrain_biome stock = std::visit(
-        [](const auto& tuned) -> terrain_biome { return std::remove_cvref_t<decltype(tuned)>{}; },
-        biome
-    );
+    const terrain_biome stock = stock_biome(biome);
 
     std::vector<std::string> stock_values;
     visit_biome_fields(stock, [&](std::string_view, const auto& value, auto...) {
@@ -335,8 +368,9 @@ auto terrain_number(
             [&params](auto member) -> std::variant<float32*, int32*> { return &(params.*member); },
             field.member
         ),
-        .min = field.min,
-        .max = field.max,
+        .min       = field.min,
+        .max       = field.max,
+        .automatic = field.automatic,
     };
 }
 
@@ -413,7 +447,10 @@ auto load_terrain_settings(
 auto dump_terrain_settings(
     const terrain_params& params, const voxel_catalog& voxels
 ) -> std::string {
-    const terrain_params stock{};
+    const bool prototype = std::ranges::any_of(params.biomes, [](const terrain_biome& biome) {
+        return std::holds_alternative<landform_biome>(biome);
+    });
+    const auto stock     = prototype ? prototype_terrain() : terrain_params{};
 
     json::object world;
     for (const auto& flag : flag_fields) {

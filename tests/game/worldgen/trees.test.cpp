@@ -45,14 +45,15 @@ auto same_voxels(
 
 constexpr int32 side = 64;
 
-auto forest_params() -> terrain_params {
+auto forest_params(
+    float32 fill = 1.0F
+) -> terrain_params {
     terrain_params p{};
-    p.caves  = false;
-    p.island = false;
+    p.caves = false;
 
     hills_biome hills{};
     hills.woods.density = 1.0F;
-    hills.woods.fill    = 1.0F;
+    hills.woods.fill    = fill;
     hills.cover.density = 1.0F;
     p.biomes            = {hills};
     return p;
@@ -63,7 +64,7 @@ public:
     explicit grown_columns(
         const terrain_params& params
     )
-        : gen_{params} {}
+        : gen_{params, {.region_radius = std::nullopt}} {}
 
     auto grow(
         int32 cx, int32 cz
@@ -255,6 +256,60 @@ TEST_CASE(
     });
     REQUIRE(wood_count > 100);
     REQUIRE(leaf_count > wood_count);
+}
+
+TEST_CASE(
+    "tree density scales the biome's planting rate and can clear all trees", "[world][trees]"
+) {
+    const auto woods_at = [](float32 density) -> flora {
+        auto params         = forest_params(0.4F);
+        params.tree_density = density;
+        return flora{std::make_shared<const relief_noise>(params)};
+    };
+    const auto count_roots = [](const flora& woods) -> int32 {
+        int32 roots = 0;
+        for (int32 z = -8; z < 8; ++z) {
+            for (int32 x = -8; x < 8; ++x) {
+                roots += woods.tree_root({x, z}, {}).has_value() ? 1 : 0;
+            }
+        }
+        return roots;
+    };
+    const auto bare = woods_at(0.0F);
+    CHECK(bare.plants_near(0, 0, {}).empty());
+    CHECK(count_roots(bare) == 0);
+    const int32 normal = count_roots(woods_at(1.0F));
+    CHECK(normal > 0);
+    CHECK(count_roots(woods_at(2.0F)) > normal);
+}
+
+TEST_CASE(
+    "sampling tree roots honours spacing and cleared ground like the tile builder", "[world][trees]"
+) {
+    const flora woods{std::make_shared<const relief_noise>(forest_params())};
+    constexpr int32 cells = side / plant_cell_voxels;
+    for (const int32 cx : {-1, 0}) {
+        const auto plants = woods.plants_near(cx, 0, {});
+        int32 present     = 0;
+        for (int32 z = 0; z < cells; ++z) {
+            for (int32 x = cx * cells; x < (cx + 1) * cells; ++x) {
+                const auto tree = std::ranges::find_if(plants, [&](const placed_plant& plant) {
+                    return content::tile_floor_div(plant.root.x, plant_cell_voxels) == x &&
+                        content::tile_floor_div(plant.root.z, plant_cell_voxels) == z;
+                });
+                const auto root = woods.tree_root({x, z}, {});
+                REQUIRE(root.has_value() == (tree != plants.end()));
+                if (root) {
+                    ++present;
+                    REQUIRE(*root == tree->root);
+                    const vec2i ground{root->x, root->z};
+                    const std::array cleared{content::ground_patch{.low = ground, .high = ground}};
+                    REQUIRE_FALSE(woods.tree_root({x, z}, cleared));
+                }
+            }
+        }
+        REQUIRE(present > 0);
+    }
 }
 
 TEST_CASE(

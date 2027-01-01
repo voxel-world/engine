@@ -5,19 +5,18 @@ import vw.core;
 import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
+import vw.game.world_options;
 import vw.gfx.window;
 import vw.gfx;
 
 namespace vw::testbed {
 
-auto testbed_app::setup_world_grid() -> void {
+auto testbed_app::setup_world_grid(
+    game::terrain_params params
+) -> void {
     auto& world = get_engine().get_world();
 
-    install_terrain_(
-        game::terrain_params{
-            .island = islands_,
-        }
-    );
+    install_terrain_(std::move(params));
 
     viewer_ =
         world.create()
@@ -72,13 +71,62 @@ auto testbed_app::rebuild_terrain(
     install_terrain_(std::move(params));
 }
 
+auto testbed_app::probe_map() const -> std::expected<bool, std::string> {
+    namespace storage = ::vw::content;
+    constexpr std::array positions{
+        std::array{vec2i{0, 0}, vec2i{144, 224}, vec2i{480, 480}},
+        std::array{vec2i{-1, 0}, vec2i{-192, 352}, vec2i{-496, 464}},
+        std::array{vec2i{0, -1}, vec2i{368, -128}, vec2i{464, -480}},
+        std::array{vec2i{-1, -1}, vec2i{-224, -240}, vec2i{-480, -496}}
+    };
+    const auto column = [](vec2i point) -> vec2i {
+        return {
+            storage::tile_floor_div(point.x, storage::stored_chunk_side),
+            storage::tile_floor_div(point.y, storage::stored_chunk_side)
+        };
+    };
+    for (const auto& points : positions) {
+        if (!grid().has_column(column(points.front()))) {
+            return false;
+        }
+    }
+
+    const auto& relief = reference_terrain_->relief();
+    for (const auto& points : positions) {
+        const auto tile  = storage::tile_of_column(column(points.front()));
+        const auto index = store_->load_index(tile);
+        if (!index) {
+            return std::unexpected(
+                std::format(
+                    "map-probe tile {},{}: {}", tile.x, tile.y, storage::describe(index.error())
+                )
+            );
+        }
+        if (!*index || !(*index)->regions) {
+            return std::unexpected(std::format("map-probe tile {},{} has no REGN", tile.x, tile.y));
+        }
+        for (const vec2i point : points) {
+            const vec2i local = point - tile * storage::tile_side_voxels;
+            const auto id     = (*index)->regions->at(
+                local.x / storage::region_cell_voxels, local.y / storage::region_cell_voxels
+            );
+            const auto biome = id == storage::void_region ?
+                std::string_view{"void"} :
+                game::biome_name(relief.biome_at(point.x, point.y));
+            log::info("map-probe x={} z={} region={} biome={}", point.x, point.y, id, biome);
+        }
+    }
+    return true;
+}
+
 auto testbed_app::install_terrain_(
     game::terrain_params params
 ) -> void {
     auto& world = get_engine().get_world();
 
-    generator_params_  = std::move(params);
-    const auto relief  = std::make_shared<const game::relief_noise>(generator_params_);
+    generator_params_ = std::move(params);
+    const auto relief =
+        std::make_shared<const game::relief_noise>(generator_params_, options_.settings);
     reference_terrain_ = std::make_unique<const game::overworld_tile_builder>(relief);
     const int32 units  = generator_params_.world_units_per_voxel;
 

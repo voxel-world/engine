@@ -26,20 +26,31 @@ auto relief_noise::slope_between(
 }
 
 relief_noise::relief_noise(
-    terrain_params p
+    terrain_params p, world_settings settings
 )
-    : params_(p)
-    , biomes_(p.biomes.empty() ? default_biomes() : p.biomes)
-    , noise_(p.seed)
+    : params_(std::move(p))
+    , settings_(settings)
+    , biomes_(params_.biomes.empty() ? default_biomes() : params_.biomes)
+    , noise_(settings.seed)
     , regions_(
           region_map::params{
-              .seed           = p.seed,
-              .spacing_voxels = p.region_spacing_voxels,
-              .jitter         = p.region_jitter,
-              .warp_voxels    = p.region_warp_voxels,
-              .warp_frequency = p.region_warp_frequency,
+              .seed             = settings.seed,
+              .spacing_voxels   = params_.region_spacing_voxels,
+              .jitter           = params_.region_jitter,
+              .warp_voxels      = params_.region_warp_voxels,
+              .warp_frequency   = params_.region_warp_frequency,
+              .stretch          = params_.region_stretch,
+              .prototype        = settings.prototype,
+              .ring_density     = params_.region_ring_density,
+              .count_variation  = params_.region_count_variation,
+              .radial_jitter    = params_.region_radial_jitter,
+              .size_variation   = params_.region_size_variation,
+              .bend             = params_.region_bend,
+              .merge_chance     = params_.region_merge_chance,
+              .cross_ring_merge = params_.region_cross_ring_merge,
+              .merge_limit      = params_.region_merge_limit,
           },
-          p.island ? region_rule::home_island : region_rule::seamless_land
+          settings.region_radius
       )
     , instance_{next_relief_instance()} {}
 
@@ -147,7 +158,8 @@ auto relief_noise::relief_at(
     }
 
     return {
-        .height     = total > 0.0 ? height / total : height_of(biomes_[best], at),
+        .height =
+            (total > 0.0 ? height / total : height_of(biomes_[best], at)) * params_.height_scale,
         .biome      = static_cast<uint8>(best),
         .neighbour  = static_cast<uint8>(second),
         .tone_share = tone_share,
@@ -180,39 +192,12 @@ auto relief_noise::shape_at(
     }
 
     const ::vw::content::region_id region = held_field->region_at(wx, wz);
-    const region_kind kind                = regions_.registry().describe(region).kind;
-
-    const float64 jf = params_.island_jag_frequency;
-    const float64 jag =
-        noise_.fractal((x * jf) + 133.0, (z * jf) + 77.0, 2) * params_.island_jag_voxels;
-    const float64 inside =
-        kind == region_kind::empty ? -1.0 : held_field->edge_distance(x, z) + jag;
-
-    const relief_sample relief = relief_at(x, z);
-    const float64 height       = relief.height;
-    const auto surface         = static_cast<int32>(std::floor(height));
-    if (inside < 0.0) {
-        return {
-            .surface    = surface,
-            .bottom     = surface + 1,
-            .height     = static_cast<float32>(height),
-            .biome      = relief.biome,
-            .neighbour  = relief.neighbour,
-            .tone_share = relief.tone_share,
-        };
-    }
-
-    const int32 base =
-        kind == region_kind::island ? params_.island_bottom_y : params_.world_bottom_y;
-    const float64 taper = std::clamp(
-        inside / std::max(1.0, static_cast<float64>(params_.island_taper_voxels)), 0.0, 1.0
-    );
-    const float64 depth = static_cast<float64>(params_.island_min_thickness) +
-        (taper * taper * static_cast<float64>(surface - base));
-
+    const relief_sample relief            = relief_at(x, z);
+    const float64 height                  = relief.height;
+    const auto surface                    = static_cast<int32>(std::floor(height));
     return {
         .surface    = surface,
-        .bottom     = std::max(params_.world_bottom_y, surface - static_cast<int32>(depth)),
+        .bottom     = region == ::vw::content::void_region ? surface + 1 : params_.world_bottom_y,
         .height     = static_cast<float32>(height),
         .biome      = relief.biome,
         .neighbour  = relief.neighbour,
@@ -225,11 +210,12 @@ auto relief_noise::paint_at(
     int32 wx, int32 wz, const column_shape& shape, float32 slope
 ) const -> column_paint {
     column_facts column{
-        .noise   = &noise_,
-        .x       = static_cast<float64>(wx),
-        .z       = static_cast<float64>(wz),
-        .surface = shape.surface,
-        .slope   = slope,
+        .noise         = &noise_,
+        .x             = static_cast<float64>(wx),
+        .z             = static_cast<float64>(wz),
+        .surface       = shape.surface,
+        .slope         = slope,
+        .grass_density = params_.grass_density,
     };
     if (shape.tone_share > 0.0F && shape.neighbour != shape.biome) {
         lend_tones(biomes_[shape.neighbour], column);
