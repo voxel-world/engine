@@ -68,6 +68,33 @@ struct voxel_pick {
 
 using brush_bounds = physics::cell_box;
 
+enum class falling_shape : uint8 { mountain, arch };
+
+struct formation_cell {
+    vec3i offset;
+    voxel value;
+    int32 resting_y;
+
+    [[nodiscard]] auto resting_offset() const -> vec3i {
+        return {offset.x, resting_y, offset.z};
+    }
+};
+
+struct falling_formation {
+    brush_bounds bounds;
+    std::vector<formation_cell> cells;
+
+    [[nodiscard]] auto moves_for(uint32 gap) const -> uint64;
+    [[nodiscard]] auto stage(ecs::world_edit_transaction& edit, vec3i origin) const
+        -> std::expected<void, ecs::world_edit_error>;
+};
+
+[[nodiscard]] auto make_falling_formation(falling_shape shape, bool along_x = true)
+    -> falling_formation;
+
+[[nodiscard]] auto commit_sleeping(ecs::world& world, ecs::world_edit_transaction& edit)
+    -> std::expected<ecs::world_edit_result, ecs::world_edit_error>;
+
 [[nodiscard]] auto pick_voxel(
     const ecs::world_grid& grid, vec3f eye, vec3f direction, int32 reach_voxels
 ) -> std::optional<voxel_pick>;

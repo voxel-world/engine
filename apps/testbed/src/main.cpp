@@ -82,6 +82,17 @@ auto main(
         log::error("falling-cells requires a fresh in-memory world with generation enabled");
         return 1;
     }
+    if (wanted_scene == "falling-cells") {
+        const auto shape = args.text("--shape").value_or("layer");
+        if (args.flag("--shape") || (shape != "layer" && shape != "mountain" && shape != "arch")) {
+            log::error("falling-cells supports --shape=layer, --shape=mountain or --shape=arch");
+            return 1;
+        }
+        if (shape != "layer" && (args.text("--cells") || args.flag("--large"))) {
+            log::error("--cells and --large apply only to --shape=layer");
+            return 1;
+        }
+    }
     if (wanted_scene == "falling-cells" && args.text("--cells")) {
         const auto count = args.count("--cells", 0);
         if ((count != 1000 && count != 10000) || (args.flag("--large") && count != 10000)) {

@@ -263,7 +263,9 @@ testbed_app::testbed_app(
     scene_        = make_scene(*this);
     rig_          = make_camera ? make_camera(*this) : scene_camera_();
     interactive_  = !benching_ && !shot_path_ && rig_->name() == "free";
-    scene_window_ = scene_->name() == "terrain-lab" || scene_->name() == "lod-probe";
+    scene_window_ = scene_->name() == "terrain-lab" || scene_->name() == "lod-probe" ||
+        (scene_->name() == "falling-cells" && args.text("--shape").value_or("layer") != "layer" &&
+         rig_->name() == "parked" && !benching_);
     register_debug_panels_();
     get_engine().get_debug_tool().set_visible(true);
     set_capture_(interactive_ && !scene_window_);

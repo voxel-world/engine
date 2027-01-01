@@ -3,6 +3,7 @@
 import std;
 import vw.core;
 import vw.world;
+import vw.world.content;
 import vw.testbed.creative;
 
 using namespace vw;
@@ -153,6 +154,153 @@ TEST_CASE(
     CHECK_FALSE(settings.enabled);
     CHECK(grid.matter_at({15, 14, 17}) == falling_voxel);
     CHECK(grid.matter_at({17, 14, 31}) == falling_voxel);
+}
+
+TEST_CASE(
+    "testbed mountain has a through hole and the arch has an open span",
+    "[testbed][creative][cells]"
+) {
+    const auto mountain = make_falling_formation(falling_shape::mountain);
+    const auto arch     = make_falling_formation(falling_shape::arch);
+    REQUIRE(mountain.cells.size() == 6689);
+    REQUIRE(arch.cells.size() == 3567);
+    CHECK(mountain.moves_for(22) == 160735);
+    CHECK(arch.moves_for(22) == 108221);
+    const auto filled = [](const falling_formation& form, vec3i at) {
+        return std::ranges::contains(form.cells, at, &formation_cell::offset);
+    };
+    for (const auto& cell : mountain.cells) {
+        const auto at = cell.offset;
+        if (std::abs(at.x) <= 6) {
+            REQUIRE(std::abs(at.y - 10) > 3);
+        }
+    }
+    CHECK(filled(mountain, {0, 3, 0}));
+    CHECK(filled(mountain, {0, 17, 0}));
+    CHECK(filled(mountain, {-10, 10, 0}));
+    CHECK(filled(mountain, {10, 10, 0}));
+    CHECK(filled(mountain, {-10, 27, -1}));
+    CHECK(filled(mountain, {24, 4, 11}));
+    CHECK_FALSE(filled(mountain, {24, 4, 0}));
+    CHECK(std::ranges::count(mountain.cells, 27, [](const auto& cell) {
+              return cell.offset.y;
+          }) < 5);
+    CHECK_FALSE(filled(arch, {0, 0, 0}));
+    CHECK(filled(arch, {0, 26, 0}));
+    CHECK(filled(arch, {-18, 0, 0}));
+    CHECK(filled(arch, {18, 0, 0}));
+    for (const auto shape : {falling_shape::mountain, falling_shape::arch}) {
+        const auto form    = make_falling_formation(shape);
+        const auto rotated = make_falling_formation(shape, false);
+        CHECK(std::ranges::equal(form.cells, rotated.cells, [&](const auto& a, const auto& b) {
+            return form.bounds.contains(a.offset) && rotated.bounds.contains(b.offset) &&
+                b.offset == vec3i{a.offset.z, a.offset.y, a.offset.x} &&
+                a.value.material == material_ids::debug_fall && a.value == b.value &&
+                a.resting_y == b.resting_y;
+        }));
+    }
+}
+
+TEST_CASE(
+    "testbed refuses a blocked formation before writing any grains", "[testbed][creative][cells]"
+) {
+    ecs::world world;
+    ecs::world_grid grid{world};
+    grid.register_column({0, 0}, {});
+    constexpr vec3i origin{32, 24, 32};
+    const auto arch = make_falling_formation(falling_shape::arch);
+    put(grid, origin + vec3i{22, -1, 4});
+    const auto before = grid.edit_serial();
+    auto edit         = grid.begin_edit();
+    REQUIRE(edit);
+    const auto result = arch.stage(*edit, origin);
+    REQUIRE_FALSE(result);
+    CHECK(result.error() == ecs::world_edit_error::occupied);
+    CHECK(edit->read_matter(origin + arch.cells.front().offset) == voxel{});
+    edit->abort();
+    CHECK(grid.edit_serial() == before);
+    CHECK(grid.matter_at(origin + vec3i{22, -1, 4}) == voxel{color_ids::white});
+}
+
+TEST_CASE(
+    "testbed falling shapes wake locally, settle in column order and reset asleep",
+    "[testbed][creative][cells]"
+) {
+    for (const auto shape : {falling_shape::mountain, falling_shape::arch}) {
+        task_executor executor{2};
+        ecs::world world;
+        auto& host = world.system<ecs::world_grid_system>();
+        host.set_grid(std::make_unique<ecs::world_grid>(world, 1));
+        host.set_generator(
+            std::make_unique<ecs::generation_queue>(
+                content::world_store::in_memory({}, {}), nullptr, executor, 1
+            )
+        );
+        const auto viewer =
+            world.create()
+                .with<ecs::transform_component>()
+                .with<ecs::world_view_component>()
+                .get_entity();
+        world.edit<ecs::world_view_component>(viewer).shells = {
+            .near      = {.radius = 1, .half_height = 1},
+            .visible   = {.radius = 1, .half_height = 2},
+            .far_tiles = 0
+        };
+        world.update(0.0F);
+        auto& grid = *host.grid();
+        grid.register_column({0, 0}, {});
+        const auto form               = make_falling_formation(shape);
+        auto& sim                     = world.system<ecs::cell_simulation_system>();
+        sim.settings().pages_per_tick = 256;
+        sim.settings().moves_per_tick = static_cast<uint32>(form.cells.size());
+        constexpr vec3i base{32, 2, 32};
+        constexpr vec3i origin{32, 24, 32};
+        auto edit = grid.begin_edit();
+        REQUIRE(edit);
+        REQUIRE(edit->fill_voxels({8, 1, 20}, {56, 1, 44}, color_ids::gray[5]));
+        REQUIRE(form.stage(*edit, origin));
+        REQUIRE(commit_sleeping(world, *edit));
+        REQUIRE(sim.settings().enabled);
+        REQUIRE(sim.settings().stagger);
+        const auto* held = grid.find_chunk({});
+        REQUIRE(held);
+        for (int32 tick = 0; tick < 8; ++tick) {
+            world.step();
+        }
+        REQUIRE(held->activity().none());
+        CHECK(sim.stats().jobs == 0);
+        const vec3f eye{shape == falling_shape::mountain ? 32.5F : 49.5F, 26.5F, 62.5F};
+        const auto hit = pick_voxel(grid, eye, {0.0F, 0.0F, -1.0F}, 48);
+        REQUIRE(hit);
+        grid.wake_cells(hit->solid_voxel_pos - vec3i{2}, hit->solid_voxel_pos + vec3i{2});
+        for (int32 tick = 0; tick < 6; ++tick) {
+            world.step();
+        }
+        CHECK(sim.stats().moves > 0);
+        CHECK(sim.stats().moves < form.cells.size());
+        grid.wake_cells(origin + form.bounds.low, origin + form.bounds.high);
+        for (int32 tick = 0; tick < 360 && held->activity().any(); ++tick) {
+            world.step();
+        }
+        REQUIRE(held->activity().none());
+        CHECK(grid.moving_cells().empty());
+        CHECK(sim.stats().moves == form.moves_for(22));
+        CHECK(sim.stats().deferred_pages == 0);
+        REQUIRE(std::ranges::all_of(form.cells, [&](const auto& cell) {
+            return grid.matter_at(base + cell.resting_offset()) == cell.value;
+        }));
+        auto repeat = grid.begin_edit();
+        REQUIRE(repeat);
+        for (const auto& cell : form.cells) {
+            REQUIRE(repeat->set_voxel(base + cell.resting_offset(), {}));
+        }
+        REQUIRE(form.stage(*repeat, origin));
+        REQUIRE(commit_sleeping(world, *repeat));
+        CHECK(held->activity().none());
+        CHECK(std::ranges::all_of(form.cells, [&](const auto& cell) {
+            return grid.matter_at(origin + cell.offset) == cell.value;
+        }));
+    }
 }
 
 TEST_CASE(

@@ -4,6 +4,7 @@ import std;
 import vw.core;
 import vw.world;
 import vw.gfx;
+import vw.testbed.creative;
 import :app;
 import :args;
 import :camera;
@@ -34,30 +35,36 @@ public:
     auto ui() -> void override;
 
 private:
-    static constexpr int32 height = 60;
-
     [[nodiscard]] auto fill_layer_(ecs::world_edit_transaction& edit, int32 y, voxel value) const
         -> bool;
     [[nodiscard]] auto lift_layer_() -> bool;
     [[nodiscard]] auto count_layer_() const -> uint32;
+    [[nodiscard]] auto landed_formation_() const -> bool;
+    [[nodiscard]] auto repeat_formation_() -> bool;
 
     camera_hint framing_{};
-    bool idle_              = false;
-    bool single_drop_       = false;
-    bool stagger_           = false;
-    int32 width_            = 40;
-    int32 depth_            = 25;
-    uint32 cells_           = 1000;
-    uint32 period_          = 0;
-    bool started_           = false;
-    bool failed_            = false;
-    int32 floor_            = 0;
-    uint64 remaining_moves_ = 0;
-    uint64 armed_at_        = 0;
-    uint64 next_lift_       = 0;
-    uint64 lifts_           = 0;
-    uint64 expected_step_   = 0;
-    bool missed_            = false;
+    std::string_view shape_;
+    std::optional<falling_formation> formation_;
+    static constexpr uint64 preview_ticks = 120;
+    int32 height_                         = 60;
+    uint64 drop_moves_                    = 0;
+    bool landed_                          = false;
+    bool idle_                            = false;
+    bool single_drop_                     = false;
+    bool stagger_                         = false;
+    int32 width_                          = 40;
+    int32 depth_                          = 25;
+    uint32 cells_                         = 1000;
+    uint32 period_                        = 0;
+    bool started_                         = false;
+    bool failed_                          = false;
+    int32 floor_                          = 0;
+    uint64 remaining_moves_               = 0;
+    uint64 armed_at_                      = 0;
+    uint64 next_lift_                     = 0;
+    uint64 lifts_                         = 0;
+    uint64 expected_step_                 = 0;
+    bool missed_                          = false;
     ecs::cell_simulation_stats previous_{};
     uint64 moves_          = 0;
     uint64 pages_          = 0;

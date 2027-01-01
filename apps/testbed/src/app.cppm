@@ -123,6 +123,7 @@ private:
     auto dig_pit_() -> void;
     auto drop_layer_() -> void;
     auto place_bridge_() -> void;
+    auto place_formation_(falling_shape shape) -> void;
     auto wake_nearby_() -> void;
     auto storage_ui_() -> void;
     auto register_debug_panels_() -> void;

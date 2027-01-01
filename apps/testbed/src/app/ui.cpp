@@ -449,6 +449,19 @@ auto testbed_app::storage_ui_() -> void {
             ImGui::SetItemTooltip(
                 "Wake cells within two voxels of the targeted block without digging."
             );
+            if (ImGui::Button("Sleeping mountain")) {
+                place_formation_(falling_shape::mountain);
+            }
+            ImGui::SetItemTooltip(
+                "Place a floating ridge 40 voxels ahead. Aim at its base and use Wake nearby."
+            );
+            ImGui::SameLine();
+            if (ImGui::Button("Sleeping arch")) {
+                place_formation_(falling_shape::arch);
+            }
+            ImGui::SetItemTooltip(
+                "Place a floating arch 40 voxels ahead. Aim at a foot and use Wake nearby."
+            );
             ImGui::EndDisabled();
         }
     }
