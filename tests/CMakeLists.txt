@@ -496,6 +496,7 @@ if(VW_BUILD_GFX)
         vw_world
         vw_game_worldgen
         vw_gfx
+        vw_testing
         Catch2::Catch2WithMain
     )
 
