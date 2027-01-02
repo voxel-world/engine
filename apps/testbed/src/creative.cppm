@@ -70,6 +70,25 @@ using brush_bounds = physics::cell_box;
 
 enum class falling_shape : uint8 { mountain, arch };
 
+[[nodiscard]] constexpr auto falling_layer_size(
+    uint32 cells
+) -> std::optional<vec2i> {
+    switch (cells) {
+        case 1000:
+            return vec2i{40, 25};
+        case 10000:
+            return vec2i{100, 100};
+        case 25000:
+            return vec2i{200, 125};
+        case 50000:
+            return vec2i{250, 200};
+        case 100000:
+            return vec2i{400, 250};
+        default:
+            return std::nullopt;
+    }
+}
+
 struct formation_cell {
     vec3i offset;
     voxel value;

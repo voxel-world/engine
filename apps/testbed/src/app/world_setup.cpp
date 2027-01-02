@@ -23,11 +23,25 @@ auto testbed_app::setup_world_grid(
             .with<ecs::transform_component>()
             .with<ecs::world_view_component>()
             .get_entity();
+}
 
-    world.edit<ecs::world_view_component>(viewer_).shells = shells_;
+auto testbed_app::pin_viewer(
+    int32 radius, std::optional<vec3f> center, float32 reach
+) -> void {
+    viewer_anchor_ = viewer_anchor{center, radius, reach};
+    apply_view_reach_();
 }
 
 auto testbed_app::apply_view_reach_() -> void {
+    if (viewer_anchor_.radius > 0) {
+        shells_.near.radius    = std::max(shells_.near.radius, viewer_anchor_.radius);
+        shells_.visible.radius = std::max(shells_.visible.radius, shells_.near.radius);
+    }
+    view_distance_ = static_cast<uint32>(shells_.visible.radius);
+    auto& world    = get_engine().get_world();
+    if (world.registry().alive(viewer_)) {
+        world.edit<ecs::world_view_component>(viewer_).shells = shells_;
+    }
     auto& renderer           = get_engine().get_renderer();
     const float32 draw_reach = static_cast<float32>(shells_.visible.radius) *
         static_cast<float32>(ecs::chunk::size) *
@@ -35,6 +49,10 @@ auto testbed_app::apply_view_reach_() -> void {
     auto& fog         = renderer.get_fog_settings();
     fog.near_distance = gfx::preset_of(quality_).fog_near_share * draw_reach;
     fog.far_distance  = gfx::fog_far_share * draw_reach;
+    if (viewer_anchor_.radius > 0) {
+        fog.near_distance = std::max(fog.near_distance, viewer_anchor_.reach);
+        fog.far_distance  = std::max(fog.far_distance, viewer_anchor_.reach * 1.1F);
+    }
     get_engine().get_camera().set_far(fog.far_distance);
 }
 
@@ -44,7 +62,6 @@ auto testbed_app::apply_quality_(
 ) -> void {
     const auto& preset = gfx::preset_of(tier);
     quality_           = tier;
-    view_distance_     = preset.view_distance_columns();
     shells_            = preset.shells;
     auto& renderer     = get_engine().get_renderer();
     renderer.set_render_scale(preset.render_scale);
@@ -54,15 +71,12 @@ auto testbed_app::apply_quality_(
     if (store_) {
         store_->set_cache_tiles(preset.store_cache_tiles);
     }
-    auto& world = get_engine().get_world();
-    if (world.registry().alive(viewer_)) {
-        world.edit<ecs::world_view_component>(viewer_).shells = shells_;
-    }
+    apply_view_reach_();
+    auto& world   = get_engine().get_world();
     lod_distance_ = gfx::lod_base_chunks_behind_fog(view_distance_);
     world.system<gfx::lod_system>().set_default_base_distance(
         lod_distance_ * static_cast<float32>(ecs::chunk::size * world_units_per_voxel())
     );
-    apply_view_reach_();
 }
 
 auto testbed_app::rebuild_terrain(

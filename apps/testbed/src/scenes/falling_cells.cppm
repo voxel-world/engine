@@ -35,6 +35,12 @@ public:
     auto ui() -> void override;
 
 private:
+    static constexpr int32 layer_radius = 4;
+
+    [[nodiscard]] auto wide_layer_() const -> bool {
+        return !formation_ && cells_ > 10000;
+    }
+    [[nodiscard]] auto layer_resident_() const -> bool;
     [[nodiscard]] auto fill_layer_(ecs::world_edit_transaction& edit, int32 y, voxel value) const
         -> bool;
     [[nodiscard]] auto lift_layer_() -> bool;
@@ -53,9 +59,9 @@ private:
     bool single_drop_                     = false;
     bool stagger_                         = false;
     bool stress_                          = false;
-    int32 width_                          = 40;
-    int32 depth_                          = 25;
-    uint32 cells_                         = 1000;
+    int32 width_                          = 0;
+    int32 depth_                          = 0;
+    uint32 cells_                         = 0;
     uint32 period_                        = 0;
     bool started_                         = false;
     bool failed_                          = false;
@@ -78,16 +84,18 @@ private:
     ecs::cell_simulation_stats step_{};
     ecs::cell_simulation_stats peaks_{};
     ecs::cell_simulation_stats measured_{};
-    uint64 moving_peak_    = 0;
-    uint64 samples_        = 0;
-    uint64 motion_steps_   = 0;
-    uint64 smallest_step_  = 0;
-    uint64 largest_step_   = 0;
-    uint64 missed_steps_   = 0;
-    uint64 mesh_lag_       = 0;
-    uint64 light_lag_      = 0;
-    uint64 deferred_peak_  = 0;
-    uint64 loading_frames_ = 0;
+    uint64 moving_peak_              = 0;
+    uint64 instances_peak_           = 0;
+    uint64 instances_at_moving_peak_ = 0;
+    uint64 samples_                  = 0;
+    uint64 motion_steps_             = 0;
+    uint64 smallest_step_            = 0;
+    uint64 largest_step_             = 0;
+    uint64 missed_steps_             = 0;
+    uint64 mesh_lag_                 = 0;
+    uint64 light_lag_                = 0;
+    uint64 deferred_peak_            = 0;
+    uint64 loading_frames_           = 0;
 };
 
 }  // namespace vw::testbed

@@ -157,6 +157,25 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "testbed falling layers match their requested cell count", "[testbed][creative][cells]"
+) {
+    for (const uint32 count : {1000U, 10000U, 25000U, 50000U, 100000U}) {
+        INFO("layer " << count);
+        const auto size = falling_layer_size(count);
+        REQUIRE(size);
+        REQUIRE(size->x > 0);
+        REQUIRE(size->y > 0);
+        CHECK(static_cast<uint32>(size->x * size->y) == count);
+    }
+    CHECK(falling_layer_size(1000) == vec2i{40, 25});
+    CHECK(falling_layer_size(10000) == vec2i{100, 100});
+    CHECK_FALSE(falling_layer_size(0));
+    CHECK_FALSE(falling_layer_size(10001));
+    CHECK_FALSE(falling_layer_size(99999));
+    CHECK_FALSE(falling_layer_size(std::numeric_limits<uint32>::max()));
+}
+
+TEST_CASE(
     "testbed mountain has a through hole and the arch has an open span",
     "[testbed][creative][cells]"
 ) {

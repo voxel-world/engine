@@ -7,6 +7,7 @@ module vw.testbed;
 import std;
 import vw.core;
 import vw.world;
+import vw.world.content;
 import vw.gfx;
 import vw.testbed.creative;
 
@@ -18,9 +19,6 @@ falling_cells_scene::falling_cells_scene(
     : scene{stand}
     , shape_{args.text("--shape").value_or("layer")}
     , idle_{args.flag("--idle")}
-    , single_drop_{shape_ != "layer" || args.flag("--single-drop")}
-    , stagger_{shape_ != "layer" || args.flag("--stagger")}
-    , stress_{!single_drop_ && !stagger_}
     , period_{stand.world().catalog().materials.get(falling_voxel.material).physics.period_ticks} {
     if (shape_ != "layer") {
         formation_ = make_falling_formation(
@@ -30,11 +28,22 @@ falling_cells_scene::falling_cells_scene(
         depth_  = formation_->bounds.high.z - formation_->bounds.low.z + 1;
         height_ = 22;
         cells_  = static_cast<uint32>(formation_->cells.size());
-    } else if (args.flag("--large") || args.count("--cells", 1000) == 10000) {
-        width_ = 100;
-        depth_ = 100;
-        cells_ = 10000;
+    } else {
+        cells_          = args.flag("--large") ? 10000U : args.count("--cells", 1000);
+        const auto size = falling_layer_size(cells_);
+        if (!size) {
+            failed_ = true;
+            return;
+        }
+        width_ = size->x;
+        depth_ = size->y;
     }
+    if (wide_layer_()) {
+        stand.pin_viewer(layer_radius);
+    }
+    single_drop_     = formation_ || wide_layer_() || args.flag("--single-drop");
+    stagger_         = formation_ || wide_layer_() || args.flag("--stagger");
+    stress_          = !single_drop_ && !stagger_;
     drop_moves_      = formation_ ?
              formation_->moves_for(static_cast<uint32>(height_)) :
              static_cast<uint64>(height_) * cells_;
@@ -47,6 +56,28 @@ falling_cells_scene::falling_cells_scene(
         settings.checks_per_tick = std::max(settings.checks_per_tick, cells_);
         settings.starts_per_tick = std::max(settings.starts_per_tick, cells_);
     }
+}
+
+auto falling_cells_scene::layer_resident_() const -> bool {
+    const auto& grid    = stand().grid();
+    const auto& planner = stand().world().system<ecs::world_grid_system>().planner();
+    const vec3i low{-width_ / 2, floor_, -depth_ / 2};
+    const auto high = low + vec3i{width_ - 1, height_ + 1, depth_ - 1};
+    for (int32 z = low.z >> 6; z <= (high.z >> 6); ++z) {
+        for (int32 x = low.x >> 6; x <= (high.x >> 6); ++x) {
+            if (!grid.has_column({x, z})) {
+                return false;
+            }
+            for (int32 y = low.y >> 6; y <= (high.y >> 6); ++y) {
+                const vec3i coord{x, y, z};
+                if (!planner.is_near(coord) || !planner.is_visible(coord) ||
+                    !grid.chunk_known(coord)) {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
 }
 
 auto falling_cells_scene::fill_layer_(
@@ -121,8 +152,16 @@ auto falling_cells_scene::on_world_ready() -> void {
     std::optional<int32> highest;
     for (int32 z = 0; z < depth_; ++z) {
         for (int32 x = 0; x < width_; ++x) {
-            if (const auto y = grid.get_surface_voxel_y(x - width_ / 2, z - depth_ / 2)) {
+            const int32 wx = x - width_ / 2;
+            const int32 wz = z - depth_ / 2;
+            if (const auto y = grid.get_surface_voxel_y(wx, wz)) {
                 highest = std::max(*y, highest.value_or(*y));
+            } else if (wide_layer_()) {
+                const auto tops = grid.tops_of({wx >> 6, wz >> 6});
+                if (!tops || tops->unresolved().any()) {
+                    failed_ = true;
+                    return;
+                }
             }
         }
     }
@@ -164,11 +203,29 @@ auto falling_cells_scene::on_world_ready() -> void {
         half * scale,
         stand().camera().get_fov(),
         stand().camera().get_aspect_ratio(),
-        formation_ ? 10.0F : 35.0F
+        formation_        ? 10.0F :
+            wide_layer_() ? 74.0F :
+                            35.0F
     );
     const auto back     = framing_.offset - center * scale;
     const float32 reach = (cells_ == 10000 ? 154.0F : 2.0F * ecs::chunk::size) * scale;
-    if (formation_) {
+    if (wide_layer_()) {
+        const auto axis          = math::normalize(back);
+        const float32 tangent    = std::tan(math::radians(stand().camera().get_fov() * 0.5F));
+        const float32 horizontal = half.x / stand().camera().get_aspect_ratio();
+        float32 distance         = 0.0F;
+        for (const float32 y : {-half.y, half.y}) {
+            for (const float32 z : {-half.z, half.z}) {
+                const float32 along    = y * axis.y + z * axis.z;
+                const float32 vertical = std::abs(y * axis.z - z * axis.y);
+                distance =
+                    std::max(distance, along + 1.05F * std::max(horizontal, vertical) / tangent);
+            }
+        }
+        framing_.offset            = (center + axis * distance) * scale;
+        const float32 required_far = math::length(half + axis * distance) * scale;
+        stand().pin_viewer(layer_radius, center * scale, required_far);
+    } else if (formation_) {
         const auto axis       = math::normalize(back);
         const float32 nearest = half.z * axis.z + half.y * axis.y;
         const float32 extent  = std::max(
@@ -202,15 +259,26 @@ auto falling_cells_scene::tick(
             (stand().benching() && now % period_ != 0) || !stand().streaming_settled()) {
             return;
         }
-        baseline_        = stats;
-        previous_        = stats;
-        peaks_           = {};
-        moving_peak_     = 0;
-        started_at_      = now;
-        wake_tick_       = 0;
-        completion_tick_ = 0;
-        started_         = true;
-        next_lift_       = now + (formation_ ? preview_ticks : 0U);
+        if (wide_layer_()) {
+            if (stand().world_waiting() || stand().renderer().get_stats().occupancy.queued != 0) {
+                return;
+            }
+            if (!layer_resident_()) {
+                failed_ = true;
+                return;
+            }
+        }
+        baseline_                 = stats;
+        previous_                 = stats;
+        peaks_                    = {};
+        moving_peak_              = 0;
+        instances_peak_           = 0;
+        instances_at_moving_peak_ = 0;
+        started_at_               = now;
+        wake_tick_                = 0;
+        completion_tick_          = 0;
+        started_                  = true;
+        next_lift_                = now + (formation_ ? preview_ticks : 0U);
         static_cast<void>(stand().is_bench_ready());
     }
     step_.moves           = stats.moves - previous_.moves;
@@ -224,8 +292,11 @@ auto falling_cells_scene::tick(
     peaks_.starts         = std::max(peaks_.starts, step_.starts);
     peaks_.deferred_pages = std::max(peaks_.deferred_pages, stats.deferred_pages);
     const auto moving     = static_cast<uint64>(stand().grid().moving_cells().size());
-    moving_peak_          = std::max(moving_peak_, moving);
-    previous_             = stats;
+    if (moving > moving_peak_) {
+        moving_peak_              = moving;
+        instances_at_moving_peak_ = 0;
+    }
+    previous_ = stats;
     if (idle_) {
         return;
     }
@@ -287,6 +358,11 @@ auto falling_cells_scene::tick(
 
 auto falling_cells_scene::on_bench_sample() -> void {
     ++samples_;
+    const uint64 instances = stand().renderer().get_particle_stats().cells;
+    instances_peak_        = std::max(instances_peak_, instances);
+    if (moving_peak_ && stand().grid().moving_cells().size() == moving_peak_) {
+        instances_at_moving_peak_ = std::max(instances_at_moving_peak_, instances);
+    }
     measured_.moves += step_.moves;
     measured_.pages += step_.pages;
     measured_.jobs += step_.jobs;
@@ -316,6 +392,11 @@ auto falling_cells_scene::collect_report(
     const uint64 count   = count_layer_(!stress_);
     const uint64 completed =
         single_drop_ ? static_cast<uint64>(landed_) : lifts_ - (remaining_moves_ ? 1U : 0U);
+    if (!formation_) {
+        report.value("layer_width", static_cast<int64>(width_))
+            .value("layer_depth", static_cast<int64>(depth_))
+            .value("layer_resident", layer_resident_());
+    }
     if (single_drop_) {
         if (!formation_) {
             report.value("ticks_with_starts", ticks_with_starts_)
@@ -363,6 +444,8 @@ auto falling_cells_scene::collect_report(
         .value("pages_peak", peaks_.pages)
         .value("moves_peak", peaks_.moves)
         .value("moving_cells_peak", moving_peak_)
+        .value("instances_peak", instances_peak_)
+        .value("instances_at_moving_peak", instances_at_moving_peak_)
         .value("deferred_peak_including_warmup", static_cast<uint64>(peaks_.deferred_pages))
         .value("remaining_moves", remaining_moves_)
         .value("completed_drops", completed)

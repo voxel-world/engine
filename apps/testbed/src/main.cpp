@@ -6,6 +6,7 @@ import vw.world;
 import vw.game.worldgen;
 import vw.game.world_options;
 import vw.testbed;
+import vw.testbed.creative;
 
 using namespace vw;
 
@@ -95,8 +96,10 @@ auto main(
     }
     if (wanted_scene == "falling-cells" && args.text("--cells")) {
         const auto count = args.count("--cells", 0);
-        if ((count != 1000 && count != 10000) || (args.flag("--large") && count != 10000)) {
-            log::error("falling-cells supports --cells=1000 or --cells=10000 (--large)");
+        if (!testbed::falling_layer_size(count) || (args.flag("--large") && count != 10000)) {
+            log::error(
+                "falling-cells supports --cells=1000, 10000 (--large), 25000, 50000 or 100000"
+            );
             return 1;
         }
     }
