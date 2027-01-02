@@ -135,6 +135,13 @@ struct world_edit_storage {
         uint32 delta                                   = no_edit;
     };
 
+    struct motion_change {
+        uint64 key;
+        voxel value;
+        voxel_state state;
+        bool arrives;
+    };
+
     struct cover_edit {
         vec3i cell;
         uint8 before        = 0;
@@ -203,8 +210,8 @@ struct world_edit_storage {
         committing_.clear();
         chunks_.clear();
         dirty_.clear();
-        batch_  = {};
-        moving_ = false;
+        batch_ = {};
+        motion_.clear();
         geometry_.clear();
         carved_.clear();
         cover_edits_.clear();
@@ -850,8 +857,7 @@ struct world_edit_storage {
             !carved_.empty() || moves.size() > no_edit / 2) {
             return fail(world_edit_error::invalid_region);
         }
-        moving_ = true;
-        dirty_.reserve(moves.size() * 2);
+        motion_.reserve(moves.size() * 2);
         for (const auto& move : moves) {
             const auto from         = chunk_of(move.from);
             const auto to           = chunk_of(move.to);
@@ -885,8 +891,8 @@ struct world_edit_storage {
                     return fail(model_failure(edited.error()));
                 }
             }
-            dirty_.push_back(cell_key(*source_index, src));
-            dirty_.push_back(cell_key(*target_index, dst));
+            motion_.push_back({cell_key(*source_index, src), move.value, move.state, false});
+            motion_.push_back({cell_key(*target_index, dst), move.value, move.state, true});
         }
         return {};
     }
@@ -1309,20 +1315,24 @@ struct world_edit_storage {
                 return std::unexpected(*error_);
             }
         }
-        std::ranges::sort(dirty_);
-        const auto unique = std::ranges::unique(dirty_);
-        if (moving_ && !unique.empty()) {
-            static_cast<void>(fail(world_edit_error::invalid_region));
-            return std::unexpected(*error_);
+        if (motion_.empty()) {
+            std::ranges::sort(dirty_);
+            const auto unique = std::ranges::unique(dirty_);
+            dirty_.erase(unique.begin(), unique.end());
+        } else {
+            std::ranges::sort(motion_, {}, &motion_change::key);
+            if (!dirty_.empty() ||
+                std::ranges::adjacent_find(motion_, {}, &motion_change::key) != motion_.end()) {
+                static_cast<void>(fail(world_edit_error::invalid_region));
+                return std::unexpected(*error_);
+            }
+            batch_.chunks.reserve(chunks_.size());
+            batch_.cells.reserve(motion_.size());
         }
-        dirty_.erase(unique.begin(), unique.end());
         world_edit_result result;
         const auto& emission = grid_->world_->catalog().materials.emission();
-        if (moving_) {
-            batch_.chunks.reserve(chunks_.size());
-            batch_.cells.reserve(dirty_.size());
-        }
-        auto key = dirty_.begin();
+        auto key             = dirty_.begin();
+        auto motion          = motion_.begin();
         for (uint32 index = 0; index < chunks_.size(); ++index) {
             auto& edit         = chunks_[index];
             const auto& before = edit.original;
@@ -1332,42 +1342,60 @@ struct world_edit_storage {
                 return std::unexpected(*error_);
             }
             const vec3i base = edit.coord * chunk::size;
-            for (; key != dirty_.end() && (*key >> 32) == index; ++key) {
-                const vec3i local = local_from_key(*key);
-                const voxel old   = before.valid() ? before.voxel_at(local) : voxel{};
-                const voxel value = after.voxel_at(local);
-                const voxel_state old_state =
-                    before.valid() ? before.state_at(local) : voxel_state{};
-                const voxel_state new_state = after.state_at(local);
-                const bool geometry         = old != value;
-                const bool state            = old_state != new_state;
-                if (!geometry && !state) {
-                    continue;
-                }
-                if (edit.delta == no_edit) {
-                    edit.delta = static_cast<uint32>(batch_.chunks.size());
-                    batch_.chunks.push_back(
-                        {.coord = edit.coord, .first = static_cast<uint32>(batch_.cells.size())}
-                    );
-                }
-                auto& delta = batch_.chunks[edit.delta];
-                ++delta.count;
-                delta.emission |= geometry &&
-                    (emission[old.material.value] != 0 || emission[value.material.value] != 0);
-                batch_.cells.push_back({base + local, old, value, old_state, new_state});
-                edit.geometry |= geometry;
-                edit.state |= state;
-                if (geometry) {
-                    for (const spatial::cube::face face : spatial::cube::faces) {
-                        const auto axis =
-                            spatial::cube::axis_index(spatial::cube::normal_axis(face));
-                        if (local[axis] == spatial::cube::boundary_coordinate(face, chunk::size)) {
-                            edit.boundaries |= spatial::cube::face_mask(face);
+            const auto append =
+                [&](vec3i local,
+                    voxel old,
+                    voxel value,
+                    voxel_state old_state,
+                    voxel_state new_state) {
+                    const bool geometry = old != value;
+                    const bool state    = old_state != new_state;
+                    if (!geometry && !state) {
+                        return;
+                    }
+                    if (edit.delta == no_edit) {
+                        edit.delta = static_cast<uint32>(batch_.chunks.size());
+                        batch_.chunks.push_back(
+                            {.coord = edit.coord, .first = static_cast<uint32>(batch_.cells.size())}
+                        );
+                    }
+                    auto& delta = batch_.chunks[edit.delta];
+                    ++delta.count;
+                    delta.emission |= geometry &&
+                        (emission[old.material.value] != 0 || emission[value.material.value] != 0);
+                    batch_.cells.push_back({base + local, old, value, old_state, new_state});
+                    edit.geometry |= geometry;
+                    edit.state |= state;
+                    if (geometry) {
+                        for (const spatial::cube::face face : spatial::cube::faces) {
+                            const auto axis =
+                                spatial::cube::axis_index(spatial::cube::normal_axis(face));
+                            if (local[axis] ==
+                                spatial::cube::boundary_coordinate(face, chunk::size)) {
+                                edit.boundaries |= spatial::cube::face_mask(face);
+                            }
                         }
                     }
+                    result.voxels += geometry ? 1U : 0U;
+                    result.states += state ? 1U : 0U;
+                };
+            for (; motion != motion_.end() && (motion->key >> 32) == index; ++motion) {
+                const auto local = local_from_key(motion->key);
+                if (motion->arrives) {
+                    append(local, {}, motion->value, {}, motion->state);
+                } else {
+                    append(local, motion->value, {}, motion->state, {});
                 }
-                result.voxels += geometry ? 1U : 0U;
-                result.states += state ? 1U : 0U;
+            }
+            for (; key != dirty_.end() && (*key >> 32) == index; ++key) {
+                const vec3i local = local_from_key(*key);
+                append(
+                    local,
+                    before.valid() ? before.voxel_at(local) : voxel{},
+                    after.voxel_at(local),
+                    before.valid() ? before.state_at(local) : voxel_state{},
+                    after.state_at(local)
+                );
             }
         }
         const auto fixtures = prepare_fixtures();
@@ -1568,7 +1596,7 @@ struct world_edit_storage {
     std::vector<::vw::content::model_edit> committing_;
     std::vector<uint64> dirty_;
     world_edit_batch batch_;
-    bool moving_ = false;
+    std::vector<motion_change> motion_;
     std::vector<vec3i> geometry_;
     std::vector<entity> carved_;
     std::vector<entity> carved_slots_;
