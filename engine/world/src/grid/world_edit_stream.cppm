@@ -43,6 +43,7 @@ struct chunk_delta {
     bool settled                                  = false;
     cell_activity active_pages{};
     std::vector<page_activity> active_cells{};
+    std::vector<vec3i> surface_cells{};
 };
 
 struct cover_delta {

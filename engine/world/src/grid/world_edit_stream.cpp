@@ -11,7 +11,7 @@ auto entry_count(
     auto entries = batch.cells.size() + batch.moves.size() + batch.cover.size() +
         batch.fixtures.size() + batch.chunks.size();
     for (const auto& chunk : batch.chunks) {
-        entries += chunk.active_cells.size();
+        entries += chunk.active_cells.size() + chunk.surface_cells.size();
     }
     return entries;
 }

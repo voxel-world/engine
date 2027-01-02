@@ -49,6 +49,7 @@ auto world_grid::settle_motion_(
     }
     region.dirty   = true;
     region.settled = true;
+    region.surface.push_back(at);
     erase_motion_(*slot);
 }
 
@@ -99,7 +100,9 @@ auto world_grid::update_motion_(
         } else {
             slot = static_cast<uint32>(moving_.size());
             moving_.push_back({move, batch.tick, next_motion_++, move.from, 0});
-            motion_regions_.try_emplace(from).first->dirty = true;
+            auto& departure = *motion_regions_.try_emplace(from).first;
+            departure.dirty = true;
+            departure.surface.push_back(move.from);
             ++motion_regions_.try_emplace(to).first->count;
         }
         moving_[slot].next_tick                   = cells_.next_tick(move.to);
@@ -123,44 +126,65 @@ auto world_grid::update_motion_(
         }
     }
     bool rebuild = false;
-    for (const auto& change : batch.chunks) {
+    for (auto& change : batch.chunks) {
         auto* region = motion_regions_.find(change.coord);
         if (!region) {
             continue;
         }
-        const auto& volume = *get_chunk(change.coord)->get_volume();
-        if (region->count && (region->dirty || !volume.stationary_snapshot())) {
-            auto draft = ::vw::content::copy_draft(volume.read_voxels());
+        change.settled = region->settled;
+        change.surface_cells.swap(region->surface);
+        auto& volume = *get_chunk(change.coord)->get_volume();
+        if (!region->count) {
+            volume.set_stationary({}, 0);
+            continue;
+        }
+        if (!region->dirty && volume.stationary_snapshot()) {
+            change.motion_only = true;
+            continue;
+        }
+        const auto live  = volume.read_voxels();
+        const bool patch = !change.surface_cells.empty() && region->draft &&
+            region->draft == volume.stationary_snapshot();
+        if (patch) {
+            volume.set_stationary({}, 0);
+        }
+        if (!patch || region->draft.use_count() != 1) {
+            auto draft = ::vw::content::copy_draft(patch ? region->draft->read() : live);
             if (!draft) {
                 std::terminate();
             }
             region->draft = std::make_shared<::vw::content::model_draft>(std::move(*draft));
-            rebuild       = true;
+        }
+        if (patch) {
+            for (const auto cell : change.surface_cells) {
+                const auto local = local_cell(cell);
+                const auto value = live.voxel_at(local);
+                if (!region->draft->set_voxel(local, value) ||
+                    (!value.is_empty() && !region->draft->set_state(local, live.state_at(local)))) {
+                    std::terminate();
+                }
+            }
+        } else {
+            region->rebuild = true;
+            rebuild         = true;
         }
     }
     if (rebuild) {
         for (const auto& grain : moving_) {
             const auto at = grain.move.to;
             auto& region  = *motion_regions_.find(chunk_of(at));
-            if (region.draft && !region.draft->set_voxel(local_cell(at), {})) {
+            if (region.rebuild && !region.draft->set_voxel(local_cell(at), {})) {
                 std::terminate();
             }
         }
     }
-    for (auto& change : batch.chunks) {
+    for (const auto& change : batch.chunks) {
         auto* region = motion_regions_.find(change.coord);
-        if (!region) {
-            continue;
-        }
-        change.settled     = region->settled;
-        change.motion_only = region->count && !region->draft;
-        auto& volume       = *get_chunk(change.coord)->get_volume();
-        if (region->draft) {
-            volume.set_stationary(
-                std::move(region->draft), (uint64{1} << 63) | (edit_serial() + 1)
-            );
-        } else if (region->count == 0) {
-            volume.set_stationary({}, 0);
+        if (region && region->count && !change.motion_only) {
+            get_chunk(change.coord)
+                ->get_volume()
+                ->set_stationary(region->draft, (uint64{1} << 63) | (edit_serial() + 1));
+            region->rebuild = false;
         }
     }
     for (const auto& change : batch.chunks) {

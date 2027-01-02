@@ -1480,9 +1480,24 @@ auto world_grid_system::find_top_(
         const vec3i coord{from.x >> 6, y >> 6, from.z >> 6};
         const int32 floor = coord.y * chunk::size;
         if (const auto voxels = model_at_(layer, coord); voxels.valid()) {
-            for (; y >= floor; --y) {
-                if (!voxels.voxel_at({from.x & 63, y & 63, from.z & 63}).is_empty()) {
-                    return {y, false};
+            const auto x     = (from.x >> 3) & 7;
+            const auto z     = (from.z >> 3) & 7;
+            const auto first = ::vw::content::voxel_page_local_index(from.x & 7, 0, from.z & 7);
+            while (y >= floor) {
+                const auto colors = voxels.page_at({x, (y >> 3) & 7, z}).colors;
+                const auto bottom = y - (y & 7);
+                if (colors.is_uniform()) {
+                    if (!colors.uniform.is_empty()) {
+                        return {y, false};
+                    }
+                    y = bottom - 1;
+                    continue;
+                }
+                for (; y >= bottom; --y) {
+                    const auto index = first + 8 * (y & 7);
+                    if (!colors.at(static_cast<std::size_t>(index)).is_empty()) {
+                        return {y, false};
+                    }
                 }
             }
             continue;
@@ -1589,31 +1604,35 @@ auto world_grid_system::follow_sky_edits_(
     int32 before_high = ::vw::content::top_map::none;
     if (!whole) {
         std::swap(low, high);
-        bool changed = false;
+        bool changed       = false;
+        const auto include = [&](vec3i cell) {
+            if (!changed) {
+                layer.light_spans.resize(::vw::content::top_map::cells);
+                changed = true;
+            }
+            const vec3i local = cell - base;
+            const uint64 bit  = uint64{1} << local.x;
+            auto& row         = rows[static_cast<std::size_t>(local.z)];
+            auto& span =
+                layer.light_spans[static_cast<std::size_t>(local.z * chunk::size + local.x)];
+            if ((row & bit) == 0) {
+                row |= bit;
+                span = {};
+            }
+            span.add(cell.y, cell.y);
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                low[axis]  = std::min(low[axis], cell[axis]);
+                high[axis] = std::max(high[axis], cell[axis]);
+            }
+        };
         for (const auto& edit : edits) {
             for (const auto& delta : edit.cells) {
-                if (delta.before.is_empty() == delta.after.is_empty()) {
-                    continue;
+                if (delta.before.is_empty() != delta.after.is_empty()) {
+                    include(delta.cell);
                 }
-                if (!changed) {
-                    layer.light_spans.resize(::vw::content::top_map::cells);
-                    changed = true;
-                }
-                const vec3i cell  = delta.cell;
-                const vec3i local = cell - base;
-                const uint64 bit  = uint64{1} << local.x;
-                auto& row         = rows[static_cast<std::size_t>(local.z)];
-                auto& span =
-                    layer.light_spans[static_cast<std::size_t>(local.z * chunk::size + local.x)];
-                if ((row & bit) == 0) {
-                    row |= bit;
-                    span = {};
-                }
-                span.add(cell.y, cell.y);
-                for (std::size_t axis = 0; axis < 3; ++axis) {
-                    low[axis]  = std::min(low[axis], cell[axis]);
-                    high[axis] = std::max(high[axis], cell[axis]);
-                }
+            }
+            for (const auto cell : edit.surface) {
+                include(cell);
             }
         }
         if (!changed) {
@@ -1628,8 +1647,12 @@ auto world_grid_system::follow_sky_edits_(
         low.y  = std::min(low.y, moved.low);
         high.y = std::max(high.y, moved.high);
     }
-    if (!whole && moved.any() && layer.light_builder &&
-        std::ranges::any_of(edits, &light_edit::moving)) {
+    if (whole || std::ranges::any_of(edits, &light_edit::settled)) {
+        relight_(layer, low, high);
+        return;
+    }
+    if (moved.any() && layer.light_builder &&
+        std::ranges::any_of(edits, [](const auto& edit) { return !edit.surface.empty(); })) {
         uint32 probes = 0;
         for (int32 z = low.z - base.z; z <= high.z - base.z; ++z) {
             for (uint64 row = rows[static_cast<std::size_t>(z)]; row != 0; row &= row - 1) {
@@ -1643,7 +1666,7 @@ auto world_grid_system::follow_sky_edits_(
             }
         }
     }
-    if (whole || !spread_edit_(layer, low, high, before_high)) {
+    if (!spread_edit_(layer, low, high, before_high)) {
         relight_(layer, low, high);
         return;
     }
@@ -1691,11 +1714,13 @@ auto world_grid_system::follow_edits_(
         for (const auto& batch : *edits) {
             for (const auto& delta : batch.chunks) {
                 pending.push_back(
-                    {.coord = delta.coord,
-                     .cells =
-                         delta.motion_only ? std::span<const cell_delta>{} : batch.cells_of(delta),
-                     .whole  = delta.settled,
-                     .moving = !batch.moves.empty()}
+                    {.coord   = delta.coord,
+                     .cells   = delta.motion_only || !batch.moves.empty() ?
+                           std::span<const cell_delta>{} :
+                           batch.cells_of(delta),
+                     .surface = delta.surface_cells,
+                     .whole   = delta.settled && delta.surface_cells.empty(),
+                     .settled = delta.settled}
                 );
                 if (delta.occupancy_serial > since && delta.occupancy_serial <= layer.light_since) {
                     projected[static_cast<std::size_t>(delta.occupancy_serial - since - 1)] = 1;

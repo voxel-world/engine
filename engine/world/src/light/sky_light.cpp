@@ -24,7 +24,7 @@ constexpr int32 page       = ::vw::content::voxel_page_size;
 constexpr int32 pages      = s / page;
 constexpr int32 skirt      = (apron + page - 1) / page;
 
-constexpr uint32 most_lanes  = 8;
+constexpr uint32 most_lanes = 8;
 
 static_assert(apron * sky_falloff >= open_level);
 static_assert(bit0 > 0 && bit0 + apron == 64);
@@ -62,8 +62,9 @@ auto reach_of(
     if (step < 0) {
         return {.from = s - apron, .to = s, .shift = apron - s};
     }
-    return step > 0 ? reach{.from = 0, .to = apron, .shift = apron + s} :
-                      reach{.from = 0, .to = s, .shift = apron};
+    return step > 0 ?
+        reach{.from = 0, .to = apron, .shift = apron + s} :
+        reach{.from = 0, .to = s, .shift = apron};
 }
 
 auto seal_outside(
@@ -153,8 +154,9 @@ auto seed_sky(
                 for (int32 x = along_x.from; x < along_x.to; ++x) {
                     const int32 first = std::max(tops.at(x, z) + 1 - base, 0);
                     if (first < span) {
-                        open[row_base(first, z + along_z.shift) + static_cast<std::size_t>(dx + 1)] |=
-                            uint64{1} << x;
+                        open
+                            [row_base(first, z + along_z.shift) +
+                             static_cast<std::size_t>(dx + 1)] |= uint64{1} << x;
                     }
                 }
             }
@@ -211,8 +213,7 @@ auto spread(
     auto& levels        = scratch.levels;
     const auto is_solid = [&](int32 x, int32 y, int32 z) {
         const int32 bit = x + bit0;
-        return ((scratch.solid[row_base(y, z) + static_cast<std::size_t>(bit / 64)] >>
-                 (bit % 64)) &
+        return ((scratch.solid[row_base(y, z) + static_cast<std::size_t>(bit / 64)] >> (bit % 64)) &
                 1U) != 0;
     };
     for (int32 level = open_level; level > sky_falloff; --level) {
@@ -373,7 +374,7 @@ sky_light_builder::sky_light_builder(
 )
     : jobs_{
           jobs,
-          [this](uint32, const sky_light_input& input) { build_(input); },
+          [this](uint32, const sky_light_input* input) { build_(*input); },
           std::clamp(jobs.get_stats().workers / 2, 1U, most_lanes)
       } {}
 
@@ -386,11 +387,11 @@ auto sky_light_builder::request(
     sky_light_input input, std::vector<::vw::content::model_snapshot> held
 ) -> bool {
     const vec3i chunk        = input.chunk;
-    const auto [at, planned] = held_.try_emplace(chunk, std::move(held));
+    const auto [at, planned] = held_.try_emplace(chunk, std::move(input), std::move(held));
     if (!planned) {
         return false;
     }
-    if (!jobs_.submit(std::move(input))) {
+    if (!jobs_.submit(&at->second.input)) {
         held_.erase(at);
         return false;
     }
@@ -435,7 +436,7 @@ auto sky_light_builder::build_(
 ) -> void {
     const auto started = std::chrono::steady_clock::now();
     auto scratch       = take_scratch_();
-    auto field = build_sky_light(input, *scratch);
+    auto field         = build_sky_light(input, *scratch);
     const auto spent =
         std::chrono::duration<float32, std::milli>(std::chrono::steady_clock::now() - started)
             .count();

@@ -848,6 +848,31 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "sky light holds stationary voxels and column tops until collection", "[world][sky]"
+) {
+    task_executor jobs;
+    sky_light_builder builder{jobs};
+    sky_light_input input;
+    input.tops.fill(open_tops());
+    auto tops                                  = std::make_shared<top_map>();
+    input.tops[sky_light_input::middle_column] = tops;
+    auto draft =
+        std::make_shared<content::model_draft>(content::model_draft::create(vec3i{side}).value());
+    auto& source      = input.around[sky_light_input::middle_chunk];
+    source.stationary = draft;
+    source.voxels     = draft->read();
+    REQUIRE(builder.request(std::move(input), {}));
+    builder.wait_idle();
+    CHECK(builder.pending_count() == 1);
+    CHECK(draft.use_count() > 1);
+    CHECK(tops.use_count() > 1);
+    REQUIRE(builder.try_pop());
+    CHECK(builder.pending_count() == 0);
+    CHECK(draft.use_count() == 1);
+    CHECK(tops.use_count() == 1);
+}
+
+TEST_CASE(
     "sky light cost on real terrain", "[.light_measure]"
 ) {
     task_executor jobs;

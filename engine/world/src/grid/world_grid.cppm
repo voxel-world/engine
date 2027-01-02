@@ -21,6 +21,8 @@ struct motion_region {
     uint32 count = 0;
     bool dirty   = false;
     bool settled = false;
+    bool rebuild = false;
+    std::vector<vec3i> surface;
     std::shared_ptr<::vw::content::model_draft> draft;
 };
 

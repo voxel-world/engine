@@ -183,8 +183,9 @@ private:
     struct light_edit {
         vec3i coord{};
         std::span<const cell_delta> cells{};
-        bool whole  = false;
-        bool moving = false;
+        std::span<const vec3i> surface{};
+        bool whole   = false;
+        bool settled = false;
     };
 
     using light_rows = std::array<uint64, chunk::size>;

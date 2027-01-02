@@ -230,6 +230,102 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "staggered departures and landings preserve stationary snapshots and leave no flight trails",
+    "[world][cells][motion]"
+) {
+    cell_world host;
+    host.sim().settings().starts_per_tick = 1;
+    auto& grid                            = host.grid();
+    constexpr vec3i coord{-1, 0, 0};
+    constexpr vec3i base = coord * chunk::size;
+    constexpr vec3i first{-7, 4, 1};
+    constexpr vec3i second{-5, 5, 1};
+    constexpr vec3i third{-3, 7, 1};
+    constexpr vec3i down{0, -1, 0};
+    constexpr vec3i added{-4, 4, 4};
+    host.place(first + down * 2, support);
+    host.place(second + down * 3, support);
+    host.place(third + down * 6, support);
+    host.place(first, grain, voxel_state{11});
+    host.place(second, grain, voxel_state{22});
+    host.place(third, grain, voxel_state{33});
+    const auto* held = grid.find_chunk(coord);
+    REQUIRE(held);
+    const auto& volume       = *held->get_volume();
+    auto cursor              = grid.edit_serial();
+    const auto check_surface = [&](std::initializer_list<vec3i> expected) -> void {
+        CAPTURE(host.w.tick_count());
+        const auto edits = grid.edits_since(cursor);
+        REQUIRE(edits);
+        REQUIRE(edits->size() == 1);
+        REQUIRE(edits->front().chunks.size() == 1);
+        const auto& change = edits->front().chunks.front();
+        CHECK(change.coord == coord);
+        CHECK(std::ranges::equal(change.surface_cells, expected));
+        cursor          = grid.edit_serial();
+        const auto view = volume.stationary_voxels();
+        for (const auto& flight : grid.moving_cells()) {
+            for (auto at = flight.origin; at.y >= flight.move.to.y; at += down) {
+                CHECK(view.voxel_at(at - base).is_empty());
+                CHECK(view.state_at(at - base) == voxel_state{});
+            }
+        }
+    };
+    const auto check_stationary = [&](vec3i at, voxel value, voxel_state state) -> void {
+        CHECK(grid.matter_at(at) == value);
+        CHECK(grid.get_state(at) == state);
+        CHECK(volume.stationary_voxels().voxel_at(at - base) == value);
+        CHECK(volume.stationary_voxels().state_at(at - base) == state);
+    };
+
+    host.advance(3);
+    check_surface({first});
+    auto previous = volume.stationary_snapshot();
+    REQUIRE(previous);
+    host.advance(1);
+    check_surface({second});
+    host.advance(1);
+    check_surface({third});
+    REQUIRE(grid.moving_cells().size() == 3);
+    host.advance(1);
+    check_surface({first + down});
+    check_stationary(first + down, grain, voxel_state{11});
+    host.place(added, support, voxel_state{44});
+    check_surface({});
+    check_stationary(added, support, voxel_state{44});
+    CHECK(previous->read().voxel_at(first + down - base).is_empty());
+    CHECK(previous->read().voxel_at(second - base) == grain);
+    CHECK(previous->read().state_at(second - base) == voxel_state{22});
+    CHECK(previous->read().voxel_at(third - base) == grain);
+    CHECK(previous->read().state_at(third - base) == voxel_state{33});
+    CHECK(previous->read().voxel_at(added - base).is_empty());
+    previous.reset();
+
+    host.advance(1);
+    check_surface({});
+    host.advance(1);
+    check_surface({});
+    host.advance(2);
+    check_surface({second + down * 2});
+    check_stationary(second + down * 2, grain, voxel_state{22});
+    check_stationary(first + down, grain, voxel_state{11});
+    check_stationary(added, support, voxel_state{44});
+    REQUIRE(grid.moving_cells().size() == 1);
+    for (const int32 ticks : {1, 3, 3}) {
+        host.advance(ticks);
+        check_surface({});
+    }
+    host.advance(3);
+    check_surface({third + down * 5});
+    CHECK(grid.moving_cells().empty());
+    CHECK_FALSE(volume.stationary_snapshot());
+    check_stationary(first + down, grain, voxel_state{11});
+    check_stationary(second + down * 2, grain, voxel_state{22});
+    check_stationary(third + down * 5, grain, voxel_state{33});
+    check_stationary(added, support, voxel_state{44});
+}
+
+TEST_CASE(
     "a grain settles when a move across the seam immediately wakes it again",
     "[world][cells][motion]"
 ) {

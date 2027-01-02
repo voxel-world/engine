@@ -89,12 +89,17 @@ private:
     auto build_(const sky_light_input& input) -> void;
     [[nodiscard]] auto take_scratch_() -> std::unique_ptr<sky_light_scratch>;
 
-    std::unordered_map<vec3i, std::vector<::vw::content::model_snapshot>> held_;
+    struct held_input {
+        sky_light_input input;
+        std::vector<::vw::content::model_snapshot> models;
+    };
+
+    std::unordered_map<vec3i, held_input> held_;
     mutable std::mutex mutex_;
     std::vector<std::unique_ptr<sky_light_scratch>> idle_scratch_;
     std::deque<sky_light_arrival> completed_;
     sky_light_stats stats_;
-    task_group<sky_light_input> jobs_;
+    task_group<const sky_light_input*> jobs_;
 };
 
 }  // namespace vw::ecs
