@@ -447,6 +447,183 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "a busy destination rolls back every simultaneous seam crossing until retry",
+    "[world][cells][motion]"
+) {
+    cell_world host;
+    auto& grid = host.grid();
+    host.place({0, 62, 2}, support);
+    std::vector<cell_move> expected;
+    for (int32 x = -6; x < 6; ++x) {
+        const voxel_state state{static_cast<uint8>(x + 6)};
+        const vec3i from{x, 64, 2};
+        host.place(from, grain, state);
+        expected.push_back({from, from - vec3i{0, 1, 0}, grain, state});
+    }
+    host.advance(2);
+    REQUIRE(grid.chunk_kind({-1, 0, 0}) == world_chunk_kind::air);
+    const auto* lower = grid.find_chunk({});
+    REQUIRE(lower);
+    auto busy = host.w.system<model_system>().begin_transaction_edit(lower->get_entity());
+    REQUIRE(busy);
+    const auto cursor    = grid.edit_serial();
+    const auto occupancy = grid.occupancy_serial();
+    host.advance(1);
+    REQUIRE(host.sim().stats().retries == 1);
+    CHECK(host.sim().stats().moves == 0);
+    CHECK(grid.edit_serial() == cursor);
+    CHECK(grid.occupancy_serial() == occupancy);
+    CHECK(grid.moving_cells().empty());
+    CHECK_FALSE(grid.find_chunk({-1, 0, 0}));
+    for (const auto& move : expected) {
+        CHECK(grid.matter_at(move.from) == move.value);
+        CHECK(grid.get_state(move.from) == move.state);
+        CHECK(grid.matter_at(move.to).is_empty());
+        CHECK(grid.get_state(move.to) == voxel_state{});
+    }
+
+    busy->abort();
+    host.advance(1);
+    const auto edits = grid.edits_since(cursor);
+    REQUIRE(edits);
+    REQUIRE(edits->size() == 1);
+    const auto& batch = edits->front();
+    REQUIRE(batch.moves.size() == expected.size());
+    CHECK(batch.cells.size() == 2 * expected.size());
+    CHECK(grid.moving_cells().size() == expected.size());
+    for (const auto& move : expected) {
+        CHECK(std::ranges::contains(batch.moves, move));
+        CHECK(grid.matter_at(move.from).is_empty());
+        CHECK(grid.get_state(move.from) == voxel_state{});
+        CHECK(grid.matter_at(move.to) == move.value);
+        CHECK(grid.get_state(move.to) == move.state);
+        CHECK(moving_at(grid, move.to).move == move);
+    }
+}
+
+TEST_CASE(
+    "a falling grain clears cover owned below the chunk seam only when its move commits",
+    "[world][cells][cover]"
+) {
+    cell_world host;
+    auto& grid = host.grid();
+    constexpr vec3i lower{0, 0, 0};
+    constexpr vec3i upper{0, 1, 0};
+    constexpr vec3i base{2, 63, 3};
+    constexpr vec3i to{2, 64, 3};
+    constexpr vec3i from{2, 65, 3};
+    constexpr uint8 form = 5;
+    host.place(base, support);
+    host.place(from, grain);
+    REQUIRE(grid.plant_cover(to, form));
+    REQUIRE(grid.read_cover(lower).size() == 1);
+    REQUIRE(grid.read_cover(upper).empty());
+    REQUIRE(grid.cover_at(to) == form);
+    host.advance(2);
+    const auto cursor = grid.edit_serial();
+    const auto* held  = grid.find_chunk(upper);
+    REQUIRE(held);
+    auto busy = host.w.system<model_system>().begin_transaction_edit(held->get_entity());
+    REQUIRE(busy);
+    host.advance(1);
+    REQUIRE(host.sim().stats().retries == 1);
+    CHECK(grid.edit_serial() == cursor);
+    CHECK(grid.matter_at(from) == grain);
+    CHECK(grid.matter_at(to).is_empty());
+    CHECK(grid.cover_at(to) == form);
+    CHECK(grid.read_cover(lower).size() == 1);
+
+    busy->abort();
+    host.advance(1);
+    CHECK(grid.matter_at(from).is_empty());
+    CHECK(grid.matter_at(to) == grain);
+    CHECK(grid.matter_at(base) == support);
+    CHECK(grid.cover_at(to) == 0);
+    CHECK(grid.read_cover(lower).empty());
+    CHECK(grid.read_cover(upper).empty());
+    const auto edits = grid.edits_since(cursor);
+    REQUIRE(edits);
+    REQUIRE(edits->size() == 1);
+    const auto& batch = edits->front();
+    REQUIRE(batch.moves.size() == 1);
+    CHECK(batch.moves.front() == cell_move{from, to, grain, {}});
+    REQUIRE(batch.cover.size() == 1);
+    CHECK(batch.cover.front().cell == to);
+    CHECK(batch.cover.front().before == form);
+    CHECK(batch.cover.front().after == 0);
+    REQUIRE(batch.chunks.size() == 2);
+    const auto terrain = std::ranges::find(batch.chunks, upper, &chunk_delta::coord);
+    const auto flora   = std::ranges::find(batch.chunks, lower, &chunk_delta::coord);
+    REQUIRE(terrain != batch.chunks.end());
+    REQUIRE(flora != batch.chunks.end());
+    CHECK(batch.cells_of(*terrain).size() == 2);
+    CHECK(batch.cells_of(*flora).empty());
+}
+
+TEST_CASE(
+    "a large edit wakes only face neighbours across all page and chunk seams",
+    "[world][cells][budget]"
+) {
+    cell_world host;
+    auto& grid = host.grid();
+    auto draft = content::model_draft::create(vec3i{chunk::size}).value();
+    REQUIRE(draft.fill(grain));
+    const auto model = host.w.system<model_system>().publish_static(std::move(draft));
+    REQUIRE(model);
+    const auto place = [&](vec3i coord) -> void {
+        const vec2i column{coord.x, coord.z};
+        if (!grid.has_column(column)) {
+            grid.register_column(column, {});
+        }
+        const auto* held = grid.place_chunk(coord, std::make_shared<content::chunk_volume>(*model));
+        REQUIRE(held);
+        REQUIRE(held->activity().none());
+    };
+    place({});
+    for (const auto side : spatial::cube::face_offsets) {
+        place(side);
+    }
+
+    const auto cursor = grid.edit_serial();
+    auto edit         = grid.begin_edit();
+    REQUIRE(edit);
+    std::vector<vec3i> expected;
+    for (const int32 edge : {0, 15, 24, 39, 48, 63}) {
+        for (const auto at : {vec3i{edge, 35, 35}, vec3i{35, edge, 35}, vec3i{35, 35, edge}}) {
+            REQUIRE(edit->set_voxel(at, {}));
+            for (const auto side : spatial::cube::face_offsets) {
+                expected.push_back(at + side);
+            }
+        }
+    }
+    REQUIRE(edit->commit());
+    const auto edits = grid.edits_since(cursor);
+    REQUIRE(edits);
+    REQUIRE(edits->size() == 1);
+    REQUIRE(edits->front().cells.size() == 18);
+    REQUIRE(edits->front().chunks.size() == 7);
+    const auto offset = [](int32 bit) -> vec3i { return {bit % 8, bit / 64, (bit / 8) % 8}; };
+    for (const auto& part : edits->front().chunks) {
+        const auto* held = grid.find_chunk(part.coord);
+        REQUIRE(held);
+        CHECK(held->activity().count() == part.active_cells.size());
+        for (const auto& page : part.active_cells) {
+            REQUIRE(held->active_cells(page.page));
+            CHECK(*held->active_cells(page.page) == page.cells);
+            const auto base = part.coord * chunk::size + offset(page.page) * 8;
+            for (int32 bit = 0; bit < 512; ++bit) {
+                if (page.cells[static_cast<std::size_t>(bit)]) {
+                    const auto cell = base + offset(bit);
+                    CAPTURE(cell.x, cell.y, cell.z);
+                    CHECK(std::erase(expected, cell) == 1);
+                }
+            }
+        }
+    }
+    CHECK(expected.empty());
+}
+
+TEST_CASE(
     "a buried granular chunk can record wakeups from a batch across the seam",
     "[world][cells][stone][budget]"
 ) {

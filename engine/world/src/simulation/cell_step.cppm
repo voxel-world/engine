@@ -71,9 +71,21 @@ struct cell_page {
     }
 };
 
+struct cell_wake_page {
+    cell_activity changed;
+    cell_activity neighbours;
+};
+
 struct flight_slot {
     std::set<vec3i, cell_page_order> pages;
     uint32 moves = 0;
+};
+
+struct flight_hint {
+    vec3i page{};
+    uint64 earliest   = 0;
+    uint64 tick       = 0;
+    flight_slot* slot = nullptr;
 };
 
 class cell_schedule {
@@ -108,14 +120,16 @@ private:
         vec3i cell,
         voxel value,
         const world_edit_batch& batch,
-        bool continuing = false
+        flight_hint* flight = nullptr
     ) -> void;
     auto cancel_(vec3i cell) -> void;
-    auto reserve_(vec3i page, uint64 earliest, const cell_simulation_settings& settings) -> uint64;
+    auto reserve_(
+        vec3i page, uint64 earliest, const cell_simulation_settings& settings, flight_hint& hint
+    ) -> uint64;
     auto release_(vec3i page, cell_page& work, const cell_activity& cells) -> void;
     auto note_activity_(vec3i page) -> void;
     auto flush_activity_(world_grid& grid, world_edit_batch& batch) -> void;
-    auto schedule_(vec3i page, uint64 tick, const cell_activity& cells) -> void;
+    auto schedule_(vec3i page, cell_page& work, uint64 tick, const cell_activity& cells) -> void;
     auto finish_(world_grid& grid, world_edit_batch& batch) -> void;
     auto wake_neighbours_(world_grid& grid, const world_edit_batch& batch) -> void;
     auto resume_(world_grid& grid, const residency_planner& planner, uint32 budget) -> void;
@@ -145,7 +159,7 @@ private:
     std::vector<cell_step_job> jobs_;
     std::map<uint64, flight_slot> flights_;
     std::vector<std::size_t> candidates_;
-    coord_map<vec3i, cell_activity> neighbours_;
+    coord_map<vec3i, cell_wake_page> neighbours_;
     std::vector<vec3i> wake_pages_;
     std::vector<::vw::content::model_snapshot> snapshots_;
     std::vector<cell_move> moves_;

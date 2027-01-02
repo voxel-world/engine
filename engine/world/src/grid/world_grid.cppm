@@ -110,8 +110,10 @@ public:
 
 private:
     friend class world_grid;
+    friend class cell_schedule;
     friend struct world_edit_storage;
     explicit world_edit_transaction(world_grid& grid);
+    auto stage_moves_(std::span<const cell_move> moves) -> std::expected<void, world_edit_error>;
     world_grid* grid_ = nullptr;
 };
 

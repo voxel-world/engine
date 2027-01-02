@@ -45,6 +45,17 @@ auto start_delay(
     return (mixed ^ (mixed >> 31U)) % (stagger_ticks + 1);
 }
 
+template <std::size_t Stride>
+constexpr auto first_face() -> cell_activity {
+    cell_activity result;
+    for (std::size_t bit = 0; bit < result.size(); ++bit) {
+        if ((bit / Stride) % 8 == 0) {
+            result.set(bit);
+        }
+    }
+    return result;
+}
+
 auto mark_page(
     world_grid& grid, vec3i page, const cell_page* work, world_edit_batch& batch
 ) -> void {
@@ -74,38 +85,60 @@ auto mark_page(
     it->active_cells.push_back({static_cast<uint16>(index), cells});
 }
 
+template <typename F>
+auto for_active_bits(
+    const cell_activity& cells, F visit
+) -> void {
+    constexpr cell_activity mask{std::numeric_limits<uint64>::max()};
+    for (int32 base = 0; base < 512; base += 64) {
+        auto row = ((cells >> static_cast<std::size_t>(base)) & mask).to_ullong();
+        while (row != 0) {
+            const auto bit    = base + std::countr_zero(row);
+            const auto offset = offset_of(bit);
+            const auto index  = ::vw::content::voxel_page_local_index(offset.x, offset.y, offset.z);
+            visit(static_cast<std::size_t>(bit), offset, static_cast<std::size_t>(index));
+            row &= row - 1;
+        }
+    }
+}
+
 auto simulate_cells(
     cell_step_job& job
 ) -> void {
     const auto& input = job.input;
     auto& result      = job.result;
-    for (int32 i = 0; i < 512; ++i) {
-        if (!input.cells[static_cast<std::size_t>(i)]) {
-            continue;
-        }
-        const auto from  = input.turn.page * 8 + offset_of(i);
-        const auto local = local_of(from);
-        const auto value = input.voxels.voxel_at(local);
+    const auto page   = input.turn.page;
+    const auto part   = input.voxels.page_at({page.x & 7, page.y & 7, page.z & 7});
+    for_active_bits(input.cells, [&](std::size_t bit, vec3i offset, std::size_t index) {
+        const voxel value{part.colors.at(index), part.materials.at(index)};
         if (value.is_empty() || !(*input.simulated)[value.material.value]) {
-            continue;
+            return;
         }
-        const auto to = from + down;
-        if (local.y == 0) {
+        const auto from = page * 8 + offset;
+        const auto to   = from + down;
+        if (offset.y != 0) {
+            if (!part.colors.at(index - 8).is_empty()) {
+                result.settled.set(bit);
+                return;
+            }
+        } else if ((from.y & 63) != 0) {
+            if (!input.voxels.voxel_at(local_of(to)).is_empty()) {
+                result.settled.set(bit);
+                return;
+            }
+        } else {
             if (input.frozen) {
-                result.blocked.set(static_cast<std::size_t>(i));
-                continue;
+                result.blocked.set(bit);
+                return;
             }
             if (input.closed ||
                 (input.below.valid() && !input.below.voxel_at(local_of(to)).is_empty())) {
-                result.settled.set(static_cast<std::size_t>(i));
-                continue;
+                result.settled.set(bit);
+                return;
             }
-        } else if (!input.voxels.voxel_at(local + down).is_empty()) {
-            result.settled.set(static_cast<std::size_t>(i));
-            continue;
         }
-        result.moves.push_back({from, to, value, input.voxels.state_at(local)});
-    }
+        result.moves.push_back({from, to, value, part.states.at(index)});
+    });
 }
 }  // namespace
 
@@ -201,9 +234,8 @@ auto cell_schedule::update_deadline_(
 }
 
 auto cell_schedule::schedule_(
-    vec3i page, uint64 tick, const cell_activity& cells
+    vec3i page, cell_page& work, uint64 tick, const cell_activity& cells
 ) -> void {
-    auto& work      = *pages_.try_emplace(page).first;
     const auto slot = std::ranges::lower_bound(work.turns, tick, {}, &cell_due::tick);
     if (slot != work.turns.end() && slot->tick == tick) {
         slot->cells |= cells;
@@ -215,7 +247,7 @@ auto cell_schedule::schedule_(
 }
 
 auto cell_schedule::activate_(
-    world_grid& grid, vec3i cell, voxel value, const world_edit_batch& batch, bool continuing
+    world_grid& grid, vec3i cell, voxel value, const world_edit_batch& batch, flight_hint* flight
 ) -> void {
     const auto& materials = grid.world_->catalog().materials;
     if (value.is_empty() || !materials.simulated()[value.material.value]) {
@@ -225,32 +257,31 @@ auto cell_schedule::activate_(
     const auto tick   = grid.world_->tick_count();
     const auto page   = page_of(cell);
     const auto bit    = index_of(cell);
-    if (const auto* work = pages_.find(page)) {
-        if (work->blocked[bit] || std::ranges::any_of(work->turns, [bit](const cell_due& slot) {
-                return slot.cells[bit];
-            })) {
-            return;
-        }
+    auto& work        = *pages_.try_emplace(page).first;
+    if (work.blocked[bit] ||
+        std::ranges::any_of(work.turns, [bit](const cell_due& slot) { return slot.cells[bit]; })) {
+        return;
     }
     cell_activity cells;
     cells.set(bit);
     uint64 due = tick + period;
-    if (!continuing) {
+    if (!flight && !restoring_) {
         if (grid.world_->system<cell_simulation_system>().settings().stagger) {
             due = std::max({batch.tick, now_ + 1, tick + start_delay(cell, batch.tick)});
         } else {
             due -= tick % period;
         }
     }
-    if (continuing && !restoring_) {
+    if (flight) {
         if (const auto* below = grid.moving_slots_.find(cell + down)) {
             due = std::max(due, grid.moving_[*below].next_tick);
         }
-        due = reserve_(page, due, grid.world_->system<cell_simulation_system>().settings());
+        due =
+            reserve_(page, due, grid.world_->system<cell_simulation_system>().settings(), *flight);
     }
-    schedule_(page, due, cells);
-    if (continuing && !restoring_) {
-        pages_.find(page)->flying.set(bit);
+    schedule_(page, work, due, cells);
+    if (flight) {
+        work.flying.set(bit);
     }
     if (!restoring_) {
         note_activity_(page);
@@ -409,8 +440,9 @@ auto cell_schedule::publish(
             }
         }
     }
+    flight_hint flight;
     for (const auto& move : batch.moves) {
-        activate_(grid, move.to, move.value, batch, true);
+        activate_(grid, move.to, move.value, batch, &flight);
     }
     const world_read_context read{grid};
     const auto wake = [&](vec3i cell) { activate_(grid, cell, read.matter_at(cell), batch); };
@@ -503,7 +535,7 @@ auto cell_schedule::restore(
             const auto cell  = origin + offset_of(index);
             const auto value = voxels.voxel_at(local_of(cell));
             if (!value.is_empty() && simulated[value.material.value]) {
-                activate_(grid, cell, value, batch, true);
+                activate_(grid, cell, value, batch);
             }
         }
         if (const auto* work = pages_.find(key); cells || work) {
@@ -561,7 +593,7 @@ auto cell_schedule::resume_(
                 grid.world_->catalog().materials.get(value.material).physics.period_ticks;
             cell_activity one;
             one.set(static_cast<std::size_t>(i));
-            schedule_(page, period ? now + (period - now % period) % period : now, one);
+            schedule_(page, *work, period ? now + (period - now % period) % period : now, one);
         }
     }
 }
@@ -629,7 +661,7 @@ auto cell_schedule::next_tick(
 
 // см. docs/architecture/world.md#клеточная-симуляция
 auto cell_schedule::reserve_(
-    vec3i page, uint64 earliest, const cell_simulation_settings& settings
+    vec3i page, uint64 earliest, const cell_simulation_settings& settings, flight_hint& hint
 ) -> uint64 {
     const bool waiting   = deferred_ && settings.checks_per_tick && settings.starts_per_tick;
     const auto allowance = [waiting](uint32 limit, uint32 starts) {
@@ -642,8 +674,16 @@ auto cell_schedule::reserve_(
     const auto pages = allowance(settings.pages_per_tick, settings.pages_per_tick);
     const bool alternate =
         waiting && (settings.moves_per_tick == 1 || settings.pages_per_tick == 1);
-    auto slot = flights_.lower_bound(earliest);
-    for (uint64 tick = earliest;; ++tick) {
+    uint64 tick = earliest;
+    if (hint.slot && hint.earliest == earliest && hint.page == page) {
+        if (hint.slot->moves < moves) {
+            ++hint.slot->moves;
+            return hint.tick;
+        }
+        tick = hint.tick + 1;
+    }
+    auto slot = flights_.lower_bound(tick);
+    for (;; ++tick) {
         if (alternate && tick % 4 == 0) {
             if (slot != flights_.end() && slot->first == tick) {
                 ++slot;
@@ -657,6 +697,7 @@ auto cell_schedule::reserve_(
         if (next.moves < moves && (next.pages.size() < pages || next.pages.contains(page))) {
             next.pages.insert(page);
             ++next.moves;
+            hint = {page, earliest, tick, &next};
             return tick;
         }
         ++slot;
@@ -841,17 +882,12 @@ auto cell_schedule::wake_neighbours_(
 ) -> void {
     const world_read_context read{grid};
     const bool direct = batch.cells.size() <= 16;
-    const auto add    = [&](vec3i cell) {
-        if (direct) {
-            activate_(grid, cell, read.matter_at(cell), batch);
-            return;
-        }
-        const auto page            = page_of(cell);
+    const auto obtain = [&](vec3i page) -> cell_wake_page& {
         const auto [mask, created] = neighbours_.try_emplace(page);
         if (created) {
             wake_pages_.push_back(page);
         }
-        mask->set(index_of(cell));
+        return *mask;
     };
     for (const auto& change : batch.cells) {
         if (change.before == change.after) {
@@ -860,12 +896,39 @@ auto cell_schedule::wake_neighbours_(
         if (batch.moves.empty()) {
             activate_(grid, change.cell, change.after, batch);
         }
-        for (const auto side : spatial::cube::face_offsets) {
-            add(change.cell + side);
+        if (direct) {
+            for (const auto side : spatial::cube::face_offsets) {
+                const auto cell = change.cell + side;
+                activate_(grid, cell, read.matter_at(cell), batch);
+            }
+        } else {
+            obtain(page_of(change.cell)).changed.set(index_of(change.cell));
         }
     }
+    const auto changed_pages = wake_pages_.size();
+    for (std::size_t i = 0; i < changed_pages; ++i) {
+        const auto page    = wake_pages_[i];
+        const auto changed = neighbours_.find(page)->changed;
+        cell_activity inside;
+        const auto spread = [&]<std::size_t Stride>(vec3i axis) {
+            constexpr auto low  = first_face<Stride>();
+            constexpr auto high = low << (7 * Stride);
+            inside |= ((changed & ~low) >> Stride) | ((changed & ~high) << Stride);
+            if ((changed & low).any()) {
+                obtain(page - axis).neighbours |= (changed & low) << (7 * Stride);
+            }
+            if ((changed & high).any()) {
+                obtain(page + axis).neighbours |= (changed & high) >> (7 * Stride);
+            }
+        };
+        spread.template operator()<1>({1, 0, 0});
+        spread.template operator()<8>({0, 0, 1});
+        spread.template operator()<64>({0, 1, 0});
+        neighbours_.find(page)->neighbours |= inside;
+    }
+    const auto& simulated = grid.world_->catalog().materials.simulated();
     for (const auto page : wake_pages_) {
-        auto cells = *neighbours_.find(page);
+        auto cells = neighbours_.find(page)->neighbours;
         neighbours_.erase(page);
         if (const auto* work = pages_.find(page)) {
             cells &= ~work->blocked;
@@ -881,13 +944,18 @@ auto cell_schedule::wake_neighbours_(
             continue;
         }
         const auto voxels = held->get_volume()->read_voxels();
-        const auto base   = page * 8;
-        for (int32 i = 0; i < 512; ++i) {
-            if (cells[static_cast<std::size_t>(i)]) {
-                const auto cell = base + offset_of(i);
-                activate_(grid, cell, voxels.voxel_at(local_of(cell)), batch);
-            }
+        const auto part   = voxels.page_at({page.x & 7, page.y & 7, page.z & 7});
+        if ((part.materials.is_uniform() && !simulated[part.materials.uniform.value]) ||
+            (part.colors.is_uniform() && part.colors.uniform.is_empty())) {
+            continue;
         }
+        const auto base = page * 8;
+        for_active_bits(cells, [&](std::size_t, vec3i offset, std::size_t index) {
+            const auto color = part.colors.at(index);
+            if (!color.is_empty()) {
+                activate_(grid, base + offset, {color, part.materials.at(index)}, batch);
+            }
+        });
     }
     wake_pages_.clear();
 }
@@ -942,11 +1010,8 @@ auto cell_schedule::apply_(
     if (!edit) {
         return false;
     }
-    for (const auto& move : moves_) {
-        if (!edit->set_voxel(move.from, {}) || !edit->set_voxel(move.to, move.value) ||
-            (move.state.bits != 0 && !edit->set_state(move.to, move.state))) {
-            return false;
-        }
+    if (!edit->stage_moves_(moves_)) {
+        return false;
     }
     completing_ = true;
     return edit->commit().has_value();
