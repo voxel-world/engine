@@ -60,6 +60,42 @@ auto hit_of(
     return gfx::trace_model_volume(volumes.words(), entry.ray, origin, direction, 1000.0F);
 }
 
+auto check_cell_tree(
+    std::span<const gfx::gpu_model_node> nodes,
+    uint32 root,
+    std::span<const vec3f> centers,
+    uint32 depth
+) -> void {
+    REQUIRE_FALSE(centers.empty());
+    REQUIRE(nodes.size() == root + 2 * centers.size() - 1);
+    std::vector<vec3f> missing(centers.begin(), centers.end());
+    const auto visit = [&](const auto& self, uint32 at, uint32 skip) -> uint32 {
+        const auto& node = nodes[at];
+        REQUIRE((node.count >> 8U) == skip);
+        if ((node.count & 255U) != 0) {
+            REQUIRE((node.count & 255U) == 1);
+            REQUIRE(node.first == 0xFFFFFFFFU);
+            const auto found = std::ranges::find(missing, node.low + vec3f{0.5F});
+            REQUIRE(found != missing.end());
+            CHECK(node.high == *found + vec3f{0.5F});
+            missing.erase(found);
+            return 1;
+        }
+        REQUIRE(node.first > at);
+        REQUIRE(node.first < nodes.size() - 1);
+        const auto& left  = nodes[node.first];
+        const auto& right = nodes[node.first + 1];
+        CHECK(node.low == math::min(left.low, right.low));
+        CHECK(node.high == math::max(left.high, right.high));
+        const uint32 a = self(self, node.first, node.first + 1);
+        const uint32 b = self(self, node.first + 1, skip);
+        return 1 + std::max(a, b);
+    };
+    const auto measured = visit(visit, root, 0xFFFFFFU);
+    CHECK(measured == depth);
+    CHECK(missing.empty());
+}
+
 }  // namespace
 
 TEST_CASE(
@@ -75,13 +111,19 @@ TEST_CASE(
     "[model_rays][cells]"
 ) {
     constexpr vec4f grid{128.0F, 0.0F, -128.0F, 0.5F};
-    const auto grain = gfx::cell_ray_entry({129.0F, 4.5F, -127.0F}, grid);
+    const std::array centers{vec3f{129.0F, 4.5F, -127.0F}};
+    gfx::cell_ray_tree tree;
+    gfx::model_ray_scene scene;
+    REQUIRE(gfx::build_model_ray_scene({}, scene) == 0);
+    REQUIRE(tree.append(centers, grid, {}, scene) == 1);
+    REQUIRE(scene.nodes.size() == 1);
+    CHECK(scene.models.empty());
+    CHECK(scene.boxes.empty());
+    const auto& grain = scene.nodes.front();
     CHECK(grain.low == vec3f{0.0F, 1.75F, 0.0F});
     CHECK(grain.high == vec3f{1.0F, 2.75F, 1.0F});
-    CHECK(grain.ray.volume.w == 1);
-    gfx::model_ray_scene scene;
-    const std::array entries{grain};
-    REQUIRE(gfx::build_model_ray_scene(entries, scene) == 1);
+    CHECK(grain.first == 0xFFFFFFFFU);
+    CHECK(grain.count == 0xFFFFFF01U);
     const auto sky = gfx::trace_model_scene(scene, {}, {0.5F, 0.0F, 0.5F}, {0, 1, 0}, 6.0F);
     REQUIRE(sky);
     CHECK(*sky == Approx(1.75F));
@@ -89,9 +131,184 @@ TEST_CASE(
     gfx::model_ray_light_lists lists;
     const std::array lights{gfx::model_ray_light{.centre = {2, 2, 0.5F}, .radius = 5.0F}};
     gfx::build_model_ray_light_lists(scene, lights, lists);
+    REQUIRE(lists.spans.size() == 1);
+    CHECK(lists.spans.front() == vec2<uint32>{0, 1});
+    REQUIRE(lists.boxes.size() == 1);
+    CHECK(lists.boxes.front().first == 0xFFFFFFFFU);
+    CHECK(lists.boxes.front().count == 0xFFFFFF01U);
+    CHECK(lists.boxes.front().low == grain.low);
+    CHECK(lists.boxes.front().high == grain.high);
     CHECK(gfx::trace_model_light_list(scene, lists, {}, 0, {-1, 2.5F, 0.5F}, {1, 0, 0}, 3));
     CHECK_FALSE(gfx::trace_model_light_list(scene, lists, {}, 0, {-1, 1.5F, 0.5F}, {1, 0, 0}, 3));
     CHECK_FALSE(gfx::trace_model_light_list(scene, lists, {}, 0, {-1, 2.8F, 0.5F}, {1, 0, 0}, 3));
+}
+
+TEST_CASE(
+    "every model tree exit reaches the moving cubes even when a light skips its own model",
+    "[model_rays][cells]"
+) {
+    volume_words volumes;
+    const auto corners = volumes.add({1, 1, 1});
+    volumes.fill(0, {0, 0, 0});
+    std::array entries{
+        entry_of(math::translation_matrix({4, 0, 0}), corners),
+        entry_of(math::translation_matrix({8, 0, 0}), corners),
+        entry_of(math::translation_matrix({12, 0, 0}), corners),
+    };
+    entries.front().ray.volume.z = 7;
+    gfx::model_ray_scene scene;
+    REQUIRE(gfx::build_model_ray_scene(entries, scene) > 1);
+    const auto before = scene;
+    const auto root   = static_cast<uint32>(before.nodes.size());
+    const std::array centers{vec3f{1.5F, 0.5F, 0.5F}, vec3f{2.5F, -2.5F, 0.5F}};
+    gfx::cell_ray_tree tree;
+    REQUIRE(tree.append(centers, plain_grid, {}, scene) == 2);
+    REQUIRE(scene.models.size() == before.models.size());
+    REQUIRE(scene.boxes.size() == before.boxes.size());
+    for (std::size_t i = 0; i < before.models.size(); ++i) {
+        CHECK(scene.models[i].volume == before.models[i].volume);
+        CHECK(scene.models[i].to_model == before.models[i].to_model);
+        CHECK(scene.boxes[i].first == before.boxes[i].first);
+        CHECK(scene.boxes[i].count == before.boxes[i].count);
+        CHECK(scene.boxes[i].low == before.boxes[i].low);
+        CHECK(scene.boxes[i].high == before.boxes[i].high);
+    }
+    check_cell_tree(scene.nodes, root, centers, 2);
+    for (uint32 i = 0; i < root; ++i) {
+        const auto& node = scene.nodes[i];
+        const auto& old  = before.nodes[i];
+        const auto skip  = old.count >> 8U;
+        CHECK(node.first == old.first);
+        CHECK(node.low == old.low);
+        CHECK(node.high == old.high);
+        CHECK((node.count & 255U) == (old.count & 255U));
+        REQUIRE((node.count >> 8U) == (skip == 0xFFFFFFU ? root : skip));
+    }
+
+    const auto sky = [&](vec3f from, vec3f direction) -> std::optional<float32> {
+        return gfx::trace_model_scene(scene, volumes.words(), from, direction, 16.0F);
+    };
+    const auto nearer_cell    = sky({0, 0.5F, 0.5F}, {1, 0, 0});
+    const auto nearer_model   = sky({7, 0.5F, 0.5F}, {-1, 0, 0});
+    const auto outside_models = sky({0, -2.5F, 0.5F}, {1, 0, 0});
+    REQUIRE(nearer_cell);
+    REQUIRE(nearer_model);
+    REQUIRE(outside_models);
+    CHECK(*nearer_cell == Approx(1));
+    CHECK(*nearer_model == Approx(2));
+    CHECK(*outside_models == Approx(2));
+    CHECK_FALSE(sky({0, -1, 0.5F}, {1, 0, 0}));
+
+    const std::array lights{
+        gfx::model_ray_light{.centre = {3, 0.5F, 0.5F}, .radius = 3.25F},
+        gfx::model_ray_light{.centre = {2.75F, 0.5F, 0.5F}, .radius = 0.8F},
+        gfx::model_ray_light{.centre = {3, 0.5F, 0.5F}, .radius = 3.25F, .skip_model = 7},
+    };
+    gfx::model_ray_light_lists lists;
+    gfx::build_model_ray_light_lists(scene, lights, lists);
+    REQUIRE(lists.spans.size() == lights.size());
+    REQUIRE(lists.spans[0] == vec2<uint32>{0, 5});
+    REQUIRE(lists.spans[1] == vec2<uint32>{5, 1});
+    REQUIRE(lists.spans[2] == vec2<uint32>{6, 3});
+    check_cell_tree(lists.boxes, lists.spans[2].x, centers, 2);
+    CHECK(lists.boxes[5].first == 0xFFFFFFFFU);
+    CHECK(lists.boxes[5].low == vec3f{1, 0, 0});
+    for (const uint32 light : {0U, 2U}) {
+        const auto blocked = [&](float32 x, float32 dx) -> bool {
+            return gfx::trace_model_light_list(
+                scene, lists, volumes.words(), light, {x, 0.5F, 0.5F}, {dx, 0, 0}, 3
+            );
+        };
+        CHECK(blocked(0, 1));
+        CHECK(blocked(6, -1) == (light == 0));
+    }
+
+    REQUIRE(gfx::build_model_ray_scene({}, scene) == 0);
+    REQUIRE(tree.append(centers, plain_grid, {}, scene) == 2);
+    check_cell_tree(scene.nodes, 0, centers, 2);
+    REQUIRE(gfx::build_model_ray_scene(entries, scene) > 1);
+    CHECK(tree.append({}, plain_grid, {}, scene) == 0);
+    REQUIRE(scene.nodes.size() == before.nodes.size());
+    for (uint32 i = 0; i < root; ++i) {
+        REQUIRE(scene.nodes[i].count == before.nodes[i].count);
+    }
+    CHECK(sky({0, 0.5F, 0.5F}, {1, 0, 0}) == std::optional{4.0F});
+}
+
+TEST_CASE(
+    "cell bounds follow interpolated centers across refits, replacements and empty frames",
+    "[model_rays][cells]"
+) {
+    gfx::cell_ray_tree tree;
+    gfx::model_ray_scene scene;
+    const auto frame = [&](std::span<const vec3f> centers) -> void {
+        REQUIRE(gfx::build_model_ray_scene({}, scene) == 0);
+        const auto depth = tree.append(centers, plain_grid, {}, scene);
+        check_cell_tree(scene.nodes, 0, centers, depth);
+    };
+    const auto cast = [&](float32 y) -> std::optional<float32> {
+        return gfx::trace_model_scene(scene, {}, {0, y, 0.5F}, {1, 0, 0}, 16.0F);
+    };
+    std::array centers{
+        vec3f{4.5F, 8.5F, 0.5F},
+        vec3f{1.5F, 8.5F, 2.5F},
+        vec3f{2.5F, 3.5F, 6.5F},
+        vec3f{7.5F, 5.5F, -2.5F},
+        vec3f{8.5F, 1.5F, 2.5F},
+    };
+    frame(centers);
+    CHECK(cast(8.5F) == std::optional{4.0F});
+    for (auto& center : centers) {
+        center.y -= 1.25F;
+    }
+    centers[1].y += 0.5F;
+    frame(centers);
+    CHECK_FALSE(cast(8.5F));
+    CHECK(cast(7.25F) == std::optional{4.0F});
+    centers.front() = {12.5F, 2.25F, 0.5F};
+    frame(centers);
+    CHECK_FALSE(cast(7.25F));
+    CHECK(cast(2.25F) == std::optional{12.0F});
+    frame(std::span{centers}.subspan(1));
+    CHECK_FALSE(cast(2.25F));
+
+    REQUIRE(gfx::build_model_ray_scene({}, scene) == 0);
+    CHECK(tree.append({}, plain_grid, {}, scene) == 0);
+    CHECK(scene.nodes.empty());
+    CHECK_FALSE(cast(2.25F));
+    frame(centers);
+    CHECK(cast(2.25F) == std::optional{12.0F});
+}
+
+TEST_CASE(
+    "the cell tree clips cube bounds to the eye window in grid voxels", "[model_rays][cells]"
+) {
+    constexpr float32 reach = gfx::model_ray_set::reach_voxels;
+    constexpr vec4f grid{128.0F, 0.0F, -128.0F, 0.5F};
+    constexpr vec3f eye{2 * reach, 0, 0};
+    const vec3f left{eye.x - reach - 0.5F, 0, 0};
+    const vec3f right{eye.x + reach + 0.5F, 0, 0};
+    const vec3f beyond{right.x + 0.25F, 2, 0};
+    const auto world = [](vec3f point) -> vec3f { return vec3f{128, 0, -128} + point * 2.0F; };
+    const std::array centers{
+        world(left),
+        world(right),
+        world(beyond),
+        world({left.x - 0.25F, 0, 0}),
+        world({eye.x, -reach - 0.75F, 0}),
+        world({eye.x, 0, reach + 0.75F}),
+    };
+    gfx::cell_ray_tree tree;
+    gfx::model_ray_scene scene;
+    REQUIRE(gfx::build_model_ray_scene({}, scene) == 0);
+    REQUIRE(tree.append(centers, grid, eye, scene) == 2);
+    check_cell_tree(scene.nodes, 0, std::array{left, right}, 2);
+    REQUIRE(gfx::build_model_ray_scene({}, scene) == 0);
+    REQUIRE(tree.append(centers, grid, eye + vec3f{1, 0, 0}, scene) == 2);
+    check_cell_tree(scene.nodes, 0, std::array{right, beyond}, 2);
+    REQUIRE(gfx::build_model_ray_scene({}, scene) == 0);
+    CHECK(tree.append(centers, grid, -eye, scene) == 0);
+    CHECK(scene.nodes.empty());
 }
 
 TEST_CASE(

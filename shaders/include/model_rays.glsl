@@ -3,6 +3,7 @@ const float MODEL_RAY_STILL   = 1.0e-12;
 const uint MODEL_RAY_COUNT_MASK = 255u;
 const uint MODEL_RAY_SKIP_SHIFT = 8u;
 const uint MODEL_RAY_SKIP_END   = 0xFFFFFFu;
+const uint MODEL_RAY_CELL       = 0xFFFFFFFFu;
 
 struct ModelRayNode {
     vec3 low;
@@ -51,7 +52,7 @@ float traceModelVolume(ModelRay model, vec3 origin, vec3 direction, float reach)
     vec3 inv = modelRayInverse(d);
 
     float t = modelRayBox(vec3(0.0), vec3(size), o, inv, reach);
-    if (t < 0.0 || model.volume.w == 1u) {
+    if (t < 0.0) {
         return t;
     }
 
@@ -95,7 +96,8 @@ float traceModelRaysUntil(vec3 origin, vec3 direction, float reach, bool anyHit)
         ModelRayNode node = modelRayNodes.nodes[at];
         uint models       = node.count & MODEL_RAY_COUNT_MASK;
         uint skip         = node.count >> MODEL_RAY_SKIP_SHIFT;
-        if (modelRayBox(node.low, node.high, origin, inv, best) < 0.0) {
+        float entry       = modelRayBox(node.low, node.high, origin, inv, best);
+        if (entry < 0.0) {
             at = skip;
             continue;
         }
@@ -104,6 +106,16 @@ float traceModelRaysUntil(vec3 origin, vec3 direction, float reach, bool anyHit)
             continue;
         }
         at = skip;
+        if (node.first == MODEL_RAY_CELL) {
+            if (entry < best) {
+                best  = entry;
+                found = true;
+                if (anyHit) {
+                    return best;
+                }
+            }
+            continue;
+        }
         for (uint i = node.first; i < node.first + models; ++i) {
             float hit = traceModelVolume(modelRays.items[i], origin, direction, best);
             if (hit >= 0.0 && hit < best) {
@@ -147,6 +159,9 @@ bool modelLightBlocked(uint light, vec3 origin, vec3 direction, float reach) {
             continue;
         }
         at = skip;
+        if (node.first == MODEL_RAY_CELL) {
+            return true;
+        }
         if (traceModelVolume(modelRays.items[node.first], origin, direction, reach) >= 0.0) {
             return true;
         }

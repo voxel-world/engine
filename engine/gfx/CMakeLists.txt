@@ -149,6 +149,7 @@ target_sources(vw_gfx
         src/render/temporal_aa.cpp
         src/render/voxel_rays.cpp
         src/render/model_ray_set.cpp
+        src/render/cell_ray_tree.cpp
         src/render/point_light_set.cpp
         src/render/surface_emitters.cpp
         src/render/surface_light.cpp

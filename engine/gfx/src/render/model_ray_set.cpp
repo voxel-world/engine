@@ -212,19 +212,6 @@ auto model_volume_size(
     };
 }
 
-auto cell_ray_entry(
-    vec3f center, vec4f grid
-) -> model_ray_entry {
-    const vec3f low = (center - vec3f{grid.x, grid.y, grid.z}) * grid.w - vec3f{0.5F};
-    auto volume     = pack_model_volume({1, 1, 1}, 0);
-    volume.w        = 1;
-    return {
-        .ray  = {.to_model = math::translation_matrix(-low), .volume = volume},
-        .low  = low,
-        .high = low + vec3f{1.0F}
-    };
-}
-
 auto model_ray_entry_of(
     const model_volume_instance& source, vec4f grid
 ) -> std::optional<model_ray_entry> {
@@ -325,6 +312,10 @@ auto build_model_ray_light_lists(
                 continue;
             }
             at = model_ray_node_skip(node);
+            if (node.first == model_ray_cell) {
+                tree.leaves.push_back(node);
+                continue;
+            }
             for (uint32 i = node.first; i < node.first + models; ++i) {
                 const gpu_model_node& box = scene.boxes[i];
                 const bool skipped =
@@ -369,7 +360,8 @@ auto trace_model_light_list(
             continue;
         }
         at = model_ray_node_skip(node);
-        if (trace_model_volume(words, scene.models[node.first], origin, direction, reach)) {
+        if (node.first == model_ray_cell ||
+            trace_model_volume(words, scene.models[node.first], origin, direction, reach)) {
             return true;
         }
     }
@@ -397,7 +389,7 @@ auto trace_model_volume(
         inv,
         reach
     );
-    if (!entered || model.volume.w == 1) {
+    if (!entered) {
         return entered;
     }
 
@@ -464,7 +456,8 @@ auto trace_model_scene(
     while (at != model_ray_skip_end) {
         const gpu_model_node& node = scene.nodes[at];
         const uint32 models        = model_ray_node_models(node);
-        if (!box_entry(node.low, node.high, origin, inv, best)) {
+        const auto entered         = box_entry(node.low, node.high, origin, inv, best);
+        if (!entered) {
             at = model_ray_node_skip(node);
             continue;
         }
@@ -473,6 +466,13 @@ auto trace_model_scene(
             continue;
         }
         at = model_ray_node_skip(node);
+        if (node.first == model_ray_cell) {
+            if (*entered < best) {
+                best  = *entered;
+                found = true;
+            }
+            continue;
+        }
         for (uint32 i = node.first; i < node.first + models; ++i) {
             if (const auto hit =
                     trace_model_volume(words, scene.models[i], origin, direction, best);
@@ -657,17 +657,10 @@ auto model_ray_set::update(
         }
     }
 
-    for (const auto& cell : cells) {
-        const auto entry = cell_ray_entry(cell, grid);
-        if (entry.high.x >= low.x && entry.low.x <= high.x && entry.high.y >= low.y &&
-            entry.low.y <= high.y && entry.high.z >= low.z && entry.low.z <= high.z) {
-            entries_.push_back(entry);
-        }
-    }
-
-    const uint32 depth = build_model_ray_scene(entries_, scene_);
-    const auto nodes   = static_cast<uint32>(scene_.nodes.size());
-    const auto models  = static_cast<uint32>(scene_.models.size());
+    const uint32 models_depth = build_model_ray_scene(entries_, scene_);
+    const uint32 depth        = std::max(models_depth, cells_.append(cells, grid, eye, scene_));
+    const auto nodes          = static_cast<uint32>(scene_.nodes.size());
+    const auto models         = static_cast<uint32>(scene_.models.size());
 
     reserve_(frame, nodes, models);
     frame_buffers& held = buffers_[frame];
@@ -675,6 +668,8 @@ auto model_ray_set::update(
     held.nodes->copy_from(&header, sizeof(header));
     if (nodes > 0) {
         held.nodes->copy_from(scene_.nodes.data(), nodes * sizeof(gpu_model_node), header_bytes);
+    }
+    if (models > 0) {
         held.models->copy_from(scene_.models.data(), models * sizeof(gpu_model_ray));
     }
 
