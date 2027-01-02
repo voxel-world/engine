@@ -1505,52 +1505,59 @@ TEST_CASE(
     "a large wave checks more cells than it admits in the same order across worker counts",
     "[world][cells][budget]"
 ) {
-    cell_world server{1};
-    cell_world parallel{4};
-    for (auto* host : {&server, &parallel}) {
-        auto& limits           = host->sim().settings();
-        limits.pages_per_tick  = 80;
-        limits.checks_per_tick = 4352;
-        limits.starts_per_tick = 1024;
-        auto edit              = host->grid().begin_edit();
-        REQUIRE(edit);
-        REQUIRE(edit->fill_voxels({-48, 5, 0}, {47, 5, 47}, support) == 4608);
-        for (int32 half = 0; half < 2; ++half) {
-            const int32 x = (host == &server ? half : 1 - half) * 48 - 48;
-            REQUIRE(edit->fill_voxels({x, 7, 0}, {x + 47, 7, 47}, grain) == 2304);
+    for (const uint32 layers : {1U, 4U}) {
+        INFO("layers " << layers);
+        cell_world server{1};
+        cell_world parallel{4};
+        for (auto* host : {&server, &parallel}) {
+            auto& limits           = host->sim().settings();
+            limits.pages_per_tick  = 80 * layers;
+            limits.checks_per_tick = 4352 * layers;
+            limits.starts_per_tick = 1024 * layers;
+            limits.moves_per_tick  = 2048 * layers;
+            auto edit              = host->grid().begin_edit();
+            REQUIRE(edit);
+            for (uint32 layer = 0; layer < layers; ++layer) {
+                const int32 y = 7 + static_cast<int32>(layer) * 8;
+                REQUIRE(edit->fill_voxels({-48, y - 2, 0}, {47, y - 2, 47}, support) == 4608);
+                for (int32 half = 0; half < 2; ++half) {
+                    const int32 x = (host == &server ? half : 1 - half) * 48 - 48;
+                    REQUIRE(edit->fill_voxels({x, y, 0}, {x + 47, y, 47}, grain) == 2304);
+                }
+            }
+            REQUIRE(edit->commit());
         }
-        REQUIRE(edit->commit());
-    }
-    for (int32 tick = 1; tick <= 15; ++tick) {
-        INFO("tick " << tick);
-        const auto a      = server.grid().edit_serial();
-        const auto b      = parallel.grid().edit_serial();
-        const auto before = server.sim().stats();
-        server.advance(1);
-        parallel.advance(1);
-        const auto& after = server.sim().stats();
-        CHECK(after.checks - before.checks <= 4352);
-        CHECK(after.starts - before.starts <= 1024);
-        if (tick == 3) {
-            REQUIRE(after.checks == 4352);
-            REQUIRE(after.starts == 1024);
-            CHECK(after.jobs == 68);
+        for (int32 tick = 1; tick <= 15; ++tick) {
+            INFO("tick " << tick);
+            const auto a      = server.grid().edit_serial();
+            const auto b      = parallel.grid().edit_serial();
+            const auto before = server.sim().stats();
+            server.advance(1);
+            parallel.advance(1);
+            const auto& after = server.sim().stats();
+            CHECK(after.checks - before.checks <= 4352 * layers);
+            CHECK(after.starts - before.starts <= 1024 * layers);
+            if (tick == 3) {
+                REQUIRE(after.checks == 4352 * layers);
+                REQUIRE(after.starts == 1024 * layers);
+                CHECK(after.jobs == 68 * layers);
+            }
+            const auto edits = server.grid().edits_since(a);
+            const auto other = parallel.grid().edits_since(b);
+            REQUIRE(edits);
+            REQUIRE(other);
+            REQUIRE(edits->size() == other->size());
+            for (std::size_t i = 0; i < edits->size(); ++i) {
+                REQUIRE((*edits)[i].moves == (*other)[i].moves);
+                REQUIRE((*edits)[i].cells == (*other)[i].cells);
+            }
         }
-        const auto edits = server.grid().edits_since(a);
-        const auto other = parallel.grid().edits_since(b);
-        REQUIRE(edits);
-        REQUIRE(other);
-        REQUIRE(edits->size() == other->size());
-        for (std::size_t i = 0; i < edits->size(); ++i) {
-            REQUIRE((*edits)[i].moves == (*other)[i].moves);
-            REQUIRE((*edits)[i].cells == (*other)[i].cells);
+        for (auto* host : {&server, &parallel}) {
+            CHECK(host->sim().stats().starts == 4608 * layers);
+            CHECK(host->sim().stats().moves == 4608 * layers);
+            CHECK(host->sim().stats().ready_pages == 0);
+            CHECK(host->grid().moving_cells().empty());
         }
-    }
-    for (auto* host : {&server, &parallel}) {
-        CHECK(host->sim().stats().starts == 4608);
-        CHECK(host->sim().stats().moves == 4608);
-        CHECK(host->sim().stats().ready_pages == 0);
-        CHECK(host->grid().moving_cells().empty());
     }
 }
 

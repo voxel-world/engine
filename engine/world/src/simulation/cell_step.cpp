@@ -1044,7 +1044,7 @@ auto cell_schedule::run(
         for (std::size_t i = 0; i < count_; ++i) {
             active += static_cast<uint32>(jobs_[i].input.cells.count());
         }
-        constexpr uint32 local_limit = 4096;
+        constexpr uint32 local_limit = 16384;
         if (active <= local_limit) {
             for (std::size_t i = 0; i < count_; ++i) {
                 auto& job = jobs_[i];
