@@ -156,9 +156,10 @@
   `occupancy.glsl` (`ModelVolume`, `modelSolid`).
 - **Менять вместе:**
   - привязка 0 — `uvec4` заголовок (узлы, модели, глубина) и узлы `gpu_model_node`
-    ↔ `ModelRayNode`, std430, 32 байта: `low`, `first`, `high`, `count`; `count` 0 —
-    внутренний узел, дети `first` и `first + 1`, иначе лист с моделями
-    `[first, first + count)`.
+    ↔ `ModelRayNode`, std430, 32 байта. Поля `low`, `first`, `high`, `count`.
+    Старшие 24 бита `count` задают `skip`. При `n = count & 255` значение 0
+    означает внутренний узел с детьми `first` и `first + 1`. Лист обычных моделей
+    задаёт диапазон `[first, first + n)`.
     Для клеток `cell_ray_tree::append` дописывает отдельное дерево в привязку 0.
     Выходы из дерева моделей ведут в корень клеток. В привязках 0 и 3 лист
     `first == 0xFFFFFFFFu`, `count & 255 == 1` задаёт сплошной куб. CPU и GLSL

@@ -281,6 +281,66 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "diagonal rays match a scan of cubes sharing a Morton code and a solid model across a refit",
+    "[model_rays][cells]"
+) {
+    volume_words volumes;
+    const auto corners = volumes.add({1, 1, 1});
+    volumes.fill(0, {0, 0, 0});
+    constexpr vec3f model{3.5F, 2.5F, 2.5F};
+    std::array entries{entry_of(math::translation_matrix(model - vec3f{0.5F}), corners)};
+    entries.front().ray.volume.z = 7;
+    constexpr vec3f light{6.5F, 4.5F, 4.5F};
+    const std::array lights{
+        gfx::model_ray_light{.centre = light, .radius = 24},
+        gfx::model_ray_light{.centre = light, .radius = 24, .skip_model = 7},
+    };
+    const vec3f start{0.5F, 0.5F, 0.5F};
+    gfx::cell_ray_tree tree;
+    gfx::model_ray_scene scene;
+    gfx::model_ray_light_lists lists;
+    for (const float32 drop : {0.0F, 2.5F}) {
+        const auto lower = start - vec3f{0, drop, 0};
+        const std::array centers{lower, lower + vec3f{0, 1, 0}, start + vec3f{1024, 0, 0}};
+        REQUIRE(gfx::build_model_ray_scene(entries, scene) == 1);
+        const auto depth = tree.append(centers, plain_grid, {512.5F, 0, 0}, scene);
+        check_cell_tree(scene.nodes, 1, centers, depth);
+        gfx::build_model_ray_light_lists(scene, lights, lists);
+        for (const auto target : {centers[0], centers[1], start, model, vec3f{0.5F, 5.5F, -2.5F}}) {
+            CAPTURE(drop, target.y, target.z);
+            const auto from      = target - (light - target) * 0.5F;
+            const auto reach     = math::length(light - from);
+            const auto direction = (light - from) / reach;
+            const auto hit       = [&](vec3f center) -> float32 {
+                const auto a     = (center - vec3f{0.5F} - from) / direction;
+                const auto b     = (center + vec3f{0.5F} - from) / direction;
+                const auto lo    = math::min(a, b);
+                const auto hi    = math::max(a, b);
+                const auto enter = std::max({0.0F, lo.x, lo.y, lo.z});
+                const auto leave = std::min({reach, hi.x, hi.y, hi.z});
+                return enter <= leave ? enter : reach;
+            };
+            auto cell = reach;
+            for (const auto center : centers) {
+                cell = std::min(cell, hit(center));
+            }
+            const auto nearest = std::min(cell, hit(model));
+            const auto sky = gfx::trace_model_scene(scene, volumes.words(), from, direction, reach);
+            REQUIRE(sky.has_value() == (nearest < reach));
+            if (sky) {
+                CHECK(*sky == Approx(nearest));
+            }
+            for (const uint32 i : {0U, 1U}) {
+                const auto blocked = gfx::trace_model_light_list(
+                    scene, lists, volumes.words(), i, from, direction, reach
+                );
+                CHECK(blocked == ((i == 0 ? nearest : cell) < reach));
+            }
+        }
+    }
+}
+
+TEST_CASE(
     "the cell tree clips cube bounds to the eye window in grid voxels", "[model_rays][cells]"
 ) {
     constexpr float32 reach = gfx::model_ray_set::reach_voxels;
