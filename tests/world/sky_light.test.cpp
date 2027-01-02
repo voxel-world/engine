@@ -605,6 +605,35 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "placing a high suspended layer relights the affected chunks in the background",
+    "[sky_light][world][grid][world_edit]"
+) {
+    task_executor jobs;
+    const testing::scratch_directory scratch{"sky-layer"};
+    lit_world live{rolling_store(scratch), rolling_ground(), jobs, 0};
+    auto& grid      = live.grid();
+    const auto tops = grid.tops_of({0, 0});
+    REQUIRE(tops);
+    const int32 lid   = tops->high() + 48;
+    const int32 level = lid >> 6;
+    live.look_from(level);
+    const auto built = live.light_stats().built;
+    const auto fill  = [&](voxel value) {
+        auto edit = grid.begin_edit();
+        REQUIRE(edit);
+        REQUIRE(edit->fill_voxels({16, lid, 16}, {47, lid, 47}, value) == 1024);
+        REQUIRE(edit->commit());
+    };
+    fill(brick);
+    CHECK(live.step(live.settings().voxels_per_tick) == 0);
+    live.require_reference("suspended", level - 2, level + 2);
+    CHECK(live.light_stats().built > built);
+    fill({});
+    CHECK(live.step(live.settings().voxels_per_tick) == 0);
+    live.require_reference("removed", level - 2, level + 2);
+}
+
+TEST_CASE(
     "a thousand columns falling through a chunk seam share a budgeted sky wave",
     "[sky_light][world][grid][world_edit]"
 ) {

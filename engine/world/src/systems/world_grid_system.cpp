@@ -1651,16 +1651,20 @@ auto world_grid_system::follow_sky_edits_(
         relight_(layer, low, high);
         return;
     }
-    if (moved.any() && layer.light_builder &&
-        std::ranges::any_of(edits, [](const auto& edit) { return !edit.surface.empty(); })) {
-        uint32 probes = 0;
+    if (moved.any() && layer.light_builder) {
+        const bool moving =
+            std::ranges::any_of(edits, [](const auto& edit) { return !edit.surface.empty(); });
+        const uint32 limit = moving ?
+            light_settings_.voxels_per_tick :
+            std::max(light_settings_.voxels_per_tick, light_settings{}.voxels_per_tick);
+        uint64 probes      = 0;
         for (int32 z = low.z - base.z; z <= high.z - base.z; ++z) {
             for (uint64 row = rows[static_cast<std::size_t>(z)]; row != 0; row &= row - 1) {
                 const int32 x   = std::countr_zero(row);
                 const auto span = layer.light_spans[static_cast<std::size_t>(z * chunk::size + x)];
                 probes += static_cast<uint32>(span.high - span.low + 1);
             }
-            if (probes > light_settings_.voxels_per_tick) {
+            if (probes > limit) {
                 relight_(layer, low, high);
                 return;
             }
