@@ -4,6 +4,8 @@ import :grid.visibility;
 import :grid.chunk;
 import :grid.chunk_storage;
 import :grid.cell;
+import :grid.world_edit_stream;
+import :simulation.cell_step;
 import :grid.placement;
 import :generation.tile_builder;
 
@@ -13,7 +15,28 @@ import vw.core;
 import vw.world.content;
 import :ecs;
 
+namespace vw::ecs {
+
+struct motion_region {
+    uint32 count = 0;
+    bool dirty   = false;
+    bool settled = false;
+    bool rebuild = false;
+    std::vector<vec3i> surface;
+    std::shared_ptr<::vw::content::model_draft> draft;
+};
+
+}  // namespace vw::ecs
+
 export namespace vw::ecs {
+
+struct moving_cell {
+    cell_move move;
+    uint64 tick;
+    uint64 id;
+    vec3i origin;
+    uint64 next_tick;
+};
 
 struct occupancy_change {
     vec3i chunk{};
@@ -89,8 +112,10 @@ public:
 
 private:
     friend class world_grid;
+    friend class cell_schedule;
     friend struct world_edit_storage;
     explicit world_edit_transaction(world_grid& grid);
+    auto stage_moves_(std::span<const cell_move> moves) -> std::expected<void, world_edit_error>;
     world_grid* grid_ = nullptr;
 };
 
@@ -154,6 +179,11 @@ public:
     }
     auto plant_cover(vec3i at, uint8 form) -> std::expected<void, std::string>;
     auto clear_cell(vec3i at) -> void;
+    auto wake_cells(vec3i low, vec3i high) -> void;
+    auto wake_cells(vec3f center, float32 radius) -> void;
+    [[nodiscard]] auto moving_cells() const -> std::span<const moving_cell> {
+        return moving_;
+    }
 
     // см. docs/architecture/world.md#мировая-сетка
     auto seat_fixture(entity owner) -> bool;
@@ -260,6 +290,14 @@ public:
     auto refresh_chunk(vec3i chunk_coord) -> void;
 
     [[nodiscard]] auto occupancy_serial() const -> uint64;
+    [[nodiscard]] auto edit_serial() const -> uint64 {
+        return edits_.serial();
+    }
+    [[nodiscard]] auto edits_since(
+        uint64 serial
+    ) const -> std::optional<std::span<const world_edit_batch>> {
+        return edits_.since(serial);
+    }
     [[nodiscard]] inline auto topology_revision() const -> uint64 {
         return topology_revision_;
     }
@@ -282,6 +320,16 @@ public:
 private:
     friend class world_edit_transaction;
     friend struct world_edit_storage;
+    friend class cell_simulation_system;
+    friend class world_grid_system;
+    friend class cell_schedule;
+    auto publish_edits_(world_edit_batch& batch) -> void;
+    auto note_fixture_edit_(const fixture_entry& entry, bool added) -> void;
+    auto restore_cells_(vec3i coord) -> void;
+    auto update_motion_(world_edit_batch& batch) -> void;
+    auto erase_motion_(uint32 slot) -> void;
+    auto settle_motion_(vec3i at, world_edit_batch& batch) -> void;
+    auto forget_motion_(vec3i coord) -> void;
     auto begin_edit_(bool skip_absent) -> std::expected<world_edit_transaction, world_edit_error>;
     auto set_cover_(vec3i support, uint8 form) -> void;
     auto stage_cover_payload_(vec3i source_chunk, const ::vw::content::cover_layer& payload)
@@ -349,6 +397,13 @@ private:
     uint64 occupancy_first_serial_;
     uint64 topology_revision_ = 1;
     std::vector<occupancy_change> occupancy_log_;
+    world_edit_stream edits_;
+    cell_schedule cells_;
+    std::vector<moving_cell> moving_;
+    coord_map<vec3i, uint32> moving_slots_;
+    coord_map<vec3i, motion_region> motion_regions_;
+    uint64 next_motion_           = 1;
+    world_edit_batch* publishing_ = nullptr;
     std::unique_ptr<world_edit_storage> edit_storage_;
 };
 

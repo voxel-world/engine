@@ -24,6 +24,41 @@ static_assert(sizeof(particle_instance) == 48);
 
 struct particle_draw_stats {
     uint32 instances = 0;
+    uint32 cells     = 0;
+};
+
+class cell_instances {
+public:
+    auto track_edits(const ecs::world& world) -> void;
+    auto update(
+        const ecs::world& world,
+        std::span<const ecs::entity> pending,
+        std::span<const pending_cell_mesh> meshes = {},
+        const occupancy_clipmap* occupancy        = nullptr
+    ) -> void;
+    [[nodiscard]] auto shown() const -> std::span<const particle_instance> {
+        return shown_;
+    }
+    [[nodiscard]] auto centers() const -> std::span<const vec3f> {
+        return centers_;
+    }
+
+private:
+    struct track {
+        vec2i key;
+        vec3i to;
+        voxel value;
+        voxel_state state;
+        vec3f previous;
+        bool current = false;
+    };
+    const ecs::world_grid* grid_ = nullptr;
+    uint64 seen_edit_            = 0;
+    std::vector<vec3i> placed_;
+    ecs::coord_map<vec2i, uint32> slots_;
+    std::vector<track> tracks_;
+    std::vector<particle_instance> shown_;
+    std::vector<vec3f> centers_;
 };
 
 class particle_renderer {
@@ -42,7 +77,9 @@ public:
     particle_renderer(particle_renderer&&)                         = delete;
     auto operator=(particle_renderer&&) -> particle_renderer&      = delete;
 
-    auto prepare(const gfx::particle_pool& pool, uint32 frame) -> void;
+    auto prepare(
+        const gfx::particle_pool& pool, std::span<const particle_instance> cells, uint32 frame
+    ) -> void;
     auto draw(vk::CommandBuffer cmd, uint32 frame, const lit_pass_sets& sets) -> void;
 
     [[nodiscard]] auto get_stats() const -> const particle_draw_stats& {

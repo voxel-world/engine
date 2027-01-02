@@ -461,6 +461,7 @@ private:
     std::unique_ptr<post_process> post_process_;
     std::unique_ptr<sprite_renderer> sprites_;
     std::unique_ptr<particle_renderer> particles_;
+    cell_instances cells_;
     std::unique_ptr<showcase_renderer> showcase_;
     sprite_sheet showcase_sheet_;
     static constexpr uint32 showcase_kept_frames = 300;

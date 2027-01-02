@@ -76,6 +76,7 @@ public:
     [[nodiscard]] auto probe_map() const -> std::expected<bool, std::string>;
 
     auto rebuild_terrain(game::terrain_params params) -> void;
+    auto pin_viewer(int32 radius, std::optional<vec3f> center = {}, float32 reach = 0.0F) -> void;
 
     [[nodiscard]] auto world_units_per_voxel() const -> int32 {
         return generator_params_.world_units_per_voxel;
@@ -121,6 +122,10 @@ private:
     auto install_terrain_(game::terrain_params params) -> void;
     [[nodiscard]] auto open_store_() -> std::shared_ptr<::vw::content::world_store>;
     auto dig_pit_() -> void;
+    auto drop_layer_() -> void;
+    auto place_bridge_() -> void;
+    auto place_formation_(falling_shape shape) -> void;
+    auto wake_nearby_() -> void;
     auto storage_ui_() -> void;
     auto register_debug_panels_() -> void;
     auto streaming_ui_() -> void;
@@ -157,6 +162,12 @@ private:
     std::unique_ptr<gfx::free_camera_controller> camera_controller_;
     ecs::world_grid* world_grid_ = nullptr;
     ecs::entity viewer_          = ecs::invalid_entity;
+    struct viewer_anchor {
+        std::optional<vec3f> center;
+        int32 radius  = 0;
+        float32 reach = 0.0F;
+    };
+    viewer_anchor viewer_anchor_;
     game::world_options options_;
     game::terrain_params generator_params_;
     std::unique_ptr<const game::overworld_tile_builder> reference_terrain_;

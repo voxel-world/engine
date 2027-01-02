@@ -184,7 +184,7 @@ auto mesh_pool::request_mesh(
     const std::shared_ptr<vw::content::chunk_volume>& chunk_ptr,
     mesh_options opts
 ) -> bool {
-    const auto version = mesh_version::of(model);
+    const auto version = mesh_version::of(model, chunk_ptr.get());
     if (version.revision == 0)
         return false;
     if (chunk_ptr)
@@ -192,12 +192,16 @@ auto mesh_pool::request_mesh(
     const auto existing = slot_of_(version, opts.lod_step);
     if (existing != no_slot && (slots_[existing].has_mesh || slots_[existing].pending != no_slot))
         return true;
-    auto snapshot = model.snapshot();
-    if (!snapshot)
-        return false;
-    const auto voxels = snapshot->read();
     pending_mesh pending;
-    pending.snapshot       = std::move(*snapshot);
+    if (chunk_ptr && chunk_ptr->stationary_snapshot()) {
+        pending.stationary = chunk_ptr->stationary_snapshot();
+    } else {
+        auto snapshot = model.snapshot();
+        if (!snapshot)
+            return false;
+        pending.snapshot = std::move(*snapshot);
+    }
+    const auto voxels = pending.stationary ? pending.stationary->read() : pending.snapshot.read();
     const auto slot_index  = acquire_slot_(version, opts.lod_step);
     auto& slot             = slots_[slot_index];
     slot.model             = model;
@@ -222,7 +226,8 @@ auto mesh_pool::request_mesh(
 
     const auto live_boundary = chunk_ptr ? chunk_ptr->share_boundary() : nullptr;
     mesh_generation_task task;
-    task.voxels = voxels;
+    task.voxels  = voxels;
+    task.terrain = chunk_ptr != nullptr;
     if (live_boundary) {
         task.boundary = std::make_unique<const vw::content::model_boundary>(*live_boundary);
     }
@@ -334,7 +339,7 @@ auto mesh_pool::process_completed(
 
         auto& slot       = slots_[index];
         const auto chunk = slot.chunk_ref.lock();
-        if (mesh_version::of(slot.model) != slot.version ||
+        if (mesh_version::of(slot.model, chunk.get()) != slot.version ||
             (chunk && chunk->boundary_revision() != slot.boundary_revision)) {
             release_slot_(index);
             release_pending_(i);
@@ -403,12 +408,25 @@ auto mesh_pool::generate_(
     mesh_generation_task& task, mesh_generation_storage& storage
 ) -> void {
     const mesh_source source{
-        .voxels = task.voxels, .boundary = task.boundary.get(), .materials = &catalog_->materials
+        .voxels    = task.voxels,
+        .boundary  = task.boundary.get(),
+        .materials = &catalog_->materials,
+        .terrain   = task.terrain
     };
 
     try {
         const auto started = std::chrono::steady_clock::now();
         mesh data          = greedy_mesh_generator::generate_mesh_data(storage, source, task.opts);
+        const auto& simulated = catalog_->materials.simulated();
+        if (task.terrain && data.lod_step != 1 &&
+            std::ranges::any_of(data.quads, [&](const quad& face) {
+                return simulated[face.data0 >> quad::material_shift];
+            })) {
+            auto occupied = std::make_shared<vw::content::voxel_occupancy>();
+            if (vw::content::build_rows_of(task.voxels, *occupied, simulated)) {
+                data.simulated = std::move(occupied);
+            }
+        }
         const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - started
         );

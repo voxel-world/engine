@@ -87,6 +87,35 @@ inline constexpr uint32 model_ray_skip_end      = 0xFFFFFFU;
 
 [[nodiscard]] auto pack_model_volume(vec3i size, uint32 word_offset) -> vec4<uint32>;
 [[nodiscard]] auto model_volume_size(const vec4<uint32>& volume) -> vec3i;
+inline constexpr uint32 model_ray_cell = 0xFFFFFFFFU;
+
+class cell_ray_tree {
+public:
+    auto append(std::span<const vec3f> centers, vec4f grid, vec3f eye, model_ray_scene& scene)
+        -> uint32;
+
+private:
+    struct key {
+        uint32 code;
+        uint32 slot;
+    };
+    struct branch {
+        uint32 first;
+        uint32 skip;
+        bool leaf;
+    };
+
+    auto rebuild_(vec3f low, vec3f high) -> void;
+    auto split_(uint32 node, uint32 first, uint32 count, uint32 skip) -> uint32;
+
+    std::vector<vec3f> lows_;
+    std::vector<vec3f> reference_;
+    std::vector<key> order_;
+    std::vector<key> scratch_;
+    std::vector<branch> branches_;
+    uint32 depth_ = 0;
+};
+
 [[nodiscard]] auto model_ray_entry_of(const model_volume_instance& source, vec4f grid)
     -> std::optional<model_ray_entry>;
 auto build_model_ray_scene(std::span<const model_ray_entry> entries, model_ray_scene& out)
@@ -140,8 +169,13 @@ public:
     model_ray_set(model_ray_set&&)                         = delete;
     auto operator=(model_ray_set&&) -> model_ray_set&      = delete;
 
-    auto update(std::span<const model_volume_instance> sources, vec4f grid, vec3f eye, uint32 frame)
-        -> void;
+    auto update(
+        std::span<const model_volume_instance> sources,
+        std::span<const vec3f> cells,
+        vec4f grid,
+        vec3f eye,
+        uint32 frame
+    ) -> void;
     auto update_lights(std::span<const model_ray_light> lights, uint32 frame) -> void;
 
     [[nodiscard]] auto get_layout() const -> vk::DescriptorSetLayout {
@@ -181,6 +215,7 @@ private:
 
     std::vector<model_ray_entry> entries_;
     model_ray_scene scene_;
+    cell_ray_tree cells_;
     model_ray_light_lists lists_;
     model_ray_stats stats_;
 };

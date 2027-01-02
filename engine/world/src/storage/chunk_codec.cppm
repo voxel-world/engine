@@ -30,17 +30,29 @@ struct encoded_chunk {
 
 inline constexpr int32 default_chunk_compression = 9;
 
+struct raw_chunk_section {
+    uint32 tag = 0;
+    std::vector<uint8> bytes{};
+
+    auto operator==(const raw_chunk_section&) const -> bool = default;
+};
+
 struct chunk_source {
     model_view voxels{};
     const cover_layer* cover = nullptr;
     std::span<const fixture_record> fixtures{};
     int32 compression_level = default_chunk_compression;
+    std::span<const raw_chunk_section> other_sections{};
 };
 
 struct decoded_chunk {
     model_draft voxels;
     cover_layer cover{};
     std::vector<fixture_record> fixtures{};
+    std::vector<raw_chunk_section> other_sections{};
+
+    [[nodiscard]] auto source() const& -> chunk_source;
+    auto source() const&& -> chunk_source = delete;
 };
 
 inline constexpr uint64 chunk_frame_limit = 4ULL * 1024ULL * 1024ULL;

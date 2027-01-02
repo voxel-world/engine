@@ -469,7 +469,17 @@ TEST_CASE(
     CHECK(y.grid().occupancy_serial() == serial);
     CHECK(y.grid().read_cover({0, 0, 0}).revision() == revision);
     CHECK(y.bodies() == 0);
+    const auto cursor = y.grid().edit_serial();
     REQUIRE(y.grid().seat_fixture(chest));
+    const auto changes = y.grid().edits_since(cursor);
+    REQUIRE(changes);
+    REQUIRE(changes->size() == 1);
+    REQUIRE(changes->front().fixtures.size() == 1);
+    REQUIRE(changes->front().cover.size() == 1);
+    const auto& removed = changes->front().cover.front();
+    CHECK(removed.cell == footprint.low);
+    CHECK(removed.before == 2);
+    CHECK(removed.after == 0);
     CHECK(y.grid().cell_at(footprint.low)->kind == occupant_kind::fixture);
     CHECK(y.grid().cover_at({12, ground + 1, 12}) == 0);
     CHECK(y.grid().cell_at({13, ground + 1, 12})->kind == occupant_kind::grass);

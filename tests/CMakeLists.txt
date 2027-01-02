@@ -263,6 +263,8 @@ vw_use_std_module(ecs_tests)
 catch_discover_tests(ecs_tests)
 
 add_executable(world_tests
+    world/cell_simulation.test.cpp
+    world/cell_simulation_persistence.test.cpp
     world/generation_queue.test.cpp
     world/residency.test.cpp
     world/storage/world_persistence.test.cpp
@@ -482,6 +484,7 @@ if(VW_BUILD_GFX)
         gfx/sky.test.cpp
         gfx/voxel_rays.test.cpp
         gfx/model_ray_set.test.cpp
+        gfx/cell_instances.test.cpp
         gfx/point_light_set.test.cpp
         gfx/light_map.test.cpp
         gfx/surface_light.test.cpp
@@ -493,6 +496,7 @@ if(VW_BUILD_GFX)
         vw_world
         vw_game_worldgen
         vw_gfx
+        vw_testing
         Catch2::Catch2WithMain
     )
 

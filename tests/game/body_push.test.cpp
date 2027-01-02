@@ -107,6 +107,52 @@ public:
 }  // namespace
 
 TEST_CASE(
+    "a projectile blast wakes nearby cells without carving", "[game][body_push][cells]"
+) {
+    push_boundary_world stand;
+    auto& settings   = stand.w.system<ecs::cell_simulation_system>().settings();
+    settings.enabled = false;
+    constexpr voxel grain{color_ids::amber[9], material_ids::debug_fall};
+    auto edit = stand.grid->begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->set_voxel({16, 16, 16}, grain));
+    REQUIRE(edit->set_voxel({22, 16, 16}, grain));
+    REQUIRE(edit->set_voxel({22, 18, 16}, grain));
+    REQUIRE(edit->set_voxel({22, 22, 22}, grain));
+    REQUIRE(edit->set_voxel({23, 16, 16}, grain));
+    REQUIRE(edit->commit());
+    settings.enabled = true;
+    const auto* held = stand.grid->find_chunk({});
+    REQUIRE(held);
+    REQUIRE(held->activity().none());
+    const auto cursor = stand.grid->edit_serial();
+    constexpr vec3f point{132.0F, 132.0F, 132.0F};
+    stand.w.post_tick_event(game::projectile_hit{.point = point});
+    stand.push();
+    CHECK(held->activity().none());
+    stand.w.post_tick_event(game::projectile_hit{.point = point, .stun_seconds = 1.0F});
+    stand.push();
+    const auto* active = held->active_cells(2 + 8 * 2 + 64 * 2);
+    REQUIRE(active);
+    CHECK(active->count() == 3);
+    CHECK(active->test(0));
+    CHECK(active->test(6));
+    CHECK(active->test(6 + 64 * 2));
+    CHECK_FALSE(active->test(6 + 8 * 6 + 64 * 6));
+    CHECK(stand.grid->matter_at({16, 16, 16}) == grain);
+    CHECK(stand.grid->matter_at({22, 16, 16}) == grain);
+    CHECK(stand.grid->matter_at({22, 18, 16}) == grain);
+    CHECK(stand.grid->matter_at({22, 22, 22}) == grain);
+    CHECK(stand.grid->matter_at({23, 16, 16}) == grain);
+    const auto batches = stand.grid->edits_since(cursor);
+    REQUIRE(batches);
+    REQUIRE(batches->size() == 1);
+    CHECK(batches->front().cells.empty());
+    REQUIRE(batches->front().chunks.size() == 1);
+    CHECK(batches->front().chunks.front().activity);
+}
+
+TEST_CASE(
     "body push binds authored hurtboxes to the carrier simulation boundary",
     "[game][body_push][simulation_boundary]"
 ) {

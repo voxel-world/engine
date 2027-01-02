@@ -7,6 +7,7 @@ import vw.world.content;
 import vw.world;
 import vw.game.worldgen;
 import vw.gfx;
+import vw.testing;
 
 using namespace vw;
 using namespace vw::ecs;
@@ -414,17 +415,19 @@ public:
 
         int32 quiet = 0;
 
-        for (int32 frame = 0; frame < max_frames && quiet < quiet_frames_(); ++frame) {
+        const auto ready = testing::wait_for_background_work([&] {
             world_->update(0.016F);
             observe_();
-
-            const bool waiting = !gs.streaming_settled();
-            quiet              = (waiting || placed_this_frame_ > 0) ? 0 : quiet + 1;
-
-            if (waiting && placed_this_frame_ == 0 && gs.status().tiles_pending > 0) {
-                gs.generator()->wait_idle();
-            }
-        }
+            quiet = gs.streaming_settled() && placed_this_frame_ == 0 ? quiet + 1 : 0;
+            return quiet >= quiet_frames_();
+        });
+        INFO(
+            "quiet "
+            << quiet << " required " << quiet_frames_() << " streaming " << gs.streaming_settled()
+            << " chunks " << gs.get_stats().loaded_count << " reads "
+            << gs.get_stats().reads_pending << " tiles " << gs.status().tiles_pending
+        );
+        REQUIRE(ready);
     }
 
     [[nodiscard]] auto grid() const -> const world_grid& {
@@ -465,8 +468,6 @@ public:
     }
 
 private:
-    static constexpr int32 max_frames = 4000;
-
     [[nodiscard]] auto quiet_frames_() const -> int32 {
         return (std::max(most_levels_, 1) * 2) + 2;
     }

@@ -4,6 +4,13 @@ const float GBUFFER_NORMAL_REACH = 511.0;
 const float GBUFFER_BYTE         = 255.0;
 const float GBUFFER_RAY_STEPS    = 3.0;
 
+const uint GBUFFER_STATE_MASK = 63u;
+const uint GBUFFER_OPEN_SKY   = 1u << 6u;
+
+bool openSkyOf(float stored) {
+    return (uint(round(stored * GBUFFER_NORMAL_STEPS)) & GBUFFER_OPEN_SKY) != 0u;
+}
+
 const uint RAY_SWAYS    = 1u;
 const uint RAY_OFF_GRID = 2u;
 
@@ -30,6 +37,7 @@ struct GSurface {
     float flash;
     vec3 normal;
     uint state;
+    bool openSky;
     uint rayFlags;
     float occlusion;
     float exposure;
@@ -46,8 +54,9 @@ struct GTexels {
 GTexels encodeSurface(GSurface s) {
     GTexels t;
     t.albedo  = vec4(s.albedo, s.flash);
+    uint code = s.state | (s.openSky ? GBUFFER_OPEN_SKY : 0u);
     t.normal  = vec4(
-        encodeNormal(s.normal), float(s.state) / GBUFFER_NORMAL_STEPS,
+        encodeNormal(s.normal), float(code) / GBUFFER_NORMAL_STEPS,
         float(s.rayFlags) / GBUFFER_RAY_STEPS
     );
     t.shading = vec4(s.occlusion, s.exposure, s.glow, float(s.material) / GBUFFER_BYTE);
@@ -59,7 +68,8 @@ GSurface decodeSurface(GTexels t) {
     s.albedo    = t.albedo.rgb;
     s.flash     = t.albedo.a;
     s.normal    = decodeNormal(t.normal.xy);
-    s.state     = uint(round(t.normal.z * GBUFFER_NORMAL_STEPS));
+    s.state     = uint(round(t.normal.z * GBUFFER_NORMAL_STEPS)) & GBUFFER_STATE_MASK;
+    s.openSky   = openSkyOf(t.normal.z);
     s.rayFlags  = uint(round(t.normal.w * GBUFFER_RAY_STEPS));
     s.occlusion = t.shading.r;
     s.exposure  = t.shading.g;

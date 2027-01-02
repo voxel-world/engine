@@ -121,20 +121,25 @@ struct world_edit_storage {
         vec3i coord;
         chunk* target = nullptr;
         ::vw::content::model_id id;
-        ::vw::content::model_revision revision;
         ::vw::content::model_snapshot before;
+        ::vw::content::model_view original;
         std::optional<::vw::content::model_draft> draft;
         ::vw::content::model_owner owner;
         std::unique_ptr<chunk> prepared;
-        bool materialized = false;
-        bool geometry     = false;
-        bool state        = false;
-        uint8 boundaries  = 0;
+        bool materialized                              = false;
+        ::vw::content::model_revision previous_surface = 0;
+        bool motion_only                               = false;
+        bool geometry                                  = false;
+        bool state                                     = false;
+        uint8 boundaries                               = 0;
+        uint32 delta                                   = no_edit;
     };
 
-    struct cell_edit {
-        vec3i cell;
-        bool filled = false;
+    struct motion_change {
+        uint64 key;
+        voxel value;
+        voxel_state state;
+        bool arrives;
     };
 
     struct cover_edit {
@@ -205,7 +210,8 @@ struct world_edit_storage {
         committing_.clear();
         chunks_.clear();
         dirty_.clear();
-        actual_.clear();
+        batch_ = {};
+        motion_.clear();
         geometry_.clear();
         carved_.clear();
         cover_edits_.clear();
@@ -328,12 +334,13 @@ struct world_edit_storage {
             static_cast<void>(fail(model_failure(snapshot.error())));
             return std::unexpected(*error_);
         }
+        const auto original = snapshot->read();
         chunks_.push_back(
             {.coord    = coord,
              .target   = target,
              .id       = resource.id(),
-             .revision = snapshot->read().revision(),
-             .before   = std::move(*snapshot)}
+             .before   = std::move(*snapshot),
+             .original = original}
         );
         sessions_.push_back(std::move(*session));
         *indices_.try_emplace(coord).first = index;
@@ -634,7 +641,7 @@ struct world_edit_storage {
         const vec3i coord = chunk_of(cell);
         const auto index  = index_of(coord);
         if (original && index != no_edit) {
-            const auto view = chunks_[index].before.read();
+            const auto view = chunks_[index].original;
             return view.valid() ? view.voxel_at(local_of(cell)) : voxel{};
         }
         const auto view = source(coord);
@@ -814,14 +821,79 @@ struct world_edit_storage {
         if (!index) {
             return std::unexpected(index.error());
         }
-        if (const auto edited =
-                (chunks_[*index].draft ?
-                     chunks_[*index].draft->set_state(local, state) :
-                     sessions_[*index].set_state(local, state));
-            !edited) {
+        if (const auto edited = write_state(*index, local, state); !edited) {
             return fail(model_failure(edited.error()));
         }
         dirty_.push_back(cell_key(*index, local));
+        return {};
+    }
+
+    auto move_chunk(
+        vec3i coord, bool destination
+    ) -> std::expected<uint32, world_edit_error> {
+        if (const auto index = index_of(coord); index != no_edit) {
+            return index;
+        }
+        const auto present = check(coord, destination);
+        if (!present) {
+            return std::unexpected(present.error());
+        }
+        if (!*present || context_.kind_of(coord) == world_chunk_kind::stone) {
+            static_cast<void>(
+                fail(destination ? world_edit_error::occupied : world_edit_error::stale)
+            );
+            return std::unexpected(*error_);
+        }
+        return ensure(coord);
+    }
+
+    auto stage_moves(
+        std::span<const cell_move> moves
+    ) -> std::expected<void, world_edit_error> {
+        if (const auto status = ready(); !status) {
+            return status;
+        }
+        if (skip_absent_ || !chunks_.empty() || !cover_edits_.empty() || !fixture_edits_.empty() ||
+            !carved_.empty() || moves.size() > no_edit / 2) {
+            return fail(world_edit_error::invalid_region);
+        }
+        motion_.reserve(moves.size() * 2);
+        for (const auto& move : moves) {
+            const auto from         = chunk_of(move.from);
+            const auto to           = chunk_of(move.to);
+            const auto source_index = move_chunk(from, false);
+            if (!source_index) {
+                return std::unexpected(source_index.error());
+            }
+            const auto target_index = from == to ? source_index : move_chunk(to, true);
+            if (!target_index) {
+                return std::unexpected(target_index.error());
+            }
+            const auto src       = local_of(move.from);
+            const auto dst       = local_of(move.to);
+            const auto& original = chunks_[*source_index].original;
+            const auto& target   = chunks_[*target_index].original;
+            if (move.value.is_empty() || !original.valid() ||
+                original.voxel_at(src) != move.value || original.state_at(src) != move.state) {
+                return fail(world_edit_error::stale);
+            }
+            if ((target.valid() && !target.voxel_at(dst).is_empty()) || occupied(move.to)) {
+                return fail(world_edit_error::occupied);
+            }
+            if (const auto edited = write_voxel(*source_index, src, {}); !edited) {
+                return fail(model_failure(edited.error()));
+            }
+            if (const auto edited = write_voxel(*target_index, dst, move.value); !edited) {
+                return fail(model_failure(edited.error()));
+            }
+            if (move.state.bits != 0) {
+                if (const auto edited = write_state(*target_index, dst, move.state); !edited) {
+                    return fail(model_failure(edited.error()));
+                }
+            }
+            motion_.push_back({cell_key(*source_index, src), move.value, move.state, false});
+            motion_.push_back({cell_key(*target_index, dst), move.value, move.state, true});
+        }
         return {};
     }
 
@@ -917,6 +989,14 @@ struct world_edit_storage {
         return chunks_[index].draft ?
             chunks_[index].draft->set_voxel(local, value) :
             sessions_[index].set_voxel(local, value);
+    }
+
+    auto write_state(
+        uint32 index, vec3i local, voxel_state state
+    ) -> std::expected<void, ::vw::content::model_error> {
+        return chunks_[index].draft ?
+            chunks_[index].draft->set_state(local, state) :
+            sessions_[index].set_state(local, state);
     }
 
     auto prepare_fixture_support() -> void {
@@ -1089,12 +1169,21 @@ struct world_edit_storage {
                 static_cast<void>(cover_edit_at(cell));
             }
         };
-        for (const auto& change : actual_) {
-            if (change.filled) {
-                include(change.cell);
+        for (const auto& chunk_change : batch_.chunks) {
+            if (grid_->read_cover(chunk_change.coord).empty() &&
+                grid_->read_cover(chunk_change.coord - vec3i{0, 1, 0}).empty()) {
+                continue;
             }
-            if (change.cell.y < std::numeric_limits<int32>::max()) {
-                include(change.cell + vec3i{0, 1, 0});
+            for (const auto& change : batch_.cells_of(chunk_change)) {
+                if (change.before == change.after) {
+                    continue;
+                }
+                if (!change.after.is_empty()) {
+                    include(change.cell);
+                }
+                if (change.cell.y < std::numeric_limits<int32>::max()) {
+                    include(change.cell + vec3i{0, 1, 0});
+                }
             }
         }
         const auto key_of = [](vec3i support) -> uint32 {
@@ -1105,6 +1194,7 @@ struct world_edit_storage {
         for (const auto& edit : cover_edits_) {
             const uint8 value = cover_value(edit);
             if (value != edit.before) {
+                batch_.cover.push_back({edit.cell, edit.before, value});
                 const vec3i support = edit.cell - vec3i{0, 1, 0};
                 cover_changes_.push_back(
                     {.chunk = chunk_of(support), .key = key_of(support), .value = value}
@@ -1179,6 +1269,10 @@ struct world_edit_storage {
     auto publish_cover() -> void {
         for (uint32 index = 0; index < cover_batch_count_; ++index) {
             const auto& batch = cover_batches_[index];
+            const auto part   = index_of(batch.coord);
+            if (part == no_edit || chunks_[part].delta == no_edit) {
+                batch_.chunks.push_back({.coord = batch.coord});
+            }
             if (batch.count == 1) {
                 const auto& change  = cover_changes_[batch.first];
                 const vec3i support = batch.coord * chunk::size +
@@ -1205,8 +1299,7 @@ struct world_edit_storage {
         if (const auto status = ready(); !status) {
             return std::unexpected(status.error());
         }
-        for (uint32 index = 0; index < chunks_.size(); ++index) {
-            const auto& edit   = chunks_[index];
+        for (const auto& edit : chunks_) {
             const auto* target = grid_->find_chunk(edit.coord);
             if (edit.target == nullptr) {
                 if (target != nullptr || !edit.draft) {
@@ -1217,53 +1310,102 @@ struct world_edit_storage {
             }
             if (target != edit.target || !target->get_model().valid() ||
                 target->get_model().id() != edit.id ||
-                target->get_volume()->read_voxels().revision() != edit.revision ||
-                !sessions_[index].read().valid()) {
+                target->get_volume()->read_voxels().revision() != edit.original.revision()) {
                 static_cast<void>(fail(world_edit_error::stale));
                 return std::unexpected(*error_);
             }
         }
-        std::ranges::sort(dirty_);
-        const auto unique = std::ranges::unique(dirty_);
-        dirty_.erase(unique.begin(), unique.end());
+        if (motion_.empty()) {
+            std::ranges::sort(dirty_);
+            const auto unique = std::ranges::unique(dirty_);
+            dirty_.erase(unique.begin(), unique.end());
+        } else {
+            std::ranges::sort(motion_, {}, &motion_change::key);
+            if (!dirty_.empty() ||
+                std::ranges::adjacent_find(motion_, {}, &motion_change::key) != motion_.end()) {
+                static_cast<void>(fail(world_edit_error::invalid_region));
+                return std::unexpected(*error_);
+            }
+            batch_.chunks.reserve(chunks_.size());
+            batch_.cells.reserve(motion_.size());
+        }
         world_edit_result result;
-        for (const uint64 key : dirty_) {
-            const auto index    = static_cast<uint32>(key >> 32);
-            auto& edit          = chunks_[index];
-            const vec3i local   = local_from_key(key);
-            const auto after    = source(edit.coord);
-            const voxel value   = after->voxel_at(local);
-            const auto before   = edit.before.read();
-            const bool geometry = (before.valid() ? before.voxel_at(local) : voxel{}) != value;
-            const bool state =
-                (before.valid() ? before.state_at(local) : voxel_state{}) != after->state_at(local);
-            if (!geometry && !state) {
-                continue;
+        const auto& emission = grid_->world_->catalog().materials.emission();
+        auto key             = dirty_.begin();
+        auto motion          = motion_.begin();
+        for (uint32 index = 0; index < chunks_.size(); ++index) {
+            auto& edit         = chunks_[index];
+            const auto& before = edit.original;
+            const auto after   = edit.draft ? edit.draft->read() : sessions_[index].read();
+            if (!after.valid()) {
+                static_cast<void>(fail(world_edit_error::stale));
+                return std::unexpected(*error_);
             }
-            if (geometry) {
-                actual_.push_back(
-                    {.cell = edit.coord * chunk::size + local, .filled = !value.is_empty()}
-                );
-            }
-            edit.geometry |= geometry;
-            edit.state |= state;
-            if (geometry) {
-                for (const spatial::cube::face face : spatial::cube::faces) {
-                    const auto axis = spatial::cube::axis_index(spatial::cube::normal_axis(face));
-                    if (local[axis] == spatial::cube::boundary_coordinate(face, chunk::size)) {
-                        edit.boundaries |= spatial::cube::face_mask(face);
+            const vec3i base = edit.coord * chunk::size;
+            const auto append =
+                [&](vec3i local,
+                    voxel old,
+                    voxel value,
+                    voxel_state old_state,
+                    voxel_state new_state) {
+                    const bool geometry = old != value;
+                    const bool state    = old_state != new_state;
+                    if (!geometry && !state) {
+                        return;
                     }
+                    if (edit.delta == no_edit) {
+                        edit.delta = static_cast<uint32>(batch_.chunks.size());
+                        batch_.chunks.push_back(
+                            {.coord = edit.coord, .first = static_cast<uint32>(batch_.cells.size())}
+                        );
+                    }
+                    auto& delta = batch_.chunks[edit.delta];
+                    ++delta.count;
+                    delta.emission |= geometry &&
+                        (emission[old.material.value] != 0 || emission[value.material.value] != 0);
+                    batch_.cells.push_back({base + local, old, value, old_state, new_state});
+                    edit.geometry |= geometry;
+                    edit.state |= state;
+                    if (geometry) {
+                        for (const spatial::cube::face face : spatial::cube::faces) {
+                            const auto axis =
+                                spatial::cube::axis_index(spatial::cube::normal_axis(face));
+                            if (local[axis] ==
+                                spatial::cube::boundary_coordinate(face, chunk::size)) {
+                                edit.boundaries |= spatial::cube::face_mask(face);
+                            }
+                        }
+                    }
+                    result.voxels += geometry ? 1U : 0U;
+                    result.states += state ? 1U : 0U;
+                };
+            for (; motion != motion_.end() && (motion->key >> 32) == index; ++motion) {
+                const auto local = local_from_key(motion->key);
+                if (motion->arrives) {
+                    append(local, {}, motion->value, {}, motion->state);
+                } else {
+                    append(local, motion->value, {}, motion->state, {});
                 }
             }
-            result.voxels += geometry ? 1U : 0U;
-            result.states += state ? 1U : 0U;
+            for (; key != dirty_.end() && (*key >> 32) == index; ++key) {
+                const vec3i local = local_from_key(*key);
+                append(
+                    local,
+                    before.valid() ? before.voxel_at(local) : voxel{},
+                    after.voxel_at(local),
+                    before.valid() ? before.state_at(local) : voxel_state{},
+                    after.state_at(local)
+                );
+            }
         }
         const auto fixtures = prepare_fixtures();
         if (!fixtures) {
             return std::unexpected(fixtures.error());
         }
-        result.fixtures    = *fixtures;
-        result.cover_cells = prepare_cover();
+        result.fixtures = *fixtures;
+        if (!cover_edits_.empty() || grid_->placements_.cover_count() != 0) {
+            result.cover_cells = prepare_cover();
+        }
         for (uint32 index = 0; index < chunks_.size(); ++index) {
             auto& edit = chunks_[index];
             if (edit.geometry || edit.state) {
@@ -1352,7 +1494,15 @@ struct world_edit_storage {
                 std::terminate();
             }
         }
-        for (const auto& edit : chunks_) {
+    }
+
+    auto publish_boundaries() -> void {
+        for (auto& edit : chunks_) {
+            if (edit.previous_surface != 0 &&
+                edit.target->get_volume()->stationary_revision() == edit.previous_surface) {
+                edit.motion_only = true;
+                continue;
+            }
             if (!edit.geometry) {
                 continue;
             }
@@ -1366,8 +1516,9 @@ struct world_edit_storage {
                     if (neighbor != nullptr) {
                         volume.set_boundary_slice(
                             face,
-                            neighbor->get_volume()->read_voxels(),
-                            grid_->world_->catalog().materials.swaying()
+                            neighbor->get_volume()->stationary_voxels(),
+                            grid_->world_->catalog().materials.swaying(),
+                            grid_->world_->catalog().materials.simulated()
                         );
                     } else {
                         const auto kind =
@@ -1388,8 +1539,9 @@ struct world_edit_storage {
                     const auto opposite = spatial::cube::opposite(face);
                     neighbor->get_volume()->set_boundary_slice(
                         opposite,
-                        edit.target->get_volume()->read_voxels(),
-                        grid_->world_->catalog().materials.swaying()
+                        edit.target->get_volume()->stationary_voxels(),
+                        grid_->world_->catalog().materials.swaying(),
+                        grid_->world_->catalog().materials.simulated()
                     );
                     neighbor->set_known_neighbors(
                         neighbor->known_neighbors() | spatial::cube::face_mask(opposite)
@@ -1443,7 +1595,8 @@ struct world_edit_storage {
     std::vector<::vw::content::model_edit> sessions_;
     std::vector<::vw::content::model_edit> committing_;
     std::vector<uint64> dirty_;
-    std::vector<cell_edit> actual_;
+    world_edit_batch batch_;
+    std::vector<motion_change> motion_;
     std::vector<vec3i> geometry_;
     std::vector<entity> carved_;
     std::vector<entity> carved_slots_;
@@ -1467,6 +1620,7 @@ world_grid::world_grid(
     : world_(&w)
     , world_units_per_voxel_(world_units_per_voxel)
     , occupancy_first_serial_(fresh_occupancy_serial())
+    , edits_(occupancy_first_serial_)
     , edit_storage_(std::make_unique<world_edit_storage>(*this)) {}
 
 world_grid::~world_grid() {
@@ -1542,6 +1696,14 @@ auto world_edit_transaction::set_state(
 ) -> std::expected<void, world_edit_error> {
     return grid_ != nullptr ?
         grid_->edit_storage_->set_state(cell, state) :
+        std::unexpected(world_edit_error::closed);
+}
+
+auto world_edit_transaction::stage_moves_(
+    std::span<const cell_move> moves
+) -> std::expected<void, world_edit_error> {
+    return grid_ != nullptr ?
+        grid_->edit_storage_->stage_moves(moves) :
         std::unexpected(world_edit_error::closed);
 }
 
@@ -1645,14 +1807,27 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
         return std::unexpected(error);
     }
     storage.publish_new_chunks();
-    for (const auto& edit : storage.chunks_) {
+    for (auto& edit : storage.chunks_) {
+        if (edit.geometry || edit.state) {
+            edit.previous_surface = edit.target->get_volume()->stationary_revision();
+        }
         if (edit.geometry) {
             edit.target->refresh_fill();
         }
     }
     storage.publish_cover();
+    grid_->publishing_ = &storage.batch_;
     storage.publish_fixtures();
+    grid_->publishing_ = nullptr;
     for (const auto& edit : storage.chunks_) {
+        if (edit.delta == no_edit) {
+            continue;
+        }
+        auto& delta           = storage.batch_.chunks[edit.delta];
+        delta.model           = edit.target->get_model().id();
+        delta.before_revision = edit.original.revision();
+        delta.after_revision  = edit.target->get_volume()->read_voxels().revision();
+        delta.boundaries      = edit.boundaries;
         if (!edit.geometry) {
             continue;
         }
@@ -1663,10 +1838,16 @@ auto world_edit_transaction::commit() -> std::expected<world_edit_result, world_
         } else {
             grid_->note_occupancy_change_({.chunk = edit.coord});
         }
+        delta.occupancy_serial = grid_->occupancy_serial();
     }
+    grid_->publish_edits_(storage.batch_);
+    storage.publish_boundaries();
     storage.notify_fixture_transforms();
     storage.notify_new_chunks();
     for (const auto& edit : storage.chunks_) {
+        if (edit.motion_only) {
+            continue;
+        }
         const bool surface = !edit.materialized ||
             edit.target->get_fill() == ::vw::content::model_fill::mixed ||
             (edit.target->get_fill() == ::vw::content::model_fill::solid &&

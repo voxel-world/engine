@@ -67,11 +67,13 @@ private:
         std::unique_ptr<const vw::content::model_boundary> boundary;
         std::promise<mesh> promise;
         mesh_options opts;
+        bool terrain = false;
     };
 
     struct pending_mesh {
         uint32 slot = no_slot;
         vw::content::model_snapshot snapshot;
+        std::shared_ptr<const vw::content::model_draft> stationary;
         std::future<mesh> result;
     };
 

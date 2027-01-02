@@ -11,7 +11,9 @@ struct voxel_choice {
     voxel id;
 };
 
-inline constexpr std::array<voxel_choice, 15> voxel_menu{{
+inline constexpr voxel falling_voxel{color_ids::amber[9], material_ids::debug_fall};
+
+inline constexpr std::array<voxel_choice, 16> voxel_menu{{
     {"Stone", color_ids::gray[10]},
     {"Dark stone", color_ids::gray[4]},
     {"Grass", color_ids::green[10]},
@@ -27,6 +29,7 @@ inline constexpr std::array<voxel_choice, 15> voxel_menu{{
     {"White lamp", voxel{color_ids::white, material_ids::lamp}},
     {"Fire", voxel{color_ids::amber[9], material_ids::fire}},
     {"Crystal", voxel{color_ids::blue[8], material_ids::glow}},
+    {"Debug fall", falling_voxel},
 }};
 
 inline constexpr std::array<int32, 4> brush_sizes{1, 3, 5, 7};
@@ -65,6 +68,52 @@ struct voxel_pick {
 
 using brush_bounds = physics::cell_box;
 
+enum class falling_shape : uint8 { mountain, arch };
+
+[[nodiscard]] constexpr auto falling_layer_size(
+    uint32 cells
+) -> std::optional<vec2i> {
+    switch (cells) {
+        case 1000:
+            return vec2i{40, 25};
+        case 10000:
+            return vec2i{100, 100};
+        case 25000:
+            return vec2i{200, 125};
+        case 50000:
+            return vec2i{250, 200};
+        case 100000:
+            return vec2i{400, 250};
+        default:
+            return std::nullopt;
+    }
+}
+
+struct formation_cell {
+    vec3i offset;
+    voxel value;
+    int32 resting_y;
+
+    [[nodiscard]] auto resting_offset() const -> vec3i {
+        return {offset.x, resting_y, offset.z};
+    }
+};
+
+struct falling_formation {
+    brush_bounds bounds;
+    std::vector<formation_cell> cells;
+
+    [[nodiscard]] auto moves_for(uint32 gap) const -> uint64;
+    [[nodiscard]] auto stage(ecs::world_edit_transaction& edit, vec3i origin) const
+        -> std::expected<void, ecs::world_edit_error>;
+};
+
+[[nodiscard]] auto make_falling_formation(falling_shape shape, bool along_x = true)
+    -> falling_formation;
+
+[[nodiscard]] auto commit_sleeping(ecs::world& world, ecs::world_edit_transaction& edit)
+    -> std::expected<ecs::world_edit_result, ecs::world_edit_error>;
+
 [[nodiscard]] auto pick_voxel(
     const ecs::world_grid& grid, vec3f eye, vec3f direction, int32 reach_voxels
 ) -> std::optional<voxel_pick>;
@@ -79,5 +128,8 @@ using brush_bounds = physics::cell_box;
     const creative_selection& selection,
     vec3i camera_cell
 ) -> std::expected<ecs::world_edit_result, ecs::world_edit_error>;
+
+[[nodiscard]] auto place_sleeping_bridge(ecs::world& world, vec3i center, bool along_x)
+    -> std::expected<ecs::world_edit_result, ecs::world_edit_error>;
 
 }  // namespace vw::testbed

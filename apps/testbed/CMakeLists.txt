@@ -21,6 +21,7 @@ target_sources(${PROJECT_NAME}
             src/scenes.cppm
             src/scenes/terrain.cppm
             src/scenes/voxel_edits.cppm
+            src/scenes/falling_cells.cppm
             src/scenes/lamp_edits.cppm
             src/scenes/standing_lights.cppm
             src/scenes/model_dormancy.cppm
@@ -48,6 +49,7 @@ target_sources(${PROJECT_NAME}
         src/app/editing.cpp
         src/app/ui.cpp
         src/scenes/voxel_edits.cpp
+        src/scenes/falling_cells.cpp
         src/scenes/lamp_edits.cpp
         src/scenes/standing_lights.cpp
         src/scenes/model_dormancy.cpp

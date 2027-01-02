@@ -172,15 +172,16 @@ auto particle_renderer::ensure_capacity_(
 }
 
 auto particle_renderer::prepare(
-    const gfx::particle_pool& pool, uint32 frame
+    const gfx::particle_pool& pool, std::span<const particle_instance> cells, uint32 frame
 ) -> void {
     const uint32 slots = pool.slot_count();
     stats_.instances   = 0;
-    if (slots == 0 && warming_frames_left_ == 0) {
+    stats_.cells       = static_cast<uint32>(cells.size());
+    if (slots == 0 && cells.empty() && warming_frames_left_ == 0) {
         return;
     }
     frame_buffers& buffers = frames_[frame];
-    ensure_capacity_(buffers, std::max(slots, 1U));
+    ensure_capacity_(buffers, std::max(slots, 1U) + stats_.cells);
     auto* shown    = static_cast<particle_instance*>(buffers.instances->map());
     uint32 written = 0;
     shown_before_.resize(slots, vec4f{0.0F, 0.0F, 0.0F, -1.0F});
@@ -206,18 +207,24 @@ auto particle_renderer::prepare(
         shown[written++] = {};
     }
     stats_.instances = written;
+    std::copy(cells.begin(), cells.end(), shown + written);
 }
 
 auto particle_renderer::draw(
     vk::CommandBuffer cmd, uint32 frame, const lit_pass_sets& sets
 ) -> void {
-    if (stats_.instances == 0) {
+    if (stats_.instances == 0 && stats_.cells == 0) {
         return;
     }
     cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline_);
     const std::array bound{sets.uniform, frames_[frame].set, sets.palette, sets.occupancy};
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_, 0, bound, nullptr);
-    cmd.draw(vertices_per_cube, stats_.instances, 0, 0);
+    if (stats_.instances) {
+        cmd.draw(vertices_per_cube, stats_.instances, 0, 0);
+    }
+    if (stats_.cells) {
+        cmd.draw(vertices_per_cube, stats_.cells, 0, stats_.instances);
+    }
 }
 
 }  // namespace vw::gfx

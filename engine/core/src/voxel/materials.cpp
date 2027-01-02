@@ -23,7 +23,8 @@ material_catalog::material_catalog(
                 std::string{entry.name},
                 entry.glow,
                 entry.light_range,
-                entry.sways
+                entry.sways,
+                {.kind = entry.kind, .period_ticks = entry.period_ticks, .rule = entry.rule}
             }
         );
     }
@@ -35,6 +36,13 @@ material_catalog::material_catalog(
 auto material_catalog::add_(
     const material_def& definition
 ) -> void {
+    const auto& physics = definition.physics;
+    if ((physics.rule != cell_rule::none && physics.period_ticks == 0) ||
+        !(physics.density > 0.0F && std::isfinite(physics.density)) ||
+        !(physics.repose_degrees >= 0.0F && physics.repose_degrees <= 90.0F) ||
+        !(physics.opacity >= 0.0F && physics.opacity <= 1.0F)) {
+        throw std::invalid_argument("invalid material physics");
+    }
     if (const auto found = by_name_.find(definition.name);
         !definition.name.empty() && found != by_name_.end() && found->second != definition.id) {
         throw std::invalid_argument("a material name belongs to another id");
@@ -52,6 +60,7 @@ auto material_catalog::add_(
         by_name_.insert_or_assign(definition.name, definition.id);
     }
     swaying_.set(definition.id.value, definition.sways);
+    simulated_.set(definition.id.value, physics.rule != cell_rule::none);
     emission_[definition.id.value] = light_level_of(definition.light_range);
 }
 

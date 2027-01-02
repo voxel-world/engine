@@ -7,6 +7,16 @@ import vw.world.content;
 namespace vw::ecs {
 namespace {
 
+auto visible_revision(
+    const world& w, entity ent, ::vw::content::model_revision revision
+) -> ::vw::content::model_revision {
+    const auto* grid = w.try_get<world_grid_component>(ent);
+    if (grid && grid->volume && grid->volume->stationary_revision()) {
+        return grid->volume->stationary_revision();
+    }
+    return revision;
+}
+
 auto transformed_bounds(
     const spatial::aabb& local,
     const mat4f& matrix,
@@ -351,7 +361,7 @@ auto model_system::edited_(
     seen_.push_back({
         .ent      = ent,
         .id       = held->handle.id(),
-        .revision = view ? view->revision() : 0,
+        .revision = visible_revision(*world_, ent, view ? view->revision() : 0),
         .pivot    = view ? view->pivot() : vec3f{},
         .visible  = held->visible,
     });
@@ -526,7 +536,8 @@ auto model_system::settle_edits() -> void {
             held->handle = {};
         }
         const auto view = held->handle.read();
-        if (held->handle.id() != was.id || (view ? view->revision() : 0) != was.revision) {
+        if (held->handle.id() != was.id ||
+            visible_revision(*world_, was.ent, view ? view->revision() : 0) != was.revision) {
             reg.request_change<model_component>(was.ent);
         }
         if (held->visible != was.visible || (view ? view->pivot() : vec3f{}) != was.pivot) {

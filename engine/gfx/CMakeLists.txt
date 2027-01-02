@@ -149,6 +149,7 @@ target_sources(vw_gfx
         src/render/temporal_aa.cpp
         src/render/voxel_rays.cpp
         src/render/model_ray_set.cpp
+        src/render/cell_ray_tree.cpp
         src/render/point_light_set.cpp
         src/render/surface_emitters.cpp
         src/render/surface_light.cpp
@@ -158,6 +159,7 @@ target_sources(vw_gfx
         src/render/grass_renderer.cpp
         src/render/post_process.cpp
         src/render/sprite_renderer.cpp
+        src/render/cell_instances.cpp
         src/render/particle_renderer.cpp
         src/render/showcase_renderer.cpp
         src/render/occupancy_view.cpp

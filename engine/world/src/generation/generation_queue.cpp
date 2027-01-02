@@ -43,7 +43,7 @@ auto pages_all(
 auto known_open_air(
     const terrain_chunk_draft& chunk
 ) -> bool {
-    if (!chunk.cover.empty() || !chunk.fixtures.empty()) {
+    if (!chunk.cover.empty() || !chunk.fixtures.empty() || !chunk.metadata.empty()) {
         return false;
     }
     return pages_all(chunk.voxels.read(), [](const auto& page) {
@@ -61,7 +61,7 @@ auto sort_by_height(
 auto solid_of(
     const terrain_chunk_draft& chunk
 ) -> std::optional<voxel> {
-    if (!chunk.cover.empty() || !chunk.fixtures.empty()) {
+    if (!chunk.cover.empty() || !chunk.fixtures.empty() || !chunk.metadata.empty()) {
         return std::nullopt;
     }
     const auto view = chunk.voxels.read();
@@ -514,10 +514,12 @@ auto generation_queue::encode_(
         if (!slot || known_open_air(chunk)) {
             continue;
         }
-        auto encoded = encode_chunk({
-            .voxels   = chunk.voxels.read(),
-            .cover    = &chunk.cover,
-            .fixtures = chunk.fixtures,
+        const auto sections = chunk.metadata.sections();
+        auto encoded        = encode_chunk({
+                   .voxels         = chunk.voxels.read(),
+                   .cover          = &chunk.cover,
+                   .fixtures       = chunk.fixtures,
+                   .other_sections = sections,
         });
         if (!encoded) {
             build.fail(encoded.error());

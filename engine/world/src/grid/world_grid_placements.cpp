@@ -208,6 +208,7 @@ auto world_grid::publish_fixture_(
     fixture->seating_suppressed_ = false;
     world_->system<world_grid_system>().bind_fixture_host_(owner, *this);
     note_fixture_chunks_(seated, fixture->chunk_);
+    note_fixture_edit_(seated, true);
 }
 
 auto world_grid::seat_fixture_(
@@ -272,6 +273,8 @@ auto world_grid::seat_fixture_(
     if (!supported && !replace_cover) {
         return std::unexpected(placement_error::no_support);
     }
+    world_edit_batch direct;
+    auto* previous = std::exchange(publishing_, publishing_ ? publishing_ : &direct);
     if (replace_cover) {
         for (int64 y = entry.cells.low.y; y <= entry.cells.high.y; ++y) {
             for (int64 z = entry.cells.low.z; z <= entry.cells.high.z; ++z) {
@@ -286,6 +289,10 @@ auto world_grid::seat_fixture_(
     publish_fixture_(std::move(entry));
     if (!supported) {
         break_fixture_(owner);
+    }
+    publishing_ = previous;
+    if (!previous) {
+        publish_edits_(direct);
     }
     return {};
 }
@@ -371,6 +378,7 @@ auto world_grid::unseat_fixture(
     }
     if (removed) {
         note_fixture_chunks_(*removed, anchor);
+        note_fixture_edit_(*removed, false);
     }
 }
 
@@ -381,7 +389,9 @@ auto world_grid::take_broken_fixtures() -> std::vector<entity> {
 auto world_grid::clear_cover_at_(
     vec3i cell
 ) -> void {
-    static_cast<void>(placements_.set_cover(cell, 0));
+    if (cell.y != std::numeric_limits<int32>::min()) {
+        set_cover_(cell - vec3i{0, 1, 0}, 0);
+    }
 }
 
 auto world_grid::break_fixture_(
@@ -400,6 +410,7 @@ auto world_grid::break_fixture_(
     }
     broken_fixtures_.push_back(owner);
     note_fixture_chunks_(*removed, anchor);
+    note_fixture_edit_(*removed, false);
 }
 
 auto world_grid::note_fixture_chunks_(

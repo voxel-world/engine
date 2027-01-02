@@ -84,7 +84,7 @@ auto chunk_volume::set_boundary_air(
         boundary_ = std::make_shared<model_boundary>();
     }
 
-    if (known &&
+    if (known && !boundary_->simulated_faces[face] &&
         std::ranges::all_of(boundary_->faces[face].rows, [](uint64 row) { return row == 0; }) &&
         std::ranges::all_of(boundary_->leaf_faces[face].rows, [](uint64 row) {
             return row == 0;
@@ -94,6 +94,7 @@ auto chunk_volume::set_boundary_air(
 
     boundary_->faces[face].clear();
     boundary_->leaf_faces[face].clear();
+    boundary_->simulated_faces[face].reset();
     boundary_->valid |= spatial::cube::face_mask(face);
     ++boundary_revision_;
 }
@@ -105,12 +106,15 @@ auto chunk_volume::set_boundary_stone(
     if (boundary_ == nullptr) {
         boundary_ = std::make_shared<model_boundary>();
     }
-    auto& plane         = boundary_->faces[face];
-    const auto previous = plane.rows;
+    auto& plane          = boundary_->faces[face];
+    const auto previous  = plane.rows;
+    const bool separated = boundary_->simulated_faces[face] != nullptr ||
+        std::ranges::any_of(boundary_->leaf_faces[face].rows, [](uint64 row) { return row != 0; });
     plane.rows.fill(~uint64{0});
     boundary_->leaf_faces[face].clear();
+    boundary_->simulated_faces[face].reset();
     boundary_->valid |= spatial::cube::face_mask(face);
-    if (!known || previous != plane.rows) {
+    if (!known || separated || previous != plane.rows) {
         ++boundary_revision_;
     }
 }
@@ -129,7 +133,10 @@ auto chunk_volume::closes_face(
 }
 
 auto chunk_volume::set_boundary_slice(
-    spatial::cube::face face, model_view neighbor, const material_set& swaying
+    spatial::cube::face face,
+    model_view neighbor,
+    const material_set& swaying,
+    const material_set& simulated
 ) -> void {
     if (!neighbor.valid() || neighbor.size() != vec3i{side, side, side}) {
         return;
@@ -146,24 +153,19 @@ auto chunk_volume::set_boundary_slice(
     const auto previous_plane  = plane.rows;
     const auto previous_leaves = leaves.rows;
 
-    switch (scan_fill(neighbor)) {
-        case model_fill::solid:
-            plane.rows.fill(~uint64{0});
-            leaves.clear();
-            break;
-        case model_fill::air:
-            plane.clear();
-            leaves.clear();
-            break;
-        case model_fill::mixed:
-            static_cast<void>(
-                extract_face(neighbor, spatial::cube::opposite(face), plane, swaying, leaves)
-            );
-            break;
+    face_occupancy grains;
+    static_cast<void>(extract_face(
+        neighbor, spatial::cube::opposite(face), plane, swaying, leaves, simulated, &grains
+    ));
+    auto& previous_grains = boundary_->simulated_faces[face];
+    const bool any        = std::ranges::any_of(grains.rows, [](uint64 row) { return row != 0; });
+    const bool changed    = previous_grains ? previous_grains->rows != grains.rows : any;
+    if (changed) {
+        previous_grains = any ? std::make_shared<face_occupancy>(grains) : nullptr;
     }
 
     boundary_->valid |= spatial::cube::face_mask(face);
-    if (!known || previous_plane != plane.rows || previous_leaves != leaves.rows) {
+    if (!known || changed || previous_plane != plane.rows || previous_leaves != leaves.rows) {
         ++boundary_revision_;
     }
 }

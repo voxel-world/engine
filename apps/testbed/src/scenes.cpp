@@ -23,6 +23,7 @@ constexpr auto entry_for(
 const std::array<scene_entry, 19> scene_table{{
     entry_for<terrain_scene>("terrain"),
     entry_for<voxel_edits_scene>("voxel-edits"),
+    entry_for<falling_cells_scene>("falling-cells"),
     entry_for<lamp_edits_scene>("lamp-edits"),
     entry_for<standing_lights_scene>("standing-lights"),
     entry_for<clustered_lights_scene>("clustered-lights"),

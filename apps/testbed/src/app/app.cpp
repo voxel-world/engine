@@ -263,7 +263,9 @@ testbed_app::testbed_app(
     scene_        = make_scene(*this);
     rig_          = make_camera ? make_camera(*this) : scene_camera_();
     interactive_  = !benching_ && !shot_path_ && rig_->name() == "free";
-    scene_window_ = scene_->name() == "terrain-lab" || scene_->name() == "lod-probe";
+    scene_window_ = scene_->name() == "terrain-lab" || scene_->name() == "lod-probe" ||
+        (scene_->name() == "falling-cells" && args.text("--shape").value_or("layer") != "layer" &&
+         rig_->name() == "parked" && !benching_);
     register_debug_panels_();
     get_engine().get_debug_tool().set_visible(true);
     set_capture_(interactive_ && !scene_window_);
@@ -362,7 +364,9 @@ auto testbed_app::render(
     const auto cam_pos = get_engine().get_camera().get_position();
 
     auto& world_ref = get_engine().get_world();
-    world_ref.edit<ecs::transform_component>(viewer_).set_position(cam_pos);
+    world_ref.edit<ecs::transform_component>(viewer_).set_position(
+        viewer_anchor_.center.value_or(cam_pos)
+    );
 
     tick_torch_(cam_pos);
 
@@ -455,6 +459,7 @@ auto testbed_app::tick_shot_() -> void {
 }
 
 auto testbed_app::on_bench_sample() -> void {
+    scene_->on_bench_sample();
     pipeline_.collect(renderer());
     if (streaming_.wanted()) {
         streaming_.record(renderer(), camera(), world_waiting());

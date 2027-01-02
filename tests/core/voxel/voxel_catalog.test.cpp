@@ -269,6 +269,41 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "material physics is catalog data and debug fall appends without renumbering",
+    "[voxels][material]"
+) {
+    const material_catalog defaults;
+    REQUIRE(defaults.find("debug_fall") == material_id{18});
+    CHECK(can_read({1, 1}, material_catalog_version));
+    const auto& falling = defaults.get(material_ids::debug_fall).physics;
+    CHECK(falling.kind == physical_class::granular);
+    CHECK(falling.rule == cell_rule::fall_down);
+    CHECK(falling.period_ticks == 3);
+    CHECK(defaults.simulated().count() == 1);
+    CHECK(defaults.get(material_ids::sand).physics.kind == physical_class::granular);
+    CHECK(defaults.get(material_ids::gravel).physics.kind == physical_class::granular);
+    CHECK(defaults.get(material_ids::lava).physics.kind == physical_class::liquid);
+    const std::array definitions{material_def{
+        .id      = material_id{202},
+        .name    = "test",
+        .physics = {
+            .kind         = physical_class::liquid,
+            .density      = 1.5F,
+            .opacity      = 0.25F,
+            .period_ticks = 3,
+            .rule         = cell_rule::fall_down,
+            .reactions    = {{material_ids::ice, material_ids::stone}}
+        }
+    }};
+    const material_catalog custom{definitions};
+    CHECK(custom.simulated()[202]);
+    CHECK(custom.get(material_id{202}).physics == definitions.front().physics);
+    auto invalid                         = definitions;
+    invalid.front().physics.period_ticks = 0;
+    CHECK_THROWS_AS(material_catalog{invalid}, std::invalid_argument);
+}
+
+TEST_CASE(
     "the material table names its rows and keeps the inert one first", "[voxels][material]"
 ) {
     const material_catalog table;

@@ -26,6 +26,19 @@ struct entity_buffer_info {
     vw::spatial::aabb bounds{};
     instance_corners corners{};
     std::optional<::vw::content::model_id> volume_model;
+    std::shared_ptr<const vw::content::voxel_occupancy> simulated{};
+    bool separate_cells = false;
+};
+
+struct pending_cell_mesh {
+    entity owner;
+    std::shared_ptr<const vw::content::voxel_occupancy> simulated;
+    bool separate;
+
+    [[nodiscard]] static auto departing(const ecs::world& world, entity owner) -> bool;
+    [[nodiscard]] static auto before_upload(
+        const ecs::world& world, entity owner, std::span<const pending_cell_mesh> previous
+    ) -> std::optional<pending_cell_mesh>;
 };
 
 struct buffer_pool_timing_stats {
@@ -111,6 +124,10 @@ public:
         return entity_buffer_infos_.has(ent);
     }
 
+    [[nodiscard]] auto cell_meshes() const -> std::span<const pending_cell_mesh> {
+        return cell_meshes_;
+    }
+
     [[nodiscard]] auto meshes_to_write() const -> std::span<const entity> {
         return mesh_pending_entities_;
     }
@@ -192,6 +209,9 @@ private:
     std::vector<entity> merge_buffer_;
     std::vector<write_candidate> sort_keys_;
     std::vector<entity> settled_entities_;
+    std::vector<pending_cell_mesh> cell_meshes_;
+    std::vector<pending_cell_mesh> previous_cell_meshes_;
+    std::vector<entity> separating_;
 
     std::vector<std::pair<mesh_version, int32>> uploaded_models_;
     std::vector<uint8> upload_awaited_;

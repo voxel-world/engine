@@ -1,4 +1,5 @@
 export module vw.world:generation.tile_builder;
+import :storage.chunk_metadata;
 
 import std;
 
@@ -14,6 +15,7 @@ struct chunk_data {
     std::shared_ptr<::vw::content::chunk_volume> volume;
     ::vw::content::model_owner owner{};
     std::vector<::vw::content::fixture_record> fixtures{};
+    chunk_metadata metadata{};
 };
 
 struct terrain_chunk_draft {
@@ -21,6 +23,7 @@ struct terrain_chunk_draft {
     ::vw::content::model_draft voxels;
     ::vw::content::cover_layer cover;
     std::vector<::vw::content::fixture_record> fixtures{};
+    chunk_metadata metadata{};
 
     [[nodiscard]] auto publish(
         ::vw::content::model_store& store
@@ -36,7 +39,9 @@ struct terrain_chunk_draft {
         }
         auto volume =
             std::make_shared<::vw::content::chunk_volume>(owner->handle(), std::move(cover));
-        return chunk_data{coord, std::move(volume), std::move(*owner), std::move(fixtures)};
+        return chunk_data{
+            coord, std::move(volume), std::move(*owner), std::move(fixtures), std::move(metadata)
+        };
     }
 };
 

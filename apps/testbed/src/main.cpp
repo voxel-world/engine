@@ -6,6 +6,7 @@ import vw.world;
 import vw.game.worldgen;
 import vw.game.world_options;
 import vw.testbed;
+import vw.testbed.creative;
 
 using namespace vw;
 
@@ -78,8 +79,32 @@ auto main(
     const testbed::arg_reader args{argc, argv};
 
     const auto wanted_scene = args.text("--scene").value_or("terrain");
-    const bool probe        = args.flag("--map-probe");
-    const bool lab          = wanted_scene == "terrain-lab";
+    if (wanted_scene == "falling-cells" && (args.text("--world") || args.flag("--no-generator"))) {
+        log::error("falling-cells requires a fresh in-memory world with generation enabled");
+        return 1;
+    }
+    if (wanted_scene == "falling-cells") {
+        const auto shape = args.text("--shape").value_or("layer");
+        if (args.flag("--shape") || (shape != "layer" && shape != "mountain" && shape != "arch")) {
+            log::error("falling-cells supports --shape=layer, --shape=mountain or --shape=arch");
+            return 1;
+        }
+        if (shape != "layer" && (args.text("--cells") || args.flag("--large"))) {
+            log::error("--cells and --large apply only to --shape=layer");
+            return 1;
+        }
+    }
+    if (wanted_scene == "falling-cells" && args.text("--cells")) {
+        const auto count = args.count("--cells", 0);
+        if (!testbed::falling_layer_size(count) || (args.flag("--large") && count != 10000)) {
+            log::error(
+                "falling-cells supports --cells=1000, 10000 (--large), 25000, 50000 or 100000"
+            );
+            return 1;
+        }
+    }
+    const bool probe = args.flag("--map-probe");
+    const bool lab   = wanted_scene == "terrain-lab";
     game::world_options defaults;
     if (!lab) {
         defaults.settings.region_radius.reset();

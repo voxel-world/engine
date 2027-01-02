@@ -42,8 +42,14 @@ auto palette_color_of(
 auto palette_material_of(
     const voxel_catalog& catalog, material_id id
 ) -> vec4f {
-    const uint8 glow = std::min(catalog.materials.get(id).glow, glow_max);
-    return vec4f{static_cast<float32>(glow) / static_cast<float32>(glow_max), 0.0F, 0.0F, 0.0F};
+    const uint8 glow     = std::min(catalog.materials.get(id).glow, glow_max);
+    const auto simulated = catalog.materials.simulated()[id.value];
+    return vec4f{
+        static_cast<float32>(glow) / static_cast<float32>(glow_max),
+        simulated ? 1.0F : 0.0F,
+        0.0F,
+        0.0F
+    };
 }
 
 palette_buffer::palette_buffer(

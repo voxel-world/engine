@@ -123,4 +123,66 @@ auto testbed_app::dig_pit_() -> void {
         done ? std::format("pit at {},{},{}", vx, *top, vz) : std::string{"the pit was refused"};
 }
 
+auto testbed_app::drop_layer_() -> void {
+    const vec3i at = grid().cell_of(camera().get_position()) + vec3i{0, 48, 0};
+    constexpr vec3i radius{3, 0, 3};
+    auto edit = grid().begin_edit();
+    if (!edit || edit->fill_voxels(at - radius, at + radius, falling_voxel, true) != 49U ||
+        !edit->commit()) {
+        storage_action_ = "could not place a full 7x7 layer";
+        return;
+    }
+    selection_.sample(falling_voxel);
+    storage_action_ = std::format("falling from {},{},{}", at.x, at.y, at.z);
+}
+
+auto testbed_app::place_bridge_() -> void {
+    const auto forward  = camera().get_forward();
+    const float32 reach = 16.0F * static_cast<float32>(world_units_per_voxel());
+    const auto at       = grid().cell_of(camera().get_position() + forward * reach);
+    if (!place_sleeping_bridge(world(), at, std::abs(forward.z) >= std::abs(forward.x))) {
+        storage_action_ = "bridge needs open air 16 voxels ahead";
+        return;
+    }
+    selection_.sample(falling_voxel);
+    storage_action_ = std::format("sleeping bridge at {},{},{}", at.x, at.y, at.z);
+}
+
+auto testbed_app::place_formation_(
+    falling_shape shape
+) -> void {
+    const auto forward = camera().get_forward();
+    const vec3f heading{forward.x, 0.0F, forward.z};
+    if (math::length(heading) < 0.01F) {
+        storage_action_ = "look towards the horizon to place a shape";
+        return;
+    }
+    const float32 reach = 40.0F * static_cast<float32>(world_units_per_voxel());
+    const auto eye      = camera().get_position();
+    const auto at       = grid().cell_of(eye + math::normalize(heading) * reach) - vec3i{0, 2, 0};
+    const auto form     = make_falling_formation(shape, std::abs(forward.z) >= std::abs(forward.x));
+    auto edit           = grid().begin_edit();
+    const auto name     = shape == falling_shape::mountain ? "mountain" : "arch";
+    if (!edit || !form.stage(*edit, at) || !commit_sleeping(world(), *edit)) {
+        storage_action_ = std::format("{} needs open air 40 voxels ahead", name);
+        return;
+    }
+    selection_.sample(falling_voxel);
+    storage_action_ =
+        std::format("aim at the base of the sleeping {} at {},{},{}", name, at.x, at.y, at.z);
+}
+
+auto testbed_app::wake_nearby_() -> void {
+    const auto hit =
+        pick_voxel(grid(), camera().get_position(), camera().get_forward(), reach_voxels_);
+    if (!hit) {
+        storage_action_ = "aim at a block within reach to wake nearby cells";
+        return;
+    }
+    const auto at = hit->solid_voxel_pos;
+    constexpr vec3i radius{2};
+    grid().wake_cells(at - radius, at + radius);
+    storage_action_ = std::format("wake near {},{},{}", at.x, at.y, at.z);
+}
+
 }  // namespace vw::testbed

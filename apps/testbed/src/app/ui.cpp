@@ -427,6 +427,43 @@ auto testbed_app::storage_ui_() -> void {
             gs.save_all();
             storage_action_ = "saved";
         }
+        if (interactive_) {
+            ImGui::BeginDisabled(!world_ready_ || world_waiting());
+            if (ImGui::Button("Dig pit")) {
+                dig_pit_();
+            }
+            ImGui::SetItemTooltip("Dig a 13 x 13 pit under the camera.");
+            ImGui::SameLine();
+            if (ImGui::Button("Drop 7x7")) {
+                drop_layer_();
+            }
+            ImGui::SetItemTooltip("Drop a layer of Debug fall from 48 voxels above the camera.");
+            if (ImGui::Button("Sleeping bridge")) {
+                place_bridge_();
+            }
+            ImGui::SetItemTooltip("Place a floating 15 x 3 bridge in open air 16 voxels ahead.");
+            ImGui::SameLine();
+            if (ImGui::Button("Wake nearby")) {
+                wake_nearby_();
+            }
+            ImGui::SetItemTooltip(
+                "Wake cells within two voxels of the targeted block without digging."
+            );
+            if (ImGui::Button("Sleeping mountain")) {
+                place_formation_(falling_shape::mountain);
+            }
+            ImGui::SetItemTooltip(
+                "Place a floating ridge 40 voxels ahead. Aim at its base and use Wake nearby."
+            );
+            ImGui::SameLine();
+            if (ImGui::Button("Sleeping arch")) {
+                place_formation_(falling_shape::arch);
+            }
+            ImGui::SetItemTooltip(
+                "Place a floating arch 40 voxels ahead. Aim at a foot and use Wake nearby."
+            );
+            ImGui::EndDisabled();
+        }
     }
     if (!storage_action_.empty()) {
         ImGui::TextUnformatted(storage_action_.c_str());

@@ -44,6 +44,8 @@ public:
 
     virtual auto on_world_ready() -> void {}
 
+    virtual auto on_bench_sample() -> void {}
+
     virtual auto collect_report(
         [[maybe_unused]] gfx::report& out
     ) const -> void {}

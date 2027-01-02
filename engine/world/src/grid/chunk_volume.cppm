@@ -11,6 +11,7 @@ export namespace vw::content {
 struct model_boundary {
     spatial::cube::per_face<face_occupancy> faces{};
     spatial::cube::per_face<face_occupancy> leaf_faces{};
+    spatial::cube::per_face<std::shared_ptr<const face_occupancy>> simulated_faces{};
 
     uint8 valid = 0;
 };
@@ -42,10 +43,26 @@ public:
             retained_voxels_.read() :
             voxels_.read().value_or(model_view{});
     }
+    [[nodiscard]] auto stationary_voxels() const -> model_view {
+        return stationary_ ? stationary_->read() : read_voxels();
+    }
+    [[nodiscard]] auto stationary_snapshot() const -> const std::shared_ptr<const model_draft>& {
+        return stationary_;
+    }
+    [[nodiscard]] auto stationary_revision() const -> model_revision {
+        return stationary_revision_;
+    }
+    auto set_stationary(
+        std::shared_ptr<const model_draft> snapshot, model_revision revision
+    ) -> void {
+        stationary_          = std::move(snapshot);
+        stationary_revision_ = revision;
+    }
     auto set_boundary_slice(
         spatial::cube::face face,
         model_view neighbor,
-        const material_set& swaying = default_voxel_catalog().materials.swaying()
+        const material_set& swaying   = default_voxel_catalog().materials.swaying(),
+        const material_set& simulated = default_voxel_catalog().materials.simulated()
     ) -> void;
     auto set_boundary_air(spatial::cube::face face) -> void;
     auto set_boundary_stone(spatial::cube::face face) -> void;
@@ -111,6 +128,8 @@ private:
     chunk_volume(const chunk_volume& other, std::nullptr_t);
     model voxels_;
     model_snapshot retained_voxels_;
+    std::shared_ptr<const model_draft> stationary_;
+    model_revision stationary_revision_ = 0;
     cover_layer cover_payload_;
     std::shared_ptr<model_boundary> boundary_;
     uint64 boundary_revision_ = 0;

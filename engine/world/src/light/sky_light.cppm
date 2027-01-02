@@ -13,6 +13,7 @@ inline constexpr uint8 sky_falloff = light_level_step;
 struct sky_light_source {
     ::vw::content::model_view voxels{};
     bool solid = false;
+    std::shared_ptr<const ::vw::content::model_draft> stationary{};
 };
 
 // см. docs/architecture/world.md#свет-мира
@@ -27,9 +28,7 @@ struct sky_light_input {
     [[nodiscard]] static constexpr auto chunk_index(
         vec3i step
     ) -> std::size_t {
-        return static_cast<std::size_t>(
-            ((step.y + 1) * 9) + ((step.z + 1) * 3) + step.x + 1
-        );
+        return static_cast<std::size_t>(((step.y + 1) * 9) + ((step.z + 1) * 3) + step.x + 1);
     }
 
     [[nodiscard]] static constexpr auto column_index(
@@ -50,9 +49,8 @@ struct sky_light_scratch {
 [[nodiscard]] auto open_tops() -> const ::vw::content::top_map_ptr&;
 [[nodiscard]] auto shut_tops() -> const ::vw::content::top_map_ptr&;
 
-[[nodiscard]] auto uniform_sky(
-    std::span<const ::vw::content::top_map_ptr, 9> tops, int32 chunk_y
-) -> std::optional<uint8>;
+[[nodiscard]] auto uniform_sky(std::span<const ::vw::content::top_map_ptr, 9> tops, int32 chunk_y)
+    -> std::optional<uint8>;
 
 [[nodiscard]] auto build_sky_light(const sky_light_input& input, sky_light_scratch& scratch)
     -> ::vw::content::light_field;
@@ -91,12 +89,17 @@ private:
     auto build_(const sky_light_input& input) -> void;
     [[nodiscard]] auto take_scratch_() -> std::unique_ptr<sky_light_scratch>;
 
-    std::unordered_map<vec3i, std::vector<::vw::content::model_snapshot>> held_;
+    struct held_input {
+        sky_light_input input;
+        std::vector<::vw::content::model_snapshot> models;
+    };
+
+    std::unordered_map<vec3i, held_input> held_;
     mutable std::mutex mutex_;
     std::vector<std::unique_ptr<sky_light_scratch>> idle_scratch_;
     std::deque<sky_light_arrival> completed_;
     sky_light_stats stats_;
-    task_group<sky_light_input> jobs_;
+    task_group<const sky_light_input*> jobs_;
 };
 
 }  // namespace vw::ecs

@@ -54,7 +54,7 @@ TEST_CASE(
             game_order.push_back(timing.name);
         }
     }
-    const std::array<std::string_view, 33> in_tick_order{
+    const std::array<std::string_view, 34> in_tick_order{
         "dice",
         "surface_place",
         "brain",
@@ -81,6 +81,7 @@ TEST_CASE(
         "chests",
         "loot_drop",
         "arrow_recovery",
+        "cell_simulation",
         "body_pose",
         "body_push",
         "strike",

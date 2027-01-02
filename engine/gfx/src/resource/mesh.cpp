@@ -398,6 +398,14 @@ auto is_face_visible(
             return false;
         }
         const vec2i on_plane = spatial::cube::project_onto_face_plane(face, vec3i{x, y, z});
+        if (src.terrain) {
+            const auto& beyond  = src.boundary->simulated_faces[face];
+            const auto material = src.voxels.voxel_at({x, y, z}).material;
+            if (src.materials->simulated()[material.value] !=
+                (beyond && beyond->test(on_plane.x, on_plane.y))) {
+                return true;
+            }
+        }
         return src.boundary->leaf_faces[face].test(on_plane.x, on_plane.y) !=
             sways_at(src, x, y, z);
     }
@@ -406,7 +414,17 @@ auto is_face_visible(
         return true;
     }
 
-    return src.lod_step == 1 && sways_at(src, nx, ny, nz) != sways_at(src, x, y, z);
+    if (src.lod_step != 1) {
+        return false;
+    }
+    if (src.terrain) {
+        const auto& simulated = src.materials->simulated();
+        if (simulated[src.voxels.voxel_at({x, y, z}).material.value] !=
+            simulated[src.voxels.voxel_at({nx, ny, nz}).material.value]) {
+            return true;
+        }
+    }
+    return sways_at(src, nx, ny, nz) != sways_at(src, x, y, z);
 }
 
 auto build_face_mask(
@@ -550,6 +568,9 @@ auto build_layer_rows(
     };
 
     static const vw::content::face_occupancy no_plane{};
+    const auto* beyond_grains = seam && src.terrain && src.lod_step == 1 ?
+        src.boundary->simulated_faces[face].get() :
+        nullptr;
 
     uint64 any = 0;
 
@@ -561,6 +582,13 @@ auto build_layer_rows(
             const auto [own_leaf, front_leaf] =
                 across(*src.leaves, seam ? src.boundary->leaf_faces[face] : no_plane, v);
             parted = own_leaf ^ front_leaf;
+        }
+        if (src.simulated) {
+            const auto [own_grains, front_grains] =
+                across(*src.simulated, beyond_grains ? *beyond_grains : no_plane, v);
+            parted |= own_grains ^ front_grains;
+        } else if (beyond_grains) {
+            parted |= boundary_row(*beyond_grains, face, v, axes.width);
         }
 
         out.visible[v] = own & (~front | parted);
@@ -809,6 +837,9 @@ auto simple_mesh_generator::add_cube_face(
 auto simple_mesh_generator::is_face_visible(
     mesh_source src, int x, int y, int z, spatial::cube::face face
 ) -> bool {
+    if (src.terrain) {
+        return detail::is_face_visible(src, x, y, z, face);
+    }
     const vec3i step = spatial::cube::normal_offset(face);
 
     int nx = x + step.x;
@@ -972,12 +1003,20 @@ auto greedy_mesh_generator::generate_mesh_data(
         src.lod_state_codes = storage.lod_state_codes.data();
     }
 
+    std::shared_ptr<vw::content::voxel_occupancy> simulated;
     if (step == 1 && storage.occupancy_valid) {
         const material_set& leaf_set = src.materials->swaying();
         if (!storage.leaves) {
             storage.leaves = std::make_unique<vw::content::voxel_occupancy>();
         }
-        const bool sways_inside = vw::content::build_rows_of(src.voxels, *storage.leaves, leaf_set);
+        const bool sways_inside = vw::content::build_rows_of(
+            src.voxels,
+            *storage.leaves,
+            leaf_set,
+            src.materials->simulated(),
+            src.terrain ? &simulated : nullptr
+        );
+        src.simulated = simulated.get();
         const bool sways_beyond =
             src.boundary != nullptr &&
             std::ranges::any_of(spatial::cube::faces, [&](spatial::cube::face face) {
@@ -1009,9 +1048,9 @@ auto greedy_mesh_generator::generate_mesh_data(
         }
     }
 
-    return measured(
-        mesh{std::vector<quad>{storage.quads}, face_counts, std::move(links), src.lod_step}
-    );
+    mesh result{std::vector<quad>{storage.quads}, face_counts, std::move(links), src.lod_step};
+    result.simulated = std::move(simulated);
+    return measured(std::move(result));
 }
 
 auto greedy_mesh_generator::merge_and_emit_rects_bits(

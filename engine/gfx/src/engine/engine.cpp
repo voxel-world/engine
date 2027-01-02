@@ -188,7 +188,8 @@ auto engine::near_meshes_pending_() -> bool {
     unmeshed_near_.clear();
     system.planner().for_each_guarded([&](vec3i coord) {
         const auto* held = grid->find_chunk(coord);
-        if (held != nullptr && held->is_drawn() && !renderer_->holds_mesh(held->get_entity())) {
+        if (held != nullptr && held->is_drawn() && held->has_loaded_terrain() &&
+            !renderer_->holds_mesh(held->get_entity())) {
             unmeshed_near_.push_back(held->get_entity());
         }
     });

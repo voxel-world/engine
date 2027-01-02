@@ -40,7 +40,10 @@ auto world_grid::renew_seam_(
         return;
     }
     it->get_volume()->set_boundary_slice(
-        face, source->get_volume()->read_voxels(), world_->catalog().materials.swaying()
+        face,
+        source->get_volume()->stationary_voxels(),
+        world_->catalog().materials.swaying(),
+        world_->catalog().materials.simulated()
     );
     redraw_chunk_(chunk_coord);
 }
@@ -173,7 +176,20 @@ auto world_grid::set_cover_(
     if (support.y == std::numeric_limits<int32>::max()) {
         return;
     }
-    static_cast<void>(placements_.set_cover(support + vec3i{0, 1, 0}, form));
+    const auto at     = support + vec3i{0, 1, 0};
+    const auto before = cover_at(at);
+    if (before != form && placements_.set_cover(at, form)) {
+        world_edit_batch direct;
+        auto& batch = publishing_ ? *publishing_ : direct;
+        batch.cover.push_back({at, before, form});
+        const vec3i coord{support.x >> 6, support.y >> 6, support.z >> 6};
+        if (!std::ranges::contains(batch.chunks, coord, &chunk_delta::coord)) {
+            batch.chunks.push_back({.coord = coord});
+        }
+        if (!publishing_) {
+            publish_edits_(batch);
+        }
+    }
 }
 
 auto world_grid::export_cover_payload(
@@ -351,8 +367,16 @@ auto world_grid::reconcile_buried_cover_(
     if (terrain_chunk.y > std::numeric_limits<int32>::min()) {
         inspect(terrain_chunk - vec3i{0, 1, 0});
     }
-    for (const auto cell : placement_cover_scratch_) {
-        clear_cover_at_(cell);
+    if (!placement_cover_scratch_.empty()) {
+        world_edit_batch direct;
+        auto* previous = std::exchange(publishing_, publishing_ ? publishing_ : &direct);
+        for (const auto cell : placement_cover_scratch_) {
+            clear_cover_at_(cell);
+        }
+        publishing_ = previous;
+        if (!previous) {
+            publish_edits_(direct);
+        }
     }
 }
 
@@ -374,7 +398,10 @@ auto world_grid::refresh_chunk(
             continue;
         }
         vol.set_boundary_slice(
-            face, neighbor->get_volume()->read_voxels(), world_->catalog().materials.swaying()
+            face,
+            neighbor->get_volume()->stationary_voxels(),
+            world_->catalog().materials.swaying(),
+            world_->catalog().materials.simulated()
         );
         mask |= spatial::cube::face_mask(face);
     }
@@ -485,8 +512,9 @@ auto world_grid::matter_at(
 ) const -> voxel {
     const vec3i coord{cell.x >> 6, cell.y >> 6, cell.z >> 6};
     const chunk* held = find_chunk(coord);
-    return held != nullptr ? held->get_voxel({cell.x & 63, cell.y & 63, cell.z & 63}) :
-                             absent_voxel(coord);
+    return held != nullptr ?
+        held->get_voxel({cell.x & 63, cell.y & 63, cell.z & 63}) :
+        absent_voxel(coord);
 }
 
 auto world_grid::absent_sky(
@@ -590,6 +618,7 @@ auto world_grid::forget_record(
         return false;
     }
     known->set_air(chunk_coord.y);
+    cells_.residency_changed();
     ++topology_revision_;
     for (const spatial::cube::face face : spatial::cube::faces) {
         static_cast<void>(bare_stone(chunk_coord + spatial::cube::normal_offset(face)));
@@ -606,17 +635,18 @@ auto world_grid::has_tile(
 auto world_grid::set_tile_directory(
     ::vw::content::tile_coord tile, const ::vw::content::tile_directory& directory
 ) -> void {
-    constexpr int32 side = ::vw::content::tile_chunks;
-    const vec2i origin   = tile * side;
-    const auto& swaying  = world_->catalog().materials.swaying();
+    constexpr int32 side  = ::vw::content::tile_chunks;
+    const vec2i origin    = tile * side;
+    const auto& materials = world_->catalog().materials;
+    const auto load       = materials.swaying() | materials.simulated();
     for (int32 lz = 0; lz < side; ++lz) {
         for (int32 lx = 0; lx < side; ++lx) {
             const vec2i coord = origin + vec2i{lx, lz};
             auto known        = directory.column(lx, lz);
             for (int32 y = ::vw::content::world_chunk_min_y;
-                 swaying.any() && y <= ::vw::content::world_chunk_max_y;
+                 load.any() && y <= ::vw::content::world_chunk_max_y;
                  ++y) {
-                if (known.stone().has(y) && swaying.test(known.stone_at(y).material.value)) {
+                if (known.stone().has(y) && load.test(known.stone_at(y).material.value)) {
                     known.set_data(y);
                 }
             }
@@ -661,6 +691,7 @@ auto world_grid::forget_tile(
 auto world_grid::note_column_known_(
     vec2i coord
 ) -> void {
+    cells_.residency_changed();
     note_occupancy_change_({.chunk = {coord.x, 0, coord.y}, .whole_column = true});
     reconcile_fixture_column_(coord);
     flush_cover_payloads_(coord);
@@ -728,6 +759,7 @@ auto world_grid::place_chunk(
         }
     }
     note_occupancy_change_({.chunk = chunk_coord});
+    cells_.residency_changed();
     reconcile_fixture_chunk_(chunk_coord);
     reconcile_buried_cover_(chunk_coord);
     if (has_column({chunk_coord.x, chunk_coord.z})) {
@@ -786,7 +818,10 @@ auto world_grid::bare_stone(
         const vec3i at = chunk_coord + spatial::cube::normal_offset(face);
         if (const chunk* beside = find_chunk(at)) {
             volume->set_boundary_slice(
-                face, beside->get_volume()->read_voxels(), world_->catalog().materials.swaying()
+                face,
+                beside->get_volume()->stationary_voxels(),
+                world_->catalog().materials.swaying(),
+                world_->catalog().materials.simulated()
             );
             continue;
         }
@@ -860,6 +895,7 @@ auto world_grid::register_column(
         }
     }
     *known_columns_.try_emplace(coord).first = known;
+    cells_.residency_changed();
     ++topology_revision_;
     if (!was_known) {
         note_column_known_(coord);
@@ -892,7 +928,11 @@ auto world_grid::unload_chunk(
     if (auto* known = known_columns_.find(column); known != nullptr && !untouched) {
         known->set_data(chunk_coord.y);
     }
+    forget_motion_(chunk_coord);
     auto retired = chunks_.take(chunk_coord);
+    if (retired->activity().any()) {
+        cells_.forget(chunk_coord);
+    }
     if (auto* levels = column_chunks_.find(column)) {
         std::erase(*levels, chunk_coord.y);
         if (levels->empty()) {

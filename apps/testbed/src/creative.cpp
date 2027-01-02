@@ -16,7 +16,122 @@ auto chunk_of(
     return {cell.x >> shift, cell.y >> shift, cell.z >> shift};
 }
 
+auto mountain_color(
+    int32 x, int32 y, int32 z
+) -> color_id {
+    constexpr std::array<int32, 49> ridge{
+        4,  5,  7,  9,  10, 9,  11, 12, 16, 19, 17, 18, 21, 24, 27, 26, 24,
+        23, 20, 19, 21, 20, 19, 20, 21, 20, 19, 18, 19, 21, 23, 24, 22, 23,
+        21, 19, 16, 15, 13, 14, 12, 11, 10, 11, 8,  7,  7,  6,  4
+    };
+    const int32 spine = x * x / 56 + x / 9 - 1;
+    const int32 side  = std::abs(z - spine);
+    const int32 top   = ridge[static_cast<std::size_t>(x + 24)] - side * (side + 6) / 8;
+    const int32 base  = x * x / 176 + side / 3;
+    const int32 dy    = y - 10;
+    if (y < base || y > top || 25 * x * x + 81 * dy * dy <= 81 * 25) {
+        return color_ids::air;
+    }
+    if (y >= 22 + (x + z) / 9) {
+        return y == top ? color_ids::gray[18] : color_ids::brown[10];
+    }
+    constexpr std::array layers{
+        color_ids::brown[3],
+        color_ids::brown[5],
+        color_ids::amber[7],
+        color_ids::amber[9],
+        color_ids::brown[6],
+        color_ids::brown[4]
+    };
+    const int32 stratum = (y + 6 + (x + z) / 6) / 2;
+    return layers[static_cast<std::size_t>(stratum) % layers.size()];
+}
+
+auto arch_color(
+    int32 x, int32 y, int32 z
+) -> color_id {
+    const int32 span = std::abs(x);
+    if (y < 3) {
+        return span >= 13 && span <= 22 ? color_ids::blue[4] : color_ids::air;
+    }
+    if (span <= 2 && y >= 21) {
+        return color_ids::amber[10];
+    }
+    const int32 rise      = std::max(y - 6, 0);
+    const int32 radius_sq = x * x + rise * rise;
+    if (radius_sq < 15 * 15 || radius_sq > 21 * 21) {
+        return color_ids::air;
+    }
+    if (radius_sq < 16 * 16 || radius_sq > 20 * 20) {
+        return color_ids::blue[9];
+    }
+    if (std::abs(z) == 4) {
+        return color_ids::air;
+    }
+    return ((rise - span) / 4) % 2 == 0 ? color_ids::blue[5] : color_ids::blue[6];
+}
+
 }  // namespace
+
+auto make_falling_formation(
+    falling_shape shape, bool along_x
+) -> falling_formation {
+    const bool mountain = shape == falling_shape::mountain;
+    const int32 wide    = mountain ? 24 : 22;
+    const int32 deep    = mountain ? 12 : 4;
+    const auto offset   = [along_x](int32 x, int32 y, int32 z) -> vec3i {
+        return along_x ? vec3i{x, y, z} : vec3i{z, y, x};
+    };
+    falling_formation result;
+    result.bounds = {offset(-wide, 0, -deep), offset(wide, 27, deep)};
+    for (int32 z = -deep; z <= deep; ++z) {
+        for (int32 x = -wide; x <= wide; ++x) {
+            int32 resting_y = 0;
+            for (int32 y = 0; y <= result.bounds.high.y; ++y) {
+                const auto color = mountain ? mountain_color(x, y, z) : arch_color(x, y, z);
+                if (!color.is_empty()) {
+                    result.cells.push_back(
+                        {offset(x, y, z), voxel{color, falling_voxel.material}, resting_y++}
+                    );
+                }
+            }
+        }
+    }
+    return result;
+}
+
+auto falling_formation::moves_for(
+    uint32 gap
+) const -> uint64 {
+    uint64 moves = static_cast<uint64>(gap) * cells.size();
+    for (const auto& cell : cells) {
+        moves += static_cast<uint64>(cell.offset.y - cell.resting_y);
+    }
+    return moves;
+}
+
+auto falling_formation::stage(
+    ecs::world_edit_transaction& edit, vec3i origin
+) const -> std::expected<void, ecs::world_edit_error> {
+    for (const auto& cell : cells) {
+        const auto at = origin + cell.offset;
+        for (const auto position : {at, at - vec3i{0, 1, 0}}) {
+            const auto value = edit.read_matter(position);
+            if (!value) {
+                return std::unexpected(value.error());
+            }
+            if (!value->is_empty()) {
+                return std::unexpected(ecs::world_edit_error::occupied);
+            }
+        }
+    }
+    for (const auto& cell : cells) {
+        if (const auto placed = edit.set_voxel(origin + cell.offset, cell.value); !placed) {
+            return placed;
+        }
+    }
+    return {};
+}
 
 auto creative_selection::slot_count_() const -> int32 {
     return preset_count + (custom_.is_empty() ? 0 : 1);
@@ -193,6 +308,50 @@ auto apply_brush(
         return std::unexpected(filled.error());
     }
     return edit->commit();
+}
+
+auto place_sleeping_bridge(
+    ecs::world& world, vec3i center, bool along_x
+) -> std::expected<ecs::world_edit_result, ecs::world_edit_error> {
+    auto* grid = world.system<ecs::world_grid_system>().grid();
+    if (!grid) {
+        return std::unexpected(ecs::world_edit_error::closed);
+    }
+    const vec3i radius = along_x ? vec3i{7, 0, 1} : vec3i{1, 0, 7};
+    const brush_bounds span{center - radius, center + radius};
+    auto edit = grid->begin_edit();
+    if (!edit) {
+        return std::unexpected(edit.error());
+    }
+    for (int32 z = span.low.z; z <= span.high.z; ++z) {
+        for (int32 x = span.low.x; x <= span.high.x; ++x) {
+            const auto below = edit->read_matter({x, center.y - 1, z});
+            if (!below) {
+                return std::unexpected(below.error());
+            }
+            if (!below->is_empty()) {
+                return std::unexpected(ecs::world_edit_error::occupied);
+            }
+        }
+    }
+    const auto placed = edit->fill_voxels(span.low, span.high, falling_voxel, true);
+    if (!placed) {
+        return std::unexpected(placed.error());
+    }
+    if (*placed != span.cell_count()) {
+        return std::unexpected(ecs::world_edit_error::occupied);
+    }
+    return commit_sleeping(world, *edit);
+}
+
+auto commit_sleeping(
+    ecs::world& world, ecs::world_edit_transaction& edit
+) -> std::expected<ecs::world_edit_result, ecs::world_edit_error> {
+    auto& enabled       = world.system<ecs::cell_simulation_system>().settings().enabled;
+    const bool previous = std::exchange(enabled, false);
+    const auto result   = edit.commit();
+    enabled             = previous;
+    return result;
 }
 
 }  // namespace vw::testbed

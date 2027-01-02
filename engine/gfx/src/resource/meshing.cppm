@@ -66,10 +66,19 @@ struct mesh_version {
     vw::content::model_revision revision = 0;
 
     static auto of(
-        vw::content::model model
+        vw::content::model model, const vw::content::chunk_volume* chunk = nullptr
     ) -> mesh_version {
+        if (chunk && chunk->stationary_revision()) {
+            return {model.id(), chunk->stationary_revision()};
+        }
         const auto view = model.read();
         return {model.id(), view ? view->revision() : 0};
+    }
+    static auto of(
+        const ecs::world& world, ecs::entity ent, vw::content::model model
+    ) -> mesh_version {
+        const auto* grid = world.try_get<ecs::world_grid_component>(ent);
+        return of(model, grid ? grid->volume.get() : nullptr);
     }
     auto operator==(const mesh_version&) const -> bool = default;
 };
@@ -106,6 +115,7 @@ struct mesh {
     vec3i reach_max{};
     bool sways               = false;
     uint64 boundary_revision = 0;
+    std::shared_ptr<const vw::content::voxel_occupancy> simulated{};
 };
 
 [[nodiscard]] auto measured(mesh held) -> mesh;
@@ -127,7 +137,9 @@ struct mesh_source {
     const material_id* lod_materials              = nullptr;
     const uint8* lod_state_codes                  = nullptr;
 
-    const vw::content::voxel_occupancy* leaves = nullptr;
+    const vw::content::voxel_occupancy* leaves    = nullptr;
+    const vw::content::voxel_occupancy* simulated = nullptr;
+    bool terrain                                  = false;
 
     [[nodiscard]] auto has_boundary_slice(
         spatial::cube::face face
