@@ -102,6 +102,56 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "a slow fall interpolates instances and ray centers up to the scheduled tick",
+    "[gfx][cells][budget]"
+) {
+    task_executor executor{2};
+    ecs::world world;
+    auto& grid             = install(world, executor);
+    auto& limits           = world.system<ecs::cell_simulation_system>().settings();
+    limits.moves_per_tick  = 2;
+    limits.starts_per_tick = 1;
+    gfx::cell_instances instances;
+    instances.track_edits(world);
+    constexpr voxel grain{color_ids::amber[9], material_ids::debug_fall};
+    auto edit = grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->fill_voxels({0, 15, 2}, {7, 15, 2}, grain) == 8);
+    REQUIRE(edit->commit());
+    std::array<float32, 8> previous{};
+    bool extended = false;
+    for (int32 step = 0; step < 32; ++step) {
+        world.step();
+        instances.track_edits(world);
+        instances.update(world, {});
+        const auto cells = grid.moving_cells();
+        REQUIRE(instances.shown().size() == cells.size());
+        REQUIRE(instances.centers().size() == cells.size());
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            const auto& cell    = cells[i];
+            const auto& shown   = instances.shown()[i];
+            const auto duration = cell.next_tick - cell.tick;
+            const auto age      = world.tick_count() - cell.tick;
+            REQUIRE(age < duration);
+            extended |= duration > 3 && age >= 3;
+            const float32 start = static_cast<float32>(cell.move.from.y * 2 + 1);
+            const float32 expected =
+                start - 2.0F * static_cast<float32>(age) / static_cast<float32>(duration);
+            CHECK(shown.place.y == Catch::Approx(expected));
+            CHECK(instances.centers()[i] == vec3f{shown.place.x, shown.place.y, shown.place.z});
+            auto& last = previous[static_cast<std::size_t>(cell.move.to.x)];
+            if (last > 0) {
+                CHECK(shown.previous.y == Catch::Approx(last));
+                CHECK(shown.place.y < last);
+            }
+            last = shown.place.y;
+        }
+    }
+    REQUIRE(extended);
+    CHECK(grid.moving_cells().size() == 8);
+}
+
+TEST_CASE(
     "cell instances interpolate between ticks and hand off through pending terrain meshes",
     "[gfx][cells]"
 ) {

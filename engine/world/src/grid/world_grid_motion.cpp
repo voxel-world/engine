@@ -20,16 +20,6 @@ auto local_cell(
     return {at.x & 63, at.y & 63, at.z & 63};
 }
 
-auto active_at(
-    const chunk& held, vec3i at
-) -> bool {
-    const auto index = [](vec3i p) -> std::size_t {
-        return static_cast<std::size_t>((p.x & 7) + ((p.z & 7) << 3) + ((p.y & 7) << 6));
-    };
-    const auto* cells = held.active_cells(index({at.x >> 3, at.y >> 3, at.z >> 3}));
-    return cells && cells->test(index(at));
-}
-
 }  // namespace
 
 auto world_grid::erase_motion_(
@@ -43,6 +33,23 @@ auto world_grid::erase_motion_(
         *moving_slots_.find(moving_[slot].move.to) = slot;
     }
     moving_.pop_back();
+}
+
+auto world_grid::settle_motion_(
+    vec3i at, world_edit_batch& batch
+) -> void {
+    const auto* slot = moving_slots_.find(at);
+    if (!slot) {
+        return;
+    }
+    const auto coord = chunk_of(at);
+    auto& region     = *motion_regions_.find(coord);
+    if (!region.settled && !std::ranges::contains(batch.chunks, coord, &chunk_delta::coord)) {
+        batch.chunks.push_back({.coord = coord});
+    }
+    region.dirty   = true;
+    region.settled = true;
+    erase_motion_(*slot);
 }
 
 auto world_grid::forget_motion_(
@@ -73,7 +80,7 @@ auto world_grid::forget_motion_(
 auto world_grid::update_motion_(
     world_edit_batch& batch
 ) -> void {
-    if (moving_.empty() && batch.moves.empty()) {
+    if (motion_regions_.size() == 0 && batch.moves.empty()) {
         return;
     }
     for (const auto& move : batch.moves) {
@@ -91,10 +98,11 @@ auto world_grid::update_motion_(
             moving_[slot].tick = batch.tick;
         } else {
             slot = static_cast<uint32>(moving_.size());
-            moving_.push_back({move, batch.tick, next_motion_++, move.from});
+            moving_.push_back({move, batch.tick, next_motion_++, move.from, 0});
             motion_regions_.try_emplace(from).first->dirty = true;
             ++motion_regions_.try_emplace(to).first->count;
         }
+        moving_[slot].next_tick                   = cells_.next_tick(move.to);
         *moving_slots_.try_emplace(move.to).first = slot;
     }
     if (batch.moves.empty()) {
@@ -112,19 +120,6 @@ auto world_grid::update_motion_(
                 }
                 region->dirty = true;
             }
-        }
-    }
-    const world_read_context read{*this};
-    for (uint32 i = 0; i < moving_.size();) {
-        const auto at    = moving_[i].move.to;
-        const auto coord = chunk_of(at);
-        if (moving_[i].tick != batch.tick && !active_at(*read.find_chunk(coord), at)) {
-            auto& region   = *motion_regions_.find(coord);
-            region.dirty   = true;
-            region.settled = true;
-            erase_motion_(i);
-        } else {
-            ++i;
         }
     }
     bool rebuild = false;

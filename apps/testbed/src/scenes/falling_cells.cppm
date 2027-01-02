@@ -64,6 +64,10 @@ private:
     uint64 armed_at_                      = 0;
     uint64 started_at_                    = 0;
     uint64 wake_tick_                     = 0;
+    uint64 starts_at_wake_                = 0;
+    uint64 ticks_with_starts_             = 0;
+    uint64 last_start_tick_               = 0;
+    uint64 first_landing_tick_            = 0;
     uint64 completion_tick_               = 0;
     uint64 next_lift_                     = 0;
     uint64 lifts_                         = 0;

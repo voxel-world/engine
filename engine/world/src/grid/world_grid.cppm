@@ -33,6 +33,7 @@ struct moving_cell {
     uint64 tick;
     uint64 id;
     vec3i origin;
+    uint64 next_tick;
 };
 
 struct occupancy_change {
@@ -323,6 +324,7 @@ private:
     auto restore_cells_(vec3i coord) -> void;
     auto update_motion_(world_edit_batch& batch) -> void;
     auto erase_motion_(uint32 slot) -> void;
+    auto settle_motion_(vec3i at, world_edit_batch& batch) -> void;
     auto forget_motion_(vec3i coord) -> void;
     auto begin_edit_(bool skip_absent) -> std::expected<world_edit_transaction, world_edit_error>;
     auto set_cover_(vec3i support, uint8 form) -> void;

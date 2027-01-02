@@ -43,6 +43,7 @@ struct cell_step_input {
 struct cell_step_result {
     cell_activity blocked;
     cell_activity deferred;
+    cell_activity settled;
     std::vector<cell_move> moves;
 };
 
@@ -70,20 +71,15 @@ struct cell_page {
     }
 };
 
-class fall_capacity {
-public:
-    auto reset() -> void;
-    auto reserve(vec3i cell, uint32 limit) -> bool;
-
-private:
-    coord_map<vec3i, uint8> phases_;
-    std::vector<vec3i> marked_;
-    std::array<uint32, 8> counts_{};
+struct flight_slot {
+    std::set<vec3i, cell_page_order> pages;
+    uint32 moves = 0;
 };
 
 class cell_schedule {
 public:
     auto publish(world_grid& grid, world_edit_batch& batch) -> void;
+    [[nodiscard]] auto next_tick(vec3i cell) const -> uint64;
     auto wake_box(world_grid& grid, vec3i low, vec3i high, world_edit_batch& batch) -> void;
     auto wake_sphere(world_grid& grid, vec3f center, float32 radius, world_edit_batch& batch)
         -> void;
@@ -115,10 +111,12 @@ private:
         bool continuing = false
     ) -> void;
     auto cancel_(vec3i cell) -> void;
+    auto reserve_(vec3i page, uint64 earliest, const cell_simulation_settings& settings) -> uint64;
+    auto release_(vec3i page, cell_page& work, const cell_activity& cells) -> void;
     auto note_activity_(vec3i page) -> void;
     auto flush_activity_(world_grid& grid, world_edit_batch& batch) -> void;
     auto schedule_(vec3i page, uint64 tick, const cell_activity& cells) -> void;
-    auto finish_(world_edit_batch& batch) -> void;
+    auto finish_(world_grid& grid, world_edit_batch& batch) -> void;
     auto wake_neighbours_(world_grid& grid, const world_edit_batch& batch) -> void;
     auto resume_(world_grid& grid, const residency_planner& planner, uint32 budget) -> void;
     auto prepare_(
@@ -145,9 +143,8 @@ private:
     uint32 deferred_  = 0;
     std::deque<vec3i> blocked_;
     std::vector<cell_step_job> jobs_;
-    std::set<vec3i, cell_page_order> flight_pages_;
+    std::map<uint64, flight_slot> flights_;
     std::vector<std::size_t> candidates_;
-    fall_capacity capacity_;
     coord_map<vec3i, cell_activity> neighbours_;
     std::vector<vec3i> wake_pages_;
     std::vector<::vw::content::model_snapshot> snapshots_;

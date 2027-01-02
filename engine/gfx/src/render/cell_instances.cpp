@@ -185,7 +185,7 @@ auto cell_instances::update(
         held.to           = grain.move.to;
         held.value        = grain.move.value;
         held.state        = grain.move.state;
-        const auto period = materials.get(held.value.material).physics.period_ticks;
+        const auto period = grain.next_tick - grain.tick;
         const float32 age =
             static_cast<float32>(tick - std::min(tick, grain.tick)) + world.into_tick();
         const float32 alpha  = std::min(1.0F, age / static_cast<float32>(period));

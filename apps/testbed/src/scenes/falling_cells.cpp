@@ -223,9 +223,9 @@ auto falling_cells_scene::tick(
     peaks_.checks         = std::max(peaks_.checks, step_.checks);
     peaks_.starts         = std::max(peaks_.starts, step_.starts);
     peaks_.deferred_pages = std::max(peaks_.deferred_pages, stats.deferred_pages);
-    moving_peak_ =
-        std::max(moving_peak_, static_cast<uint64>(stand().grid().moving_cells().size()));
-    previous_ = stats;
+    const auto moving     = static_cast<uint64>(stand().grid().moving_cells().size());
+    moving_peak_          = std::max(moving_peak_, moving);
+    previous_             = stats;
     if (idle_) {
         return;
     }
@@ -243,7 +243,20 @@ auto falling_cells_scene::tick(
         missed_        = true;
         expected_step_ = now + period_;
     }
-    const bool settled = stats.ready_pages == 0 && stand().grid().moving_cells().empty();
+    if (single_drop_ && !formation_ && lifts_ && !landed_) {
+        const auto started = stats.starts - starts_at_wake_;
+        const auto elapsed = now - started_at_ - wake_tick_;
+        if (step_.starts) {
+            ++ticks_with_starts_;
+        }
+        if (!last_start_tick_ && started >= cells_) {
+            last_start_tick_ = elapsed;
+        }
+        if (!first_landing_tick_ && moving < started) {
+            first_landing_tick_ = elapsed;
+        }
+    }
+    const bool settled = stats.ready_pages == 0 && moving == 0;
     if (single_drop_ && lifts_ && !landed_ && remaining_moves_ == 0 && settled) {
         landed_ = (!formation_ || landed_formation_()) && count_layer_() == cells_;
         failed_ = !landed_;
@@ -254,7 +267,11 @@ auto falling_cells_scene::tick(
     if (remaining_moves_ == 0 && now >= next_lift_ && (!single_drop_ || lifts_ == 0) &&
         (stress_ || settled)) {
         if (single_drop_) {
-            wake_tick_ = now - started_at_;
+            wake_tick_          = now - started_at_;
+            starts_at_wake_     = stats.starts;
+            ticks_with_starts_  = 0;
+            last_start_tick_    = 0;
+            first_landing_tick_ = 0;
             const vec3i low{-width_ / 2, floor_ + 1 + height_, -depth_ / 2};
             const int32 top = formation_ ? formation_->bounds.high.y : 0;
             stand().grid().wake_cells(low, low + vec3i{width_ - 1, top, depth_ - 1});
@@ -300,6 +317,15 @@ auto falling_cells_scene::collect_report(
     const uint64 completed =
         single_drop_ ? static_cast<uint64>(landed_) : lifts_ - (remaining_moves_ ? 1U : 0U);
     if (single_drop_) {
+        if (!formation_) {
+            report.value("ticks_with_starts", ticks_with_starts_)
+                .value("last_start_tick", last_start_tick_)
+                .value("first_landing_tick", first_landing_tick_)
+                .value(
+                    "all_started_before_first_landing",
+                    last_start_tick_ != 0 && last_start_tick_ < first_landing_tick_
+                );
+        }
         report.value("preview_ticks", formation_ ? preview_ticks : 0U)
             .value("wake_tick", wake_tick_)
             .value("completion_tick", completion_tick_)
