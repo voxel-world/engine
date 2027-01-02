@@ -102,6 +102,48 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "cell instances keep motion history when flights exchange dense slots", "[gfx][cells]"
+) {
+    task_executor executor{2};
+    ecs::world world;
+    auto& grid = install(world, executor);
+    gfx::cell_instances instances;
+    constexpr voxel grain{color_ids::amber[9], material_ids::debug_fall};
+    instances.track_edits(world);
+    auto edit = grid.begin_edit();
+    REQUIRE(edit);
+    REQUIRE(edit->fill_voxels({0, 15, 2}, {7, 15, 2}, grain) == 8);
+    REQUIRE(edit->commit());
+    std::array<vec4f, 8> history{};
+    for (int32 step = 1; step <= 9; ++step) {
+        world.step();
+        if (step == 5) {
+            const auto gone = grid.moving_cells()[1].move.to;
+            grid.clear_cell(gone);
+        }
+        instances.track_edits(world);
+        instances.update(world, {});
+        if (step < 3) {
+            continue;
+        }
+        const auto cells = grid.moving_cells();
+        REQUIRE(cells.size() == (step < 5 ? 8 : 7));
+        REQUIRE(instances.shown().size() == cells.size());
+        for (std::size_t i = 0; i < cells.size(); ++i) {
+            const auto& item = instances.shown()[i];
+            const auto x     = static_cast<std::size_t>(cells[i].move.to.x);
+            REQUIRE(x < history.size());
+            CHECK(item.place.x == static_cast<float32>(2 * x + 1));
+            if (step > 3) {
+                CHECK(item.previous.x == history[x].x);
+                CHECK(item.previous.y == history[x].y);
+            }
+            history[x] = item.place;
+        }
+    }
+}
+
+TEST_CASE(
     "a slow fall interpolates instances and ray centers up to the scheduled tick",
     "[gfx][cells][budget]"
 ) {

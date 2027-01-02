@@ -163,40 +163,54 @@ auto cell_instances::update(
         }
         return false;
     });
-    const auto tick = world.tick_count();
-    vec2i column{};
-    ::vw::content::top_map_ptr tops;
-    for (const auto& grain : grid->moving_cells()) {
+    const auto tick     = world.tick_count();
+    const auto fraction = world.into_tick();
+    struct column {
+        vec2i key{};
+        ::vw::content::top_map_ptr tops;
+    };
+    std::array<column, 64> columns{};
+    const auto moving = grid->moving_cells();
+    for (uint32 i = 0; i < moving.size(); ++i) {
+        const auto& grain = moving[i];
         const vec2i key{static_cast<int32>(grain.id), static_cast<int32>(grain.id >> 32)};
-        auto* slot = slots_.find(key);
-        if (!slot) {
-            if (waiting(grain.origin, true)) {
-                if (!occupancy || !occupancy->awaiting_edit(grain.origin)) {
-                    centers_.push_back(center(grain.origin));
+        uint32 slot = i;
+        if (i >= tracks_.size() || tracks_[i].key != key) {
+            if (const auto* found = slots_.find(key)) {
+                slot = *found;
+            } else {
+                if (waiting(grain.origin, true)) {
+                    if (!occupancy || !occupancy->awaiting_edit(grain.origin)) {
+                        centers_.push_back(center(grain.origin));
+                    }
+                    continue;
                 }
-                continue;
+                slot                           = static_cast<uint32>(tracks_.size());
+                *slots_.try_emplace(key).first = slot;
+                tracks_.push_back({.key = key, .previous = center(grain.move.from)});
             }
-            slot  = slots_.try_emplace(key).first;
-            *slot = static_cast<uint32>(tracks_.size());
-            tracks_.push_back({.key = key, .previous = center(grain.move.from)});
         }
-        auto& held        = tracks_[*slot];
-        held.current      = true;
-        held.to           = grain.move.to;
-        held.value        = grain.move.value;
-        held.state        = grain.move.state;
-        const auto period = grain.next_tick - grain.tick;
-        const float32 age =
-            static_cast<float32>(tick - std::min(tick, grain.tick)) + world.into_tick();
+        auto& held           = tracks_[slot];
+        held.current         = true;
+        held.to              = grain.move.to;
+        held.value           = grain.move.value;
+        held.state           = grain.move.state;
+        const auto period    = grain.next_tick - grain.tick;
+        const float32 age    = static_cast<float32>(tick - std::min(tick, grain.tick)) + fraction;
         const float32 alpha  = std::min(1.0F, age / static_cast<float32>(period));
         const vec3f from     = center(grain.move.from);
         const vec3f position = from + (center(held.to) - from) * alpha;
         const vec2i here{held.to.x >> 6, held.to.z >> 6};
-        if (!tops || column != here) {
-            column = here;
-            tops   = grid->tops_of(column);
+        auto& cached = columns[static_cast<std::size_t>((here.x & 7) + ((here.y & 7) << 3))];
+        if (!cached.tops || cached.key != here) {
+            cached.key  = here;
+            cached.tops = grid->tops_of(here);
         }
-        emit(held, position, tops && held.to.y > tops->at(held.to.x & 63, held.to.z & 63));
+        emit(
+            held,
+            position,
+            cached.tops && held.to.y > cached.tops->at(held.to.x & 63, held.to.z & 63)
+        );
         centers_.push_back(position);
     }
     for (uint32 i = 0; i < tracks_.size();) {
